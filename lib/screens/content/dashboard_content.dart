@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -6,40 +7,249 @@ class DashboardContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.start,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          height: 100,
-          width: 200,
-          decoration: BoxDecoration(
-            color: Colors.amber,
-            borderRadius: BorderRadius.only(
-              topRight: Radius.circular(20),
-              bottomLeft: Radius.circular(20),
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Text(
-                'Penjualan hari ini',
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 🔹 Kotak ringkasan dengan gradient
+          Wrap(
+            spacing: 16,
+            runSpacing: 16,
+            children: [
+              dashboardCard(
+                'Pendapatan Hari Ini',
+                'Rp 2.000.000',
+                Icons.attach_money,
+                [Colors.orange, Colors.deepOrange],
               ),
-              SizedBox(height: 10),
-              Text(
-                '20 Tiket',
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+              dashboardCard(
+                'Total Transaksi',
+                '120 Transaksi',
+                Icons.shopping_cart,
+                [Colors.blue, Colors.lightBlueAccent],
               ),
+              dashboardCard('Event Aktif', '5 Event', Icons.event, [
+                Colors.purple,
+                Colors.deepPurpleAccent,
+              ]),
+              dashboardCard('Pengguna', '320 User', Icons.people, [
+                Colors.green,
+                Colors.teal,
+              ]),
             ],
           ),
+
+          const SizedBox(height: 20),
+
+          // 🔹 Grafik pendapatan
+          Text(
+            "Grafik Pendapatan Mingguan",
+            style: GoogleFonts.poppins(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            height: 220,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 6,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: BarChart(
+              BarChartData(
+                alignment: BarChartAlignment.spaceAround,
+                barGroups: [
+                  makeGroupData(0, 2),
+                  makeGroupData(1, 4),
+                  makeGroupData(2, 3),
+                  makeGroupData(3, 5),
+                  makeGroupData(4, 1),
+                  makeGroupData(5, 6),
+                  makeGroupData(6, 4),
+                ],
+                titlesData: FlTitlesData(
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 40,
+                      interval: 1,
+                      getTitlesWidget: (value, meta) {
+                        return Text(
+                          value.toInt().toString(),
+                          style: const TextStyle(fontSize: 10),
+                        );
+                      },
+                    ),
+                  ),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      getTitlesWidget: (value, meta) {
+                        const days = [
+                          "Sen",
+                          "Sel",
+                          "Rab",
+                          "Kam",
+                          "Jum",
+                          "Sab",
+                          "Min",
+                        ];
+                        if (value.toInt() < days.length) {
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              days[value.toInt()],
+                              style: const TextStyle(fontSize: 10),
+                            ),
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      },
+                    ),
+                  ),
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                ),
+                borderData: FlBorderData(show: false),
+                gridData: FlGridData(show: true),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          // 🔹 Transaksi terbaru
+          Text(
+            "Transaksi Terbaru",
+            style: GoogleFonts.poppins(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 6,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(
+              children: const [
+                ListTile(
+                  leading: Icon(Icons.receipt, color: Colors.orange),
+                  title: Text("Order #1024 - Rp 150.000"),
+                  subtitle: Text("13 Sep 2025, 10:30"),
+                  trailing: Text("Selesai"),
+                ),
+                Divider(),
+                ListTile(
+                  leading: Icon(Icons.receipt, color: Colors.orange),
+                  title: Text("Order #1023 - Rp 75.000"),
+                  subtitle: Text("13 Sep 2025, 09:45"),
+                  trailing: Text("Selesai"),
+                ),
+                Divider(),
+                ListTile(
+                  leading: Icon(Icons.receipt, color: Colors.orange),
+                  title: Text("Order #1022 - Rp 200.000"),
+                  subtitle: Text("12 Sep 2025, 20:15"),
+                  trailing: Text("Pending"),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // 🔹 Widget card ringkasan dengan gradient + icon
+  Widget dashboardCard(
+    String title,
+    String value,
+    IconData icon,
+    List<Color> colors,
+  ) {
+    return Container(
+      height: 110,
+      width: 160,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: colors,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: const BorderRadius.only(
+          topRight: Radius.circular(20),
+          bottomLeft: Radius.circular(20),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: colors.first.withOpacity(0.4),
+            blurRadius: 8,
+            offset: const Offset(2, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(icon, size: 28, color: Colors.white),
+          const SizedBox(height: 6),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // 🔹 Helper bikin data batang grafik
+  static BarChartGroupData makeGroupData(int x, double y) {
+    return BarChartGroupData(
+      x: x,
+      barRods: [
+        BarChartRodData(
+          toY: y,
+          color: Colors.orange,
+          width: 16,
+          borderRadius: BorderRadius.circular(4),
         ),
       ],
     );
