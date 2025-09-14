@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
-import 'package:funderland_indonesia/screens/content/kategori_event_content.dart';
+import 'package:funderland_indonesia/screens/content/event/kategori_event_content.dart';
+import 'package:funderland_indonesia/screens/content/event/lokasi_event_content.dart';
+import 'package:funderland_indonesia/screens/content/event/management_event_content.dart';
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
 import 'package:funderland_indonesia/assets/images/gambar.dart';
 
@@ -45,7 +47,10 @@ class _HomePageState extends State<HomePage> {
         title: Image.network(Gambar.background, height: 30),
         actions: widget.isDesktop
             ? [
-                const HoverMenuBar(),
+                HoverMenu(
+                  selectedMenu: selectedMenu,
+                  onMenuSelected: changeMenu,
+                ),
                 ElevatedButton(
                   onPressed: () {},
                   style: ElevatedButton.styleFrom(
@@ -68,7 +73,7 @@ class _HomePageState extends State<HomePage> {
               child: Column(
                 children: [
                   DrawerHeader(
-                    decoration: BoxDecoration(color: Colors.white),
+                    decoration: const BoxDecoration(color: Colors.white),
                     child: Center(
                       child: Image.network(Gambar.background, height: 40),
                     ),
@@ -130,48 +135,23 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
 
-      // ✅ Body responsif
-      body: widget.isDesktop
-          ? Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: Container(
-                    color: Colors.white,
-                    child: const Center(
-                      child: Text(
-                        "Konten Kiri (gambar/banner)",
-                        style: TextStyle(fontSize: 18),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 3,
-                  child: Container(
-                    color: Colors.grey[200],
-                    child: Center(
-                      child: Text(
-                        "Konten Kanan ($selectedMenu)",
-                        style: const TextStyle(fontSize: 18),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            )
-          : SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 16),
-              child: Center(
-                child: Column(
-                  children: [
-                    if (selectedMenu == 'Dashboard') const DashboardContent(),
-                    if (selectedMenu == 'Kategori Event')
-                      const KategoriEventContent(),
-                  ],
-                ),
-              ),
-            ),
+      // ====================================================================
+      // ✅ Body SEKARANG SUDAH TIDAK ADA KONTEN KIRI
+      // Layout ini digunakan untuk mobile dan desktop secara konsisten.
+      // ====================================================================
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 20),
+        child: Column(
+          children: [
+            if (selectedMenu == 'Dashboard') const DashboardContent(),
+            if (selectedMenu == 'Kategori Event') const KategoriEventContent(),
+            if (selectedMenu == 'Lokasi Event') const LokasiEventContent(),
+            if (selectedMenu == 'Management Event')
+              const ManagementEventContent(),
+            // Tambahkan widget konten lain di sini jika diperlukan
+          ],
+        ),
+      ),
     );
   }
 }
