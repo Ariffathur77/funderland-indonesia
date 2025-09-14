@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
+import 'package:funderland_indonesia/screens/content/kategori_event_content.dart';
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
 import 'package:funderland_indonesia/assets/images/gambar.dart';
 
@@ -165,6 +166,8 @@ class _HomePageState extends State<HomePage> {
                 child: Column(
                   children: [
                     if (selectedMenu == 'Dashboard') const DashboardContent(),
+                    if (selectedMenu == 'Kategori Event')
+                      const KategoriEventContent(),
                   ],
                 ),
               ),

@@ -1,7 +1,0 @@
-sanic
-tortoise-orm
-aerich
-pydantic
-aiosqlite
-anyio
-tortoise-orm[aiosqlite]

@@ -159,21 +159,52 @@ class DashboardContent extends StatelessWidget {
                   leading: Icon(Icons.receipt, color: Colors.orange),
                   title: Text("Order #1024 - Rp 150.000"),
                   subtitle: Text("13 Sep 2025, 10:30"),
-                  trailing: Text("Selesai"),
+                  trailing: Text(
+                    "Selesai",
+                    style: TextStyle(
+                      color: Colors.green,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
                 Divider(),
                 ListTile(
                   leading: Icon(Icons.receipt, color: Colors.orange),
                   title: Text("Order #1023 - Rp 75.000"),
                   subtitle: Text("13 Sep 2025, 09:45"),
-                  trailing: Text("Selesai"),
+                  trailing: Text(
+                    "Selesai",
+                    style: TextStyle(
+                      color: Colors.green,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
                 Divider(),
                 ListTile(
                   leading: Icon(Icons.receipt, color: Colors.orange),
                   title: Text("Order #1022 - Rp 200.000"),
                   subtitle: Text("12 Sep 2025, 20:15"),
-                  trailing: Text("Pending"),
+                  trailing: Text(
+                    "Pending",
+                    style: TextStyle(
+                      color: Colors.orange,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Divider(),
+                ListTile(
+                  leading: Icon(Icons.receipt, color: Colors.orange),
+                  title: Text("Order #1021 - Rp 90.000"),
+                  subtitle: Text("12 Sep 2025, 19:10"),
+                  trailing: Text(
+                    "Batal",
+                    style: TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
               ],
             ),
