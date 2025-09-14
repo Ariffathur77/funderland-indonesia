@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:funderland_indonesia/assets/images/gambar.dart';
@@ -164,13 +165,7 @@ class _HomePageState extends State<HomePage> {
               child: Center(
                 child: Column(
                   children: [
-                    Text(
-                      selectedMenu,
-                      style: GoogleFonts.poppins(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    if (selectedMenu == 'Dashboard') const DashboardContent(),
                   ],
                 ),
               ),
