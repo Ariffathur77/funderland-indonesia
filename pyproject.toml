@@ -1,0 +1,4 @@
+[tool.aerich]
+tortoise_orm = "backend.sanic_users_api.config.TORTOISE_ORM"
+location = "./migrations"
+src_folder = "./."
