@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
-import 'package:funderland_indonesia/screens/watermark/watermark_background.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:funderland_indonesia/assets/images/gambar.dart';
 
 // import menu tile
