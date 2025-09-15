@@ -7,6 +7,7 @@ import 'package:funderland_indonesia/screens/content/laporan/laporan_penjualan_c
 import 'package:funderland_indonesia/screens/content/laporan/laporan_perKasir_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_perShift_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_rekap_content.dart';
+import 'package:funderland_indonesia/screens/content/pengaturan_content.dart';
 import 'package:funderland_indonesia/screens/content/pengguna/hak_akses_content.dart';
 import 'package:funderland_indonesia/screens/content/pengguna/level_akses_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
@@ -165,6 +166,7 @@ class _HomePageState extends State<HomePage> {
               const LaporanPerKasirContent(),
             if (selectedMenu == 'Level Akses') const LevelAksesContent(),
             if (selectedMenu == 'Hak Akses') const HakAksesContent(),
+            if (selectedMenu == 'Pengaturan') const PengaturanContent(),
           ],
         ),
       ),
