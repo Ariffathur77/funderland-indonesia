@@ -3,6 +3,8 @@ import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/event/kategori_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/lokasi_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/management_event_content.dart';
+import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
+import 'package:funderland_indonesia/screens/content/transaksi/riwayat_penjualan_content.dart';
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
 import 'package:funderland_indonesia/assets/images/gambar.dart';
 
@@ -135,10 +137,6 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
 
-      // ====================================================================
-      // ✅ Body SEKARANG SUDAH TIDAK ADA KONTEN KIRI
-      // Layout ini digunakan untuk mobile dan desktop secara konsisten.
-      // ====================================================================
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 20),
         child: Column(
@@ -148,7 +146,10 @@ class _HomePageState extends State<HomePage> {
             if (selectedMenu == 'Lokasi Event') const LokasiEventContent(),
             if (selectedMenu == 'Management Event')
               const ManagementEventContent(),
-            // Tambahkan widget konten lain di sini jika diperlukan
+            if (selectedMenu == 'Penjualan Tiket')
+              const PenjualanTiketContent(),
+            if (selectedMenu == 'Riwayat Penjualan')
+              const RiwayatPenjualanContent(),
           ],
         ),
       ),
