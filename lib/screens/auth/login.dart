@@ -48,7 +48,7 @@ class LoginPage extends StatelessWidget {
                   minimumSize: const Size(double.infinity, 50),
                 ),
                 onPressed: () {
-                  final isDesktop = ResponsiveHelper.isDesktop(context);
+                  ResponsiveHelper.isDesktop(context);
 
                   Navigator.pushReplacement(
                     context,

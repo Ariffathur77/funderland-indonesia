@@ -7,7 +7,7 @@ class Responsive extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = ResponsiveHelper.isDesktop(context);
+    ResponsiveHelper.isDesktop(context);
     return HomePage();
   }
 }
