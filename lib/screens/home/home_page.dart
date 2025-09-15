@@ -3,6 +3,7 @@ import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/event/kategori_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/lokasi_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/management_event_content.dart';
+import 'package:funderland_indonesia/screens/content/ganti_password_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_penjualan_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_perKasir_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_perShift_content.dart';
@@ -167,6 +168,7 @@ class _HomePageState extends State<HomePage> {
             if (selectedMenu == 'Level Akses') const LevelAksesContent(),
             if (selectedMenu == 'Hak Akses') const HakAksesContent(),
             if (selectedMenu == 'Pengaturan') const PengaturanContent(),
+            if (selectedMenu == 'Ganti Password') const GantiPasswordContent(),
           ],
         ),
       ),
