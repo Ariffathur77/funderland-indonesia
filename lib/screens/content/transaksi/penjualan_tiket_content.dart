@@ -47,132 +47,135 @@ class PenjualanTiketContent extends StatelessWidget {
       },
     ];
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(24),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 450, // Sedikit lebih lebar agar terlihat premium
-        mainAxisSpacing: 24,
-        crossAxisSpacing: 24,
-        childAspectRatio: 1.2, // Kartu lebih tinggi, cocok untuk desain ini
-      ),
-      itemCount: events.length,
-      itemBuilder: (context, index) {
-        final event = events[index];
+    return SingleChildScrollView(
+      scrollDirection: Axis.vertical,
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(24),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 450, // Sedikit lebih lebar agar terlihat premium
+          mainAxisSpacing: 24,
+          crossAxisSpacing: 24,
+          childAspectRatio: 1.2, // Kartu lebih tinggi, cocok untuk desain ini
+        ),
+        itemCount: events.length,
+        itemBuilder: (context, index) {
+          final event = events[index];
 
-        // --- DESAIN KARTU BARU DIMULAI DI SINI ---
-        return InkWell(
-          onTap: () {
-            // TODO: Arahkan ke halaman detail event
-            print("Card ${event['title']} diklik!");
-          },
-          child: Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            clipBehavior: Clip.antiAlias,
-            elevation: 5,
-            child: Stack(
-              fit: StackFit.expand, // Membuat Stack memenuhi area Card
-              children: [
-                // 1. Latar Belakang Gambar
-                Image.network(event['image']!, fit: BoxFit.cover),
+          // --- DESAIN KARTU BARU DIMULAI DI SINI ---
+          return InkWell(
+            onTap: () {
+              // TODO: Arahkan ke halaman detail event
+              print("Card ${event['title']} diklik!");
+            },
+            child: Card(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              clipBehavior: Clip.antiAlias,
+              elevation: 5,
+              child: Stack(
+                fit: StackFit.expand, // Membuat Stack memenuhi area Card
+                children: [
+                  // 1. Latar Belakang Gambar
+                  Image.network(event['image']!, fit: BoxFit.cover),
 
-                // 2. Gradien Hitam di Bawah (untuk keterbacaan teks)
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: Container(
-                    height: 150, // Tinggi area gradien
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [
-                          Colors.black.withOpacity(0.8),
-                          Colors.black.withOpacity(0.0),
+                  // 2. Gradien Hitam di Bawah (untuk keterbacaan teks)
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: Container(
+                      height: 150, // Tinggi area gradien
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [
+                            Colors.black.withOpacity(0.8),
+                            Colors.black.withOpacity(0.0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // 3. Konten Teks (Harga, Rating, Judul, Lokasi)
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12.0),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Bagian Atas: Rating & Harga
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              _buildInfoChip(
+                                icon: Icons.star,
+                                text: event['rating']!,
+                                iconColor: Colors.yellow,
+                              ),
+                              _buildInfoChip(text: event['price']!),
+                            ],
+                          ),
+
+                          // Bagian Bawah: Judul & Lokasi
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                event['title']!,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                  shadows: [
+                                    Shadow(
+                                      blurRadius: 2,
+                                      color: Colors.black.withOpacity(0.5),
+                                    ),
+                                  ],
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.location_on,
+                                    color: Colors.white70,
+                                    size: 14,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      event['location']!,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 12,
+                                        color: Colors.white70,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
                   ),
-                ),
-
-                // 3. Konten Teks (Harga, Rating, Judul, Lokasi)
-                Positioned.fill(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Bagian Atas: Rating & Harga
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            _buildInfoChip(
-                              icon: Icons.star,
-                              text: event['rating']!,
-                              iconColor: Colors.yellow,
-                            ),
-                            _buildInfoChip(text: event['price']!),
-                          ],
-                        ),
-
-                        // Bagian Bawah: Judul & Lokasi
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              event['title']!,
-                              style: GoogleFonts.poppins(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                                shadows: [
-                                  Shadow(
-                                    blurRadius: 2,
-                                    color: Colors.black.withOpacity(0.5),
-                                  ),
-                                ],
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.location_on,
-                                  color: Colors.white70,
-                                  size: 14,
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    event['location']!,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 12,
-                                      color: Colors.white70,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
