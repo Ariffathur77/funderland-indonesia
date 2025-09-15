@@ -3,6 +3,10 @@ import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/event/kategori_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/lokasi_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/management_event_content.dart';
+import 'package:funderland_indonesia/screens/content/laporan/laporan_penjualan_content.dart';
+import 'package:funderland_indonesia/screens/content/laporan/laporan_perKasir_content.dart';
+import 'package:funderland_indonesia/screens/content/laporan/laporan_perShift_content.dart';
+import 'package:funderland_indonesia/screens/content/laporan/laporan_rekap_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/riwayat_penjualan_content.dart';
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
@@ -150,6 +154,13 @@ class _HomePageState extends State<HomePage> {
               const PenjualanTiketContent(),
             if (selectedMenu == 'Riwayat Penjualan')
               const RiwayatPenjualanContent(),
+            if (selectedMenu == 'Laporan Penjualan')
+              const LaporanPenjualanContent(),
+            if (selectedMenu == 'Laporan Per Shift')
+              const LaporanPerShiftContent(),
+            if (selectedMenu == 'Laporan Rekap') const LaporanRekapContent(),
+            if (selectedMenu == 'Laporan Per Kasir')
+              const LaporanPerKasirContent(),
           ],
         ),
       ),
