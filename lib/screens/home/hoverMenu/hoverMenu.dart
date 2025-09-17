@@ -39,6 +39,7 @@ class HoverMenu extends StatelessWidget {
         "icon": Icons.people,
         "submenu": ["Level Akses", "Hak Akses", "Ganti password"],
       },
+      {"title": "Device", "icon": Icons.devices},
       {"title": "Term & Condition", "icon": Icons.description},
     ];
 

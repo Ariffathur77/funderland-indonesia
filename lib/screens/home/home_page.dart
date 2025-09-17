@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:funderland_indonesia/assets/images/gambar.dart';
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
+import 'package:funderland_indonesia/screens/content/device_content.dart';
 import 'package:funderland_indonesia/screens/content/event/kategori_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/lokasi_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/management_event_content.dart';
@@ -17,6 +18,7 @@ import 'package:funderland_indonesia/screens/content/ganti_password_content.dart
 import 'package:funderland_indonesia/screens/content/term_content.dart';
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
 import 'package:funderland_indonesia/screens/home/menu/dashboard_tile.dart';
+import 'package:funderland_indonesia/screens/home/menu/device_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/event_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/ganti_password_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/laporan_tile.dart';
@@ -75,6 +77,8 @@ class _HomePageState extends State<HomePage> {
         return const HakAksesContent();
       case 'Pengaturan':
         return const PengaturanContent();
+      case 'Device':
+        return const DeviceContent();
       case 'Ganti password': // 'p' kecil sesuai menu Anda
         return const GantiPasswordContent();
       case 'Term & Condition':
@@ -168,6 +172,10 @@ class _HomePageState extends State<HomePage> {
                             PenggunaTile(
                               selectedMenu: selectedMenu,
                               onSelect: changeMenu,
+                            ),
+                            DeviceTile(
+                              isSelected: selectedMenu == "Device",
+                              onTap: () => changeMenu("Device"),
                             ),
                             GantiPasswordTile(
                               isSelected: selectedMenu == "Ganti password",
