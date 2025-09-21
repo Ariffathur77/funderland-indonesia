@@ -2,7 +2,6 @@ import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/api/api_service.dart';
-import 'package:funderland_indonesia/models/user.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
 import 'package:funderland_indonesia/screens/home/home_page.dart';
 
