@@ -1,16 +1,22 @@
+// lib/helpers/responsive_helper.dart
 import 'package:flutter/material.dart';
 
+// Definisikan tipe-tipe layar yang kita kenali
+enum ScreenType { mobile, tablet, desktop }
+
 class ResponsiveHelper {
-  // Untuk Mobile (lebar < 650)
-  static bool isMobile(BuildContext context) =>
-      MediaQuery.of(context).size.width < 650;
+  // Breakpoints (batas ukuran), bisa disesuaikan
+  static const double _mobileMaxWidth = 599;
+  static const double _tabletMaxWidth = 1199;
 
-  // Untuk Tablet (lebar antara 650 dan 1100)
-  static bool isTablet(BuildContext context) =>
-      MediaQuery.of(context).size.width >= 650 &&
-      MediaQuery.of(context).size.width < 1100;
-
-  // Untuk Desktop (lebar >= 1100)
-  static bool isDesktop(BuildContext context) =>
-      MediaQuery.of(context).size.width >= 1100;
+  static ScreenType getScreenType(BuildContext context) {
+    final double width = MediaQuery.of(context).size.width;
+    if (width > _tabletMaxWidth) {
+      return ScreenType.desktop;
+    }
+    if (width > _mobileMaxWidth) {
+      return ScreenType.tablet;
+    }
+    return ScreenType.mobile;
+  }
 }

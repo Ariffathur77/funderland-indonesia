@@ -7,6 +7,8 @@ abstract class AuthEvent extends Equatable {
   List<Object> get props => [];
 }
 
+class CheckAuthStatus extends AuthEvent {}
+
 class RegisterButtonPressed extends AuthEvent {
   final String name;
   final String phone;
@@ -19,8 +21,9 @@ class RegisterButtonPressed extends AuthEvent {
     required this.email,
     required this.password,
   });
+
   @override
-  List<Object> get props => [name, email, password];
+  List<Object> get props => [name, phone, email, password];
 }
 
 class LoginButtonPressed extends AuthEvent {

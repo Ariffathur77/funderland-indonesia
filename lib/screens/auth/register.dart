@@ -3,7 +3,7 @@ import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/bloc/auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -35,7 +35,7 @@ class _RegisterPageState extends State<RegisterPage> {
       appBar: AppBar(title: const Text('Register')),
       body: BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
-          if (state is AuthSuccess) {
+          if (state is Authenticated) {
             final snackBar = SnackBar(
               elevation: 0,
               behavior: SnackBarBehavior.floating,
@@ -67,7 +67,7 @@ class _RegisterPageState extends State<RegisterPage> {
               backgroundColor: Colors.transparent,
               content: AwesomeSnackbarContent(
                 title: 'Registrasi Gagal',
-                message: state.error, // Tampilkan pesan error dari BLoC
+                message: state.message, // Tampilkan pesan error dari BLoC
                 contentType: ContentType.failure,
               ),
             );

@@ -2,7 +2,7 @@ import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/images/gambar.dart';
-import 'package:funderland_indonesia/bloc/auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/device_content.dart';
@@ -96,7 +96,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     return BlocListener<AuthBloc, AuthState>(
       listener: (context, state) {
-        if (state is AuthLoggedOut) {
+        if (state is AuthOperationSuccess) {
           final snackBarContent = AwesomeSnackbarContent(
             title: 'Logout Berhasil',
             message: 'Anda telah berhasil keluar. Sampai jumpa lagi 👋🏻',
@@ -126,7 +126,7 @@ class _HomePageState extends State<HomePage> {
       },
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
-          final bool isDesktop = constraints.maxWidth >= 1000;
+          final bool isDesktop = constraints.maxWidth >= 1199;
           return Scaffold(
             backgroundColor: Colors.grey[100],
             appBar: AppBar(

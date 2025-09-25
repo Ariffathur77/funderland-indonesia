@@ -1,215 +1,257 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/api/api_service.dart';
+import 'package:funderland_indonesia/bloc/device/device_bloc.dart';
+import 'package:funderland_indonesia/models/device.dart';
+import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+// Widget utama yang menyediakan BLoC
 class DeviceContent extends StatelessWidget {
   const DeviceContent({super.key});
 
-  // Data dummy untuk contoh desain, bisa diganti dengan data dari API
-  final List<Map<String, String?>> devices = const [
-    {'id': '2', 'name': 'Alpha2', 'desc': null, 'apiKey': 'MIT2701202517011'},
-    {'id': '3', 'name': 'Alpha3', 'desc': null, 'apiKey': 'MIT2212202419080'},
-    {
-      'id': '1',
-      'name': 'Device 1',
-      'desc': null,
-      'apiKey': 'MD-mv_HFEWaUzzwMxyEfFobILphTXeLwETU21cOsuhIkaU8VnCv7wDIWHDXIP',
-    },
-    {
-      'id': '15',
-      'name': 'Device 20001',
-      'desc': 'tester',
-      'apiKey': 'MIT0702202520001',
-    },
-    {
-      'id': '17',
-      'name': 'Device 20002',
-      'desc': 'tester',
-      'apiKey': 'MIT0702202520002',
-    },
-    {
-      'id': '13',
-      'name': 'Device 20003',
-      'desc': 'Tester',
-      'apiKey': 'MIT0702202520003',
-    },
-    {
-      'id': '14',
-      'name': 'Device 20004',
-      'desc': 'Tester',
-      'apiKey': 'MIT0702202520004',
-    },
-    {
-      'id': '16',
-      'name': 'Device 20005',
-      'desc': 'tester',
-      'apiKey': 'MIT0702202520005',
-    },
-  ];
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) =>
+          DeviceBloc(apiService: context.read<ApiService>())
+            ..add(FetchDevices()),
+      child: const DeviceView(),
+    );
+  }
+}
+
+// Widget View yang berisi seluruh UI dan logika tampilan
+class DeviceView extends StatelessWidget {
+  const DeviceView({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header Halaman (Sudah paling benar pakai Wrap)
-            Wrap(
-              spacing: 16,
-              runSpacing: 12,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  "Device Management",
-                  style: GoogleFonts.poppins(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () {},
-                  icon: const Icon(Icons.add),
-                  label: const Text("Add Device"),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // LayoutBuilder hanya untuk membedakan antara layout KARTU dan TABLE
-            LayoutBuilder(
-              builder: (context, constraints) {
-                // Breakpoint besar untuk beralih ke tabel data
-                if (constraints.maxWidth > 1000) {
-                  return _buildDesktopView();
-                } else {
-                  // Untuk semua ukuran lain (mobile & tablet), gunakan layout kartu yang mengalir
-                  return _buildCardLayout();
-                }
-              },
-            ),
-          ],
+    return Scaffold(
+      backgroundColor: Colors.grey[50],
+      body: BlocListener<DeviceBloc, DeviceState>(
+        listener: (context, state) {
+          if (state is DeviceOperationSuccess) {
+            final snackBar = SnackBar(
+              elevation: 0,
+              behavior: SnackBarBehavior.floating,
+              backgroundColor: Colors.transparent,
+              content: AwesomeSnackbarContent(
+                title: 'Berhasil!',
+                message: state.message,
+                contentType: ContentType.success,
+              ),
+            );
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(snackBar);
+          } else if (state is DeviceError) {
+            final snackBar = SnackBar(
+              elevation: 0,
+              behavior: SnackBarBehavior.floating,
+              backgroundColor: Colors.transparent,
+              content: AwesomeSnackbarContent(
+                title: 'Gagal!',
+                message: state.error,
+                contentType: ContentType.failure,
+              ),
+            );
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(snackBar);
+          }
+        },
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildHeader(context),
+              const SizedBox(height: 24),
+              BlocBuilder<DeviceBloc, DeviceState>(
+                builder: (context, state) {
+                  if (state is DeviceLoading && state is! DeviceLoaded) {
+                    return const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(32.0),
+                        child: CircularProgressIndicator(),
+                      ),
+                    );
+                  }
+                  if (state is DeviceLoaded) {
+                    if (state.devices.isEmpty) {
+                      return const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(32.0),
+                          child: Text("Belum ada device. Silakan tambahkan."),
+                        ),
+                      );
+                    }
+                    // LayoutBuilder digunakan di sini untuk menentukan layout
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        if (constraints.maxWidth > 1000) {
+                          return _buildDesktopView(context, state.devices);
+                        } else {
+                          return _buildCardLayout(context, state.devices);
+                        }
+                      },
+                    );
+                  }
+                  if (state is DeviceError) {
+                    return Center(child: Text(state.error));
+                  }
+                  return const Center(child: Text("Memuat data..."));
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  // --- WIDGET UNTUK SETIAP UKURAN LAYAR ---
+  Widget _buildHeader(BuildContext context) {
+    return Wrap(
+      spacing: 16,
+      runSpacing: 12,
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          "Device Management",
+          style: GoogleFonts.poppins(fontSize: 24, fontWeight: FontWeight.bold),
+        ),
+        ElevatedButton.icon(
+          onPressed: () => _showAddOrEditDeviceDialog(context),
+          icon: const Icon(Icons.add),
+          label: const Text("Add Device"),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.orange,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          ),
+        ),
+      ],
+    );
+  }
 
-  /// 💻 DESKTOP: Layout tabel, optimal untuk layar lebar.
-  Widget _buildDesktopView() {
-    // (Tidak ada perubahan di sini, sudah bagus)
+  Widget _buildDesktopView(BuildContext context, List<Device> devices) {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: Colors.grey.shade300),
-        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: DataTable(
-        columnSpacing: 20,
+        headingRowColor: MaterialStateProperty.all(Colors.grey.shade50),
+        headingTextStyle: GoogleFonts.poppins(
+          fontWeight: FontWeight.w600,
+          color: Colors.black54,
+        ),
+        dataTextStyle: GoogleFonts.poppins(),
         columns: const [
-          DataColumn(
-            label: Text('ID', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          DataColumn(
-            label: Text('Name', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          DataColumn(
-            label: Text(
-              'Description',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-          DataColumn(
-            label: Text(
-              'API Key',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-          DataColumn(
-            label: Text(
-              'Actions',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
+          DataColumn(label: Text('No')),
+          DataColumn(label: Text('Name')),
+          DataColumn(label: Text('Description')),
+          DataColumn(label: Text('API Key')),
+          DataColumn(label: Text('Actions')),
         ],
-        rows: devices.map((device) {
-          return DataRow(
-            cells: [
-              DataCell(Text(device['id']!)),
-              DataCell(Text(device['name']!)),
-              DataCell(Text(device['desc'] ?? '-')),
-              DataCell(
-                Tooltip(
-                  message: device['apiKey']!,
-                  child: Text(
-                    device['apiKey']!.length > 25
-                        ? '${device['apiKey']!.substring(0, 25)}...'
-                        : device['apiKey']!,
+        rows: devices
+            .map(
+              (device) => DataRow(
+                cells: [
+                  DataCell(Text(device.id.toString())),
+                  DataCell(Text(device.name)),
+                  DataCell(Text(device.description ?? '-')),
+                  DataCell(
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            device.apiKey,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.copy,
+                            size: 16,
+                            color: Colors.grey,
+                          ),
+                          tooltip: 'Salin API Key',
+                          onPressed: () {
+                            Clipboard.setData(
+                              ClipboardData(text: device.apiKey),
+                            );
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text("API Key disalin!")),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
-              DataCell(
-                Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.visibility, color: Colors.blue),
-                      onPressed: () {},
+                  DataCell(
+                    Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(
+                            Icons.edit_outlined,
+                            color: Colors.orange,
+                          ),
+                          tooltip: 'Edit Device',
+                          onPressed: () => _showAddOrEditDeviceDialog(
+                            context,
+                            device: device,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: Colors.red,
+                          ),
+                          tooltip: 'Hapus Device',
+                          onPressed: () =>
+                              _showDeleteConfirmDialog(context, device),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.delete, color: Colors.orange),
-                      onPressed: () {},
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          );
-        }).toList(),
+            )
+            .toList(),
       ),
     );
   }
 
-  /// 📱📟 KARTU UNIVERSAL: Layout ini menangani MOBILE & TABLET secara otomatis.
-  Widget _buildCardLayout() {
+  Widget _buildCardLayout(BuildContext context, List<Device> devices) {
     return Wrap(
-      spacing: 16, // Jarak horizontal antar kartu
-      runSpacing: 16, // Jarak vertikal antar kartu
-      alignment: WrapAlignment.center, // Pusatkan kartu jika ada sisa ruang
-      children: devices.map((device) {
-        // Setiap kartu diberi lebar tetap, agar Wrap bisa mengaturnya
+      spacing: 16,
+      runSpacing: 16,
+      children: devices.asMap().entries.map((entry) {
+        // Gunakan .asMap().entries
+        final index = entry.key;
+        final device = entry.value;
         return SizedBox(
-          width: 350, // Lebar ideal untuk satu kartu
-          child: _buildDeviceCard(
-            name: device['name']!,
-            id: device['id']!,
-            description: device['desc'],
-            apiKey: device['apiKey']!,
-          ),
+          width: 400,
+          // Kirim index ke dalam kartu
+          child: _buildDeviceCard(context, device: device, index: index),
         );
       }).toList(),
     );
   }
 
-  /// Desain satu kartu (Tidak ada perubahan, sudah paling benar)
-  Widget _buildDeviceCard({
-    required String name,
-    required String id,
-    String? description,
-    required String apiKey,
+  Widget _buildDeviceCard(
+    BuildContext context, {
+    required Device device,
+    required int index,
   }) {
     return Card(
       elevation: 2,
@@ -218,39 +260,39 @@ class DeviceContent extends StatelessWidget {
         padding: const EdgeInsets.all(12.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize:
-              MainAxisSize.min, // Penting agar tinggi kartu pas dengan konten
+          mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
                   child: Text(
-                    name,
+                    device.name,
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
-                    softWrap: true,
                   ),
                 ),
                 Row(
                   children: [
                     IconButton(
                       icon: const Icon(
-                        Icons.visibility,
-                        color: Colors.blue,
-                        size: 20,
-                      ),
-                      onPressed: () {},
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.delete,
+                        Icons.edit_outlined,
                         color: Colors.orange,
                         size: 20,
                       ),
-                      onPressed: () {},
+                      onPressed: () =>
+                          _showAddOrEditDeviceDialog(context, device: device),
+                    ),
+                    IconButton(
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        color: Colors.red,
+                        size: 20,
+                      ),
+                      onPressed: () =>
+                          _showDeleteConfirmDialog(context, device),
                     ),
                   ],
                 ),
@@ -258,17 +300,16 @@ class DeviceContent extends StatelessWidget {
             ),
             const Divider(),
             const SizedBox(height: 8),
-            _buildDetailRow("ID", id),
-            if (description != null && description.isNotEmpty)
-              _buildDetailRow("Description", description),
-            _buildDetailRow("API Key", apiKey),
+            _buildDetailRow("No", '${index + 1}'),
+            if (device.description != null && device.description!.isNotEmpty)
+              _buildDetailRow("Description", device.description!),
+            _buildDetailRow("API Key", device.apiKey),
           ],
         ),
       ),
     );
   }
 
-  /// Helper untuk membuat baris detail di dalam kartu (Tidak ada perubahan)
   Widget _buildDetailRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4.0),
@@ -279,7 +320,130 @@ class DeviceContent extends StatelessWidget {
             width: 90,
             child: Text("$label:", style: const TextStyle(color: Colors.grey)),
           ),
-          Expanded(child: Text(value, softWrap: true)),
+          Expanded(child: SelectableText(value)),
+        ],
+      ),
+    );
+  }
+
+  void _showAddOrEditDeviceDialog(BuildContext context, {Device? device}) {
+    final isEditing = device != null;
+    final nameController = TextEditingController(text: device?.name ?? '');
+    final descController = TextEditingController(
+      text: device?.description ?? '',
+    );
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Text(
+            isEditing ? 'Edit Device' : 'Tambah Device Baru',
+            style: GoogleFonts.poppins(
+              fontWeight: FontWeight.w600,
+              fontSize: 18,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              TextField(
+                controller: nameController,
+                decoration: InputDecoration(
+                  labelText: 'Device Name',
+                  prefixIcon: const Icon(Icons.devices_other_outlined),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  filled: true,
+                  fillColor: Colors.grey.shade100,
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: descController,
+                decoration: InputDecoration(
+                  labelText: 'Description (Optional)',
+                  prefixIcon: const Icon(Icons.description_outlined),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  filled: true,
+                  fillColor: Colors.grey.shade100,
+                ),
+              ),
+            ],
+          ),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          actions: [
+            TextButton(
+              child: const Text('Batal'),
+              onPressed: () => Navigator.pop(dialogContext),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text('Simpan'),
+              onPressed: () {
+                if (isEditing) {
+                  context.read<DeviceBloc>().add(
+                    UpdateDevice(
+                      deviceId: device.id,
+                      name: nameController.text,
+                      description: descController.text,
+                    ),
+                  );
+                } else {
+                  context.read<DeviceBloc>().add(
+                    AddDevice(
+                      name: nameController.text,
+                      description: descController.text,
+                    ),
+                  );
+                }
+                Navigator.pop(dialogContext);
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showDeleteConfirmDialog(BuildContext context, Device device) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Konfirmasi Hapus'),
+        content: Text(
+          'Apakah Anda yakin ingin menghapus device "${device.name}"?',
+        ),
+        actions: [
+          TextButton(
+            child: const Text('Batal'),
+            onPressed: () => Navigator.of(dialogContext).pop(),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Hapus'),
+            onPressed: () {
+              context.read<DeviceBloc>().add(DeleteDevice(deviceId: device.id));
+              Navigator.of(dialogContext).pop();
+            },
+          ),
         ],
       ),
     );
