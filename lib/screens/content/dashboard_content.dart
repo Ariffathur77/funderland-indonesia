@@ -1,247 +1,381 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/bloc/dashboard/dashboard_bloc.dart';
+import 'package:funderland_indonesia/bloc/dashboard/dashboard_event.dart';
+import 'package:funderland_indonesia/bloc/dashboard/dashboard_state.dart';
+import 'package:funderland_indonesia/models/dashboard.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
-class DashboardContent extends StatelessWidget {
+class DashboardContent extends StatefulWidget {
   const DashboardContent({super.key});
 
   @override
+  State<DashboardContent> createState() => _DashboardContentState();
+}
+
+class _DashboardContentState extends State<DashboardContent> {
+  @override
+  void initState() {
+    super.initState();
+    context.read<DashboardBloc>().add(LoadDashboardData());
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 🔹 Kotak ringkasan dengan gradient
-            LayoutBuilder(
-              builder: (context, constraints) {
-                // Tentukan kapan layout dianggap desktop, misalnya saat lebar > 900
-                // Anda bisa sesuaikan angka ini
-                bool isDesktop = constraints.maxWidth > 900;
+    return BlocBuilder<DashboardBloc, DashboardState>(
+      builder: (context, state) {
+        if (state is DashboardLoading || state is DashboardInitial) {
+          return const Center(child: CircularProgressIndicator());
+        }
 
-                final cards = [
-                  dashboardCard(
-                    'Pendapatan Hari Ini',
-                    'Rp 2.000.000',
-                    Icons.attach_money,
-                    [Colors.orange, Colors.deepOrange],
-                  ),
-                  dashboardCard(
-                    'Total Transaksi',
-                    '120 Transaksi',
-                    Icons.shopping_cart,
-                    [Colors.blue, Colors.lightBlueAccent],
-                  ),
-                  dashboardCard('Event Aktif', '5 Event', Icons.event, [
-                    Colors.purple,
-                    Colors.deepPurpleAccent,
-                  ]),
-                  dashboardCard('Pengguna', '320 User', Icons.people, [
-                    Colors.green,
-                    Colors.teal,
-                  ]),
-                ];
+        if (state is DashboardLoaded) {
+          final summary = state.summary;
+          final currencyFormatter = NumberFormat.currency(
+            locale: 'id_ID',
+            symbol: 'Rp ',
+            decimalDigits: 0,
+          );
 
-                // JIKA TAMPILAN DESKTOP: Gunakan Row + Expanded
-                if (isDesktop) {
-                  return Row(
-                    children: cards.map((card) {
-                      // Setiap kartu dibungkus Expanded agar meregang
-                      return Expanded(
-                        child: Padding(
-                          // Beri jarak antar kartu
-                          padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                          child: card,
-                        ),
-                      );
-                    }).toList(),
-                  );
-                }
-                // JIKA TAMPILAN MOBILE/TABLET: Gunakan Wrap seperti biasa
-                else {
-                  return Wrap(spacing: 16, runSpacing: 16, children: cards);
-                }
-              },
+          final cards = [
+            dashboardCard(
+              'Pendapatan Hari Ini',
+              currencyFormatter.format(summary.pendapatanHariIni ?? 0),
+              Icons.attach_money,
+              [Colors.orange, Colors.deepOrange],
             ),
-
-            const SizedBox(height: 20),
-
-            // 🔹 Grafik pendapatan
-            Text(
-              "Grafik Pendapatan Mingguan",
-              style: GoogleFonts.poppins(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+            dashboardCard(
+              'Total Transaksi',
+              '${summary.totalTransaksi ?? 0} Transaksi',
+              Icons.shopping_cart,
+              [Colors.blue, Colors.lightBlueAccent],
             ),
-            const SizedBox(height: 10),
-            Container(
-              height: 220,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 6,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: BarChart(
-                BarChartData(
-                  alignment: BarChartAlignment.spaceAround,
-                  barGroups: [
-                    makeGroupData(0, 2),
-                    makeGroupData(1, 4),
-                    makeGroupData(2, 3),
-                    makeGroupData(3, 5),
-                    makeGroupData(4, 1),
-                    makeGroupData(5, 6),
-                    makeGroupData(6, 4),
-                  ],
-                  titlesData: FlTitlesData(
-                    leftTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 40,
-                        interval: 1,
-                        getTitlesWidget: (value, meta) {
-                          return Text(
-                            value.toInt().toString(),
-                            style: const TextStyle(fontSize: 10),
-                          );
-                        },
-                      ),
-                    ),
-                    bottomTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        getTitlesWidget: (value, meta) {
-                          const days = [
-                            "Sen",
-                            "Sel",
-                            "Rab",
-                            "Kam",
-                            "Jum",
-                            "Sab",
-                            "Min",
-                          ];
-                          if (value.toInt() < days.length) {
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                days[value.toInt()],
-                                style: const TextStyle(fontSize: 10),
+            dashboardCard(
+              'Event Aktif',
+              '${summary.eventAktif ?? 0} Event',
+              Icons.event,
+              [Colors.purple, Colors.deepPurpleAccent],
+            ),
+            dashboardCard(
+              'Pengguna',
+              '${summary.totalPengguna ?? 0} User',
+              Icons.people,
+              [Colors.green, Colors.teal],
+            ),
+          ];
+
+          // Ensure grafikMingguan is not null and has data
+          final grafikMingguan = summary.grafikMingguan ?? [];
+          if (grafikMingguan.isEmpty) {
+            // If no chart data, show a message instead of chart
+            return RefreshIndicator(
+              onRefresh: () async =>
+                  context.read<DashboardBloc>().add(LoadDashboardData()),
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        bool isDesktop = constraints.maxWidth > 900;
+                        return GridView.builder(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: isDesktop ? 4 : 2,
+                                crossAxisSpacing: 16,
+                                mainAxisSpacing: 16,
+                                childAspectRatio: isDesktop ? 1.8 : 1.5,
                               ),
-                            );
-                          }
-                          return const SizedBox.shrink();
-                        },
+                          itemCount: cards.length,
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemBuilder: (context, index) => cards[index],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                    Center(
+                      child: Text(
+                        'Data grafik belum tersedia',
+                        style: GoogleFonts.poppins(
+                          fontSize: 16,
+                          color: Colors.grey,
+                        ),
                       ),
                     ),
-                    topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                  ),
-                  borderData: FlBorderData(show: false),
-                  gridData: FlGridData(show: true),
+                  ],
                 ),
               ),
-            ),
+            );
+          }
 
-            const SizedBox(height: 20),
-
-            // 🔹 Transaksi terbaru
-            Text(
-              "Transaksi Terbaru",
-              style: GoogleFonts.poppins(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 6,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
+          return RefreshIndicator(
+            onRefresh: () async =>
+                context.read<DashboardBloc>().add(LoadDashboardData()),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.all(16.0),
               child: Column(
-                children: const [
-                  ListTile(
-                    leading: Icon(Icons.receipt, color: Colors.orange),
-                    title: Text("Order #1024 - Rp 150.000"),
-                    subtitle: Text("13 Sep 2025, 10:30"),
-                    trailing: Text(
-                      "Selesai",
-                      style: TextStyle(
-                        color: Colors.green,
-                        fontWeight: FontWeight.bold,
-                      ),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      bool isDesktop = constraints.maxWidth > 900;
+                      return GridView.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: isDesktop ? 4 : 2,
+                          crossAxisSpacing: 16,
+                          mainAxisSpacing: 16,
+                          childAspectRatio: isDesktop ? 1.8 : 1.5,
+                        ),
+                        itemCount: cards.length,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemBuilder: (context, index) => cards[index],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
+                  Builder(
+                    builder: (context) {
+                      // Calculate max value to determine unit
+                      final maxValue = grafikMingguan.isNotEmpty
+                          ? grafikMingguan
+                                .map((e) => e.value)
+                                .reduce((a, b) => a > b ? a : b)
+                          : 0.0;
+                      final unitLabel = maxValue >= 1000
+                          ? "Miliar Rupiah"
+                          : "Juta Rupiah";
+
+                      return Text(
+                        "Grafik Pendapatan Mingguan ($unitLabel)",
+                        style: GoogleFonts.poppins(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.grey[800],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    height: 320, // Increased height for better scaling
+                    padding: const EdgeInsets.fromLTRB(16, 20, 20, 20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.08),
+                          blurRadius: 15,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
+                      border: Border.all(color: Colors.grey.shade100, width: 1),
+                    ),
+                    child: Builder(
+                      builder: (context) {
+                        try {
+                          // Calculate max value for dynamic background scale
+                          final maxValue = grafikMingguan.isNotEmpty
+                              ? grafikMingguan
+                                    .map((e) => e.value)
+                                    .reduce((a, b) => a > b ? a : b)
+                              : 0.0;
+
+                          // Dynamic scaling based on max value
+                          double scaleFactor = 1.0;
+                          double displayMax = maxValue;
+
+                          if (maxValue >= 1000) {
+                            // If over 1 billion rupiah
+                            scaleFactor = 1000.0;
+                            displayMax = maxValue / 1000;
+                          }
+
+                          final backgroundMax = displayMax * 1.2; // 20% buffer
+
+                          return BarChart(
+                            BarChartData(
+                              alignment: BarChartAlignment.spaceAround,
+                              maxY:
+                                  backgroundMax, // Set max Y for better scaling
+                              barGroups: grafikMingguan.asMap().entries.map((
+                                entry,
+                              ) {
+                                return makeGroupData(
+                                  entry.key,
+                                  entry.value.value /
+                                      scaleFactor, // Scale the value
+                                  backgroundMax,
+                                );
+                              }).toList(),
+                              titlesData: FlTitlesData(
+                                leftTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    reservedSize: 70, // More space for labels
+                                    interval: displayMax > 10
+                                        ? 2.0
+                                        : (displayMax > 5
+                                              ? 1.0
+                                              : 0.5), // Dynamic interval
+                                    getTitlesWidget: (v, m) {
+                                      final amount =
+                                          (v *
+                                                  (scaleFactor == 1.0
+                                                      ? 1000000
+                                                      : 1000000000))
+                                              .toInt();
+                                      return Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 8,
+                                        ),
+                                        child: Text(
+                                          NumberFormat.currency(
+                                            locale: 'id_ID',
+                                            symbol: '',
+                                            decimalDigits: 0,
+                                          ).format(amount),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
+                                            color: Colors.grey[700],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                                bottomTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    getTitlesWidget: (v, m) {
+                                      if (v.toInt() < grafikMingguan.length) {
+                                        return Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 8,
+                                          ),
+                                          child: Text(
+                                            grafikMingguan[v.toInt()].day,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.grey[800],
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                      return const SizedBox.shrink();
+                                    },
+                                  ),
+                                ),
+                                topTitles: const AxisTitles(
+                                  sideTitles: SideTitles(showTitles: false),
+                                ),
+                                rightTitles: const AxisTitles(
+                                  sideTitles: SideTitles(showTitles: false),
+                                ),
+                              ),
+                              borderData: FlBorderData(
+                                show: true,
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: Colors.grey[300]!,
+                                    width: 1,
+                                  ),
+                                  left: BorderSide(
+                                    color: Colors.grey[300]!,
+                                    width: 1,
+                                  ),
+                                ),
+                              ),
+                              gridData: FlGridData(
+                                show: true,
+                                drawVerticalLine: false,
+                                horizontalInterval: displayMax > 10
+                                    ? 2.0
+                                    : (displayMax > 5 ? 1.0 : 0.5),
+                                getDrawingHorizontalLine: (value) {
+                                  return FlLine(
+                                    color: Colors.grey[200],
+                                    strokeWidth: 1,
+                                    dashArray: [5, 5], // Dashed lines
+                                  );
+                                },
+                              ),
+                            ),
+                          );
+                        } catch (e) {
+                          return Center(
+                            child: Text(
+                              'Error memuat grafik',
+                              style: GoogleFonts.poppins(color: Colors.grey),
+                            ),
+                          );
+                        }
+                      },
                     ),
                   ),
-                  Divider(),
-                  ListTile(
-                    leading: Icon(Icons.receipt, color: Colors.orange),
-                    title: Text("Order #1023 - Rp 75.000"),
-                    subtitle: Text("13 Sep 2025, 09:45"),
-                    trailing: Text(
-                      "Selesai",
-                      style: TextStyle(
-                        color: Colors.green,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  const SizedBox(height: 24),
+                  Text(
+                    "Transaksi Terbaru",
+                    style: GoogleFonts.poppins(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  Divider(),
-                  ListTile(
-                    leading: Icon(Icons.receipt, color: Colors.orange),
-                    title: Text("Order #1022 - Rp 200.000"),
-                    subtitle: Text("12 Sep 2025, 20:15"),
-                    trailing: Text(
-                      "Pending",
-                      style: TextStyle(
-                        color: Colors.orange,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.05),
+                          blurRadius: 10,
+                        ),
+                      ],
                     ),
-                  ),
-                  Divider(),
-                  ListTile(
-                    leading: Icon(Icons.receipt, color: Colors.orange),
-                    title: Text("Order #1021 - Rp 90.000"),
-                    subtitle: Text("12 Sep 2025, 19:10"),
-                    trailing: Text(
-                      "Batal",
-                      style: TextStyle(
-                        color: Colors.red,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    child: Builder(
+                      builder: (context) {
+                        try {
+                          return Column(
+                            children: _buildLatestTransactions(
+                              summary.recentTransactions ?? [],
+                            ),
+                          );
+                        } catch (e) {
+                          return Center(
+                            child: Text(
+                              'Error memuat transaksi terbaru',
+                              style: GoogleFonts.poppins(color: Colors.grey),
+                            ),
+                          );
+                        }
+                      },
                     ),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
-      ),
+          );
+        }
+
+        if (state is DashboardFailure) {
+          return Center(child: Text('Gagal memuat data: ${state.error}'));
+        }
+
+        return const SizedBox.shrink();
+      },
     );
   }
 
-  // 🔹 Widget card ringkasan dengan gradient + icon
   Widget dashboardCard(
     String title,
     String value,
@@ -249,23 +383,18 @@ class DashboardContent extends StatelessWidget {
     List<Color> colors,
   ) {
     return Container(
-      height: 110,
-      width: 160,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: colors,
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: const BorderRadius.only(
-          topRight: Radius.circular(20),
-          bottomLeft: Radius.circular(20),
-        ),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: colors.first.withOpacity(0.4),
+            color: colors.first.withOpacity(0.3),
             blurRadius: 8,
-            offset: const Offset(2, 4),
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -273,7 +402,7 @@ class DashboardContent extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
           Icon(icon, size: 28, color: Colors.white),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             title,
             textAlign: TextAlign.center,
@@ -288,7 +417,7 @@ class DashboardContent extends StatelessWidget {
             value,
             textAlign: TextAlign.center,
             style: GoogleFonts.poppins(
-              fontSize: 15,
+              fontSize: 16,
               fontWeight: FontWeight.bold,
               color: Colors.white,
             ),
@@ -298,16 +427,184 @@ class DashboardContent extends StatelessWidget {
     );
   }
 
-  // 🔹 Helper bikin data batang grafik
-  static BarChartGroupData makeGroupData(int x, double y) {
+  List<Widget> _buildLatestTransactions(List<RecentTransaction> transactions) {
+    final currencyFormatter = NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp ',
+      decimalDigits: 0,
+    );
+
+    if (transactions.isEmpty) {
+      return [
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32.0),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.receipt_long_outlined,
+                  size: 48,
+                  color: Colors.grey.shade400,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Belum ada transaksi terbaru',
+                  style: GoogleFonts.poppins(
+                    color: Colors.grey.shade600,
+                    fontSize: 16,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ];
+    }
+
+    return transactions.map((transaction) {
+      Color statusColor;
+      switch (transaction.status?.toLowerCase()) {
+        case 'success':
+        case 'sukses':
+        case 'paid':
+        case 'completed':
+          statusColor = Colors.green;
+          break;
+        case 'pending':
+        case 'process':
+          statusColor = Colors.orange;
+          break;
+        case 'failed':
+        case 'cancelled':
+        case 'gagal':
+          statusColor = Colors.red;
+          break;
+        default:
+          statusColor = Colors.grey;
+      }
+
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey.shade200),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    transaction.orderId ?? 'N/A',
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    transaction.createdAt != null
+                        ? DateFormat(
+                            'dd MMM yyyy, HH:mm',
+                            'id_ID',
+                          ).format(transaction.createdAt!)
+                        : 'N/A',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  transaction.totalAmount != null
+                      ? currencyFormatter.format(transaction.totalAmount)
+                      : 'N/A',
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _getStatusText(transaction.status),
+                    style: GoogleFonts.poppins(
+                      fontSize: 10,
+                      color: statusColor,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }).toList();
+  }
+
+  String _getStatusText(String? status) {
+    if (status == null) return 'N/A';
+    switch (status.toLowerCase()) {
+      case 'success':
+      case 'sukses':
+      case 'paid':
+      case 'completed':
+        return 'Berhasil';
+      case 'pending':
+      case 'process':
+        return 'Diproses';
+      case 'failed':
+      case 'cancelled':
+      case 'gagal':
+        return 'Gagal';
+      default:
+        return status;
+    }
+  }
+
+  BarChartGroupData makeGroupData(int x, double y, double backgroundMax) {
     return BarChartGroupData(
       x: x,
       barRods: [
         BarChartRodData(
           toY: y,
-          color: Colors.orange,
-          width: 16,
-          borderRadius: BorderRadius.circular(4),
+          gradient: LinearGradient(
+            colors: [
+              Colors.orange.shade400,
+              Colors.orange.shade600,
+              Colors.deepOrange.shade500,
+            ],
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            stops: const [0.0, 0.7, 1.0],
+          ),
+          width: 32, // Wider bars for better visibility
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(12),
+            topRight: Radius.circular(12),
+          ),
+          borderSide: BorderSide(color: Colors.orange.shade700, width: 2),
+          backDrawRodData: BackgroundBarChartRodData(
+            show: true,
+            toY: backgroundMax,
+            color: Colors.grey.shade50,
+          ),
         ),
       ],
     );

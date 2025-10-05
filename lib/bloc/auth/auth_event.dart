@@ -1,39 +1,35 @@
-// lib/bloc/auth_event.dart
-part of 'auth_bloc.dart';
+import 'package:equatable/equatable.dart';
 
 abstract class AuthEvent extends Equatable {
   const AuthEvent();
   @override
-  List<Object> get props => [];
+  List<Object?> get props => [];
 }
 
-class CheckAuthStatus extends AuthEvent {}
+class AuthAppStarted extends AuthEvent {}
 
-class RegisterButtonPressed extends AuthEvent {
+class LogoutRequested extends AuthEvent {}
+
+class AuthLoginRequested extends AuthEvent {
+  final String phone;
+  final String password;
+  const AuthLoginRequested({required this.phone, required this.password});
+}
+
+class AuthRegisterRequested extends AuthEvent {
   final String name;
+  final String username;
   final String phone;
   final String email;
   final String password;
+  final int? roleId;
 
-  const RegisterButtonPressed({
+  const AuthRegisterRequested({
     required this.name,
+    required this.username,
     required this.phone,
     required this.email,
     required this.password,
+    this.roleId,
   });
-
-  @override
-  List<Object> get props => [name, phone, email, password];
 }
-
-class LoginButtonPressed extends AuthEvent {
-  final String phone;
-  final String password;
-
-  const LoginButtonPressed({required this.phone, required this.password});
-
-  @override
-  List<Object> get props => [phone, password];
-}
-
-class LogoutButtonPressed extends AuthEvent {}

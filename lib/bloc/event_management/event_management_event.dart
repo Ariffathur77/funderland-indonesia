@@ -11,11 +11,19 @@ class LoadEvents extends EventManagementEvent {
   final String? query;
   final int? locationId;
   final String? sortBy;
+  final int? page;
+  final int? perPage;
 
-  const LoadEvents({this.query, this.locationId, this.sortBy});
+  const LoadEvents({
+    this.query,
+    this.locationId,
+    this.sortBy,
+    this.page,
+    this.perPage,
+  });
 
   @override
-  List<Object?> get props => [query, locationId, sortBy];
+  List<Object?> get props => [query, locationId, sortBy, page, perPage];
 }
 
 /// Event untuk mengambil detail satu event berdasarkan ID.

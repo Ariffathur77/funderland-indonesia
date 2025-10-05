@@ -13,10 +13,12 @@ class EventManagementLoading extends EventManagementState {}
 /// State ketika daftar event berhasil dimuat.
 class EventManagementLoaded extends EventManagementState {
   final List<EventManagement> events;
-  const EventManagementLoaded(this.events);
+  final Map<String, dynamic>? pagination;
+
+  const EventManagementLoaded(this.events, {this.pagination});
 
   @override
-  List<Object> get props => [events];
+  List<Object> get props => [events, pagination ?? {}];
 }
 
 /// State ketika detail satu event berhasil dimuat.

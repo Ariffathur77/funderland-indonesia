@@ -1,24 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/api/api_service.dart';
 import 'package:funderland_indonesia/bloc/device/device_bloc.dart';
 import 'package:funderland_indonesia/models/device.dart';
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-// Widget utama yang menyediakan BLoC
-class DeviceContent extends StatelessWidget {
+// Widget utama yang menggunakan BLoC global
+class DeviceContent extends StatefulWidget {
   const DeviceContent({super.key});
 
   @override
+  State<DeviceContent> createState() => _DeviceContentState();
+}
+
+class _DeviceContentState extends State<DeviceContent> {
+  @override
+  void initState() {
+    super.initState();
+    // Load devices when widget initializes
+    context.read<DeviceBloc>().add(FetchDevices());
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) =>
-          DeviceBloc(apiService: context.read<ApiService>())
-            ..add(FetchDevices()),
-      child: const DeviceView(),
-    );
+    return const DeviceView();
   }
 }
 
@@ -149,7 +155,7 @@ class DeviceView extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: DataTable(
-        headingRowColor: MaterialStateProperty.all(Colors.grey.shade50),
+        headingRowColor: WidgetStateProperty.all(Colors.grey.shade50),
         headingTextStyle: GoogleFonts.poppins(
           fontWeight: FontWeight.w600,
           color: Colors.black54,

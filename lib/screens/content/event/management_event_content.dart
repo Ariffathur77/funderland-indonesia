@@ -7,7 +7,7 @@ import 'package:funderland_indonesia/bloc/event_category/event_category_bloc.dar
 import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_management/event_management_bloc.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
-import 'package:funderland_indonesia/screens/content/event/widgets/event_form.dart'; // Sesuaikan path ini
+import 'package:funderland_indonesia/screens/content/event/widgets/event_form.dart';
 import 'package:intl/intl.dart';
 
 class ManagementEventContent extends StatefulWidget {
@@ -21,6 +21,7 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
   final _searchController = TextEditingController();
   Timer? _debounce;
   bool _isSearching = false;
+  bool _isSearchLoading = false;
   int? _selectedLocationId;
   String? _selectedSortBy;
 
@@ -41,17 +42,24 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
   }
 
   void _applyFilters() {
-    context.read<EventManagementBloc>().add(
-      LoadEvents(
-        query: _searchController.text,
-        locationId: _selectedLocationId,
-        sortBy: _selectedSortBy,
-      ),
-    );
+    final query = _searchController.text.trim();
+    // Only search if query is at least 2 characters or empty (to clear search)
+    if (query.isEmpty || query.length >= 2) {
+      setState(() {
+        _isSearchLoading = true;
+      });
+      context.read<EventManagementBloc>().add(
+        LoadEvents(
+          query: query.isEmpty ? null : query,
+          locationId: _selectedLocationId,
+          sortBy: _selectedSortBy,
+        ),
+      );
+    }
   }
 
   void _showSuccessSnackbar(String title, String message) {
-    if (!mounted) return; // Pastikan widget masih ada di tree
+    if (!mounted) return;
     final snackBar = SnackBar(
       elevation: 0,
       behavior: SnackBarBehavior.floating,
@@ -86,11 +94,9 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
         context.read<EventManagementBloc>().add(
           UpdateEvent(id: event.id, event: result),
         );
-        // 3. PANGGIL NOTIFIKASI UNTUK UPDATE
         _showSuccessSnackbar('Berhasil!', 'Event telah berhasil diperbarui.');
       } else {
         context.read<EventManagementBloc>().add(CreateEvent(event: result));
-        // 3. PANGGIL NOTIFIKASI UNTUK CREATE
         _showSuccessSnackbar(
           'Luar Biasa!',
           'Event baru telah berhasil ditambahkan.',
@@ -120,10 +126,6 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
               context.read<EventManagementBloc>().add(
                 DeleteEvent(id: event.id),
               );
-
-              // ==========================================================
-              // PENAMBAHAN: Tampilkan notifikasi sukses di sini
-              // ==========================================================
               _showSuccessSnackbar(
                 'Berhasil Dihapus!',
                 'Event "${event.name}" telah dihapus dari daftar.',
@@ -145,9 +147,16 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
         return BlocListener<EventManagementBloc, EventManagementState>(
           listener: (context, state) {
             if (state is EventManagementError) {
+              setState(() {
+                _isSearchLoading = false;
+              });
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text("❌ Error: ${state.message}")),
               );
+            } else if (state is EventManagementLoaded) {
+              setState(() {
+                _isSearchLoading = false;
+              });
             }
           },
           child: Scaffold(
@@ -226,19 +235,17 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
       foregroundColor: Colors.black,
       elevation: 1,
       actions: [
-        // Tombol untuk TAMBAH event
         IconButton(
           tooltip: "Tambah Event",
           icon: const Icon(Icons.add_circle_outline),
           onPressed: () => _openEventForm(context),
         ),
-        // Tombol untuk CARI event
         IconButton(
           tooltip: "Cari Event",
           icon: const Icon(Icons.search),
           onPressed: () {
             setState(() {
-              _isSearching = true; // Aktifkan mode pencarian
+              _isSearching = true;
             });
           },
         ),
@@ -246,38 +253,60 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
     );
   }
 
-  /// Membangun AppBar dalam mode pencarian (menampilkan TextField).
   AppBar _buildSearchAppBar() {
     return AppBar(
       backgroundColor: Colors.white,
       foregroundColor: Colors.black,
       elevation: 1,
-      // Tombol kembali untuk keluar dari mode pencarian
       leading: IconButton(
         icon: const Icon(Icons.arrow_back),
         onPressed: () {
           setState(() {
-            _isSearching = false; // Nonaktifkan mode pencarian
-            _searchController.clear(); // Hapus teks pencarian
+            _isSearching = false;
+            _searchController.clear();
           });
-          // Muat ulang semua event
           context.read<EventManagementBloc>().add(const LoadEvents());
         },
       ),
-      // Title diganti dengan TextField
-      title: TextField(
-        controller: _searchController,
-        autofocus: true,
-        decoration: const InputDecoration(
-          hintText: "Cari event...",
-          border: InputBorder.none,
-        ),
-        onChanged: (query) {
-          if (_debounce?.isActive ?? false) _debounce!.cancel();
-          _debounce = Timer(const Duration(milliseconds: 500), () {
-            context.read<EventManagementBloc>().add(LoadEvents(query: query));
-          });
-        },
+      title: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: "Cari event...",
+                border: InputBorder.none,
+              ),
+              onChanged: (query) {
+                if (_debounce?.isActive ?? false) _debounce!.cancel();
+                _debounce = Timer(const Duration(milliseconds: 500), () {
+                  final trimmedQuery = query.trim();
+                  // Only search if query is at least 2 characters or empty
+                  if (trimmedQuery.isEmpty || trimmedQuery.length >= 2) {
+                    setState(() {
+                      _isSearchLoading = true;
+                    });
+                    context.read<EventManagementBloc>().add(
+                      LoadEvents(
+                        query: trimmedQuery.isEmpty ? null : trimmedQuery,
+                      ),
+                    );
+                  }
+                });
+              },
+            ),
+          ),
+          if (_isSearchLoading)
+            const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -287,12 +316,10 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
       padding: const EdgeInsets.all(16.0),
       child: Row(
         children: [
-          // --- Filter Dropdown ---
-          // 1. Dropdown Sorting Harga
           SizedBox(
             width: 200,
             child: DropdownButtonFormField<String>(
-              value: _selectedSortBy,
+              initialValue: _selectedSortBy,
               hint: const Text("Urutkan Harga"),
               items: const [
                 DropdownMenuItem(
@@ -308,7 +335,7 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
                 setState(() {
                   _selectedSortBy = value;
                 });
-                _applyFilters(); // Terapkan semua filter
+                _applyFilters();
               },
               decoration: InputDecoration(
                 border: OutlineInputBorder(
@@ -319,17 +346,14 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
             ),
           ),
           const SizedBox(width: 16),
-
-          // 2. Dropdown Filter Lokasi
           BlocBuilder<EventLocationBloc, EventLocationState>(
             builder: (context, state) {
               if (state is LocationLoaded) {
                 return SizedBox(
                   width: 200,
                   child: DropdownButtonFormField<int>(
-                    value: _selectedLocationId,
+                    initialValue: _selectedLocationId,
                     hint: const Text("Filter Lokasi"),
-                    // Tambahkan opsi "Semua Lokasi" di awal
                     items: [
                       const DropdownMenuItem<int>(
                         value: null,
@@ -346,7 +370,7 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
                       setState(() {
                         _selectedLocationId = value;
                       });
-                      _applyFilters(); // Terapkan semua filter
+                      _applyFilters();
                     },
                     decoration: InputDecoration(
                       border: OutlineInputBorder(
@@ -359,7 +383,6 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
                   ),
                 );
               }
-              // Tampilkan placeholder saat loading
               return const SizedBox(
                 width: 200,
                 child: Text("Memuat lokasi..."),
@@ -367,8 +390,6 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
             },
           ),
           const SizedBox(width: 16),
-
-          // --- Search Bar & Tombol Tambah ---
           Expanded(
             child: TextField(
               controller: _searchController,
@@ -378,20 +399,27 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.clear),
-                  onPressed: () {
-                    if (_searchController.text.isNotEmpty) {
-                      _searchController.clear();
-                      _applyFilters(); // Terapkan filter tanpa teks pencarian
-                    }
-                  },
-                ),
+                suffixIcon: _isSearchLoading
+                    ? Container(
+                        width: 20,
+                        height: 20,
+                        padding: const EdgeInsets.all(2),
+                        child: const CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          if (_searchController.text.isNotEmpty) {
+                            _searchController.clear();
+                            _applyFilters();
+                          }
+                        },
+                      ),
               ),
               onChanged: (query) {
                 if (_debounce?.isActive ?? false) _debounce!.cancel();
                 _debounce = Timer(const Duration(milliseconds: 500), () {
-                  _applyFilters(); // Terapkan semua filter
+                  _applyFilters();
                 });
               },
             ),
@@ -416,9 +444,6 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
   }
 }
 
-// ==========================================================
-// WIDGET CARD BARU SESUAI DESAIN
-// ==========================================================
 class _EventCard extends StatelessWidget {
   final EventManagement event;
   final VoidCallback onEdit;
@@ -448,7 +473,6 @@ class _EventCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // --- BAGIAN GAMBAR ---
             Stack(
               children: [
                 if (imageUrl != null && imageUrl.isNotEmpty)
@@ -469,35 +493,8 @@ class _EventCard extends StatelessWidget {
                   )
                 else
                   _buildImagePlaceholder(),
-                Positioned.fill(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        onPressed: () {},
-                        icon: const Icon(
-                          Icons.chevron_left,
-                          color: Colors.white,
-                          size: 32,
-                          shadows: [Shadow(blurRadius: 2)],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () {},
-                        icon: const Icon(
-                          Icons.chevron_right,
-                          color: Colors.white,
-                          size: 32,
-                          shadows: [Shadow(blurRadius: 2)],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
-
-            // --- BAGIAN DETAIL ---
             Padding(
               padding: const EdgeInsets.all(16.0),
               child: Column(
@@ -542,8 +539,6 @@ class _EventCard extends StatelessWidget {
                 ],
               ),
             ),
-
-            // --- BAGIAN TOMBOL AKSI ---
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: 8.0,
@@ -575,6 +570,7 @@ class _EventCard extends StatelessWidget {
   Widget _buildImagePlaceholder() {
     return Container(
       height: 180,
+      width: double.infinity,
       color: Colors.grey.shade300,
       child: const Icon(
         Icons.image_not_supported_outlined,

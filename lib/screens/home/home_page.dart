@@ -1,8 +1,9 @@
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/images/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/device_content.dart';
@@ -11,12 +12,12 @@ import 'package:funderland_indonesia/screens/content/event/lokasi_event_content.
 import 'package:funderland_indonesia/screens/content/event/management_event_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_perKasir_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_perShift_content.dart';
+import 'package:funderland_indonesia/screens/content/pengguna/hak_akses_content.dart';
+import 'package:funderland_indonesia/screens/content/pengguna/level_akses_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/riwayat_penjualan_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_penjualan_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_rekap_content.dart';
-import 'package:funderland_indonesia/screens/content/pengguna/level_akses_content.dart';
-import 'package:funderland_indonesia/screens/content/pengguna/hak_akses_content.dart';
 import 'package:funderland_indonesia/screens/content/pengaturan_content.dart';
 import 'package:funderland_indonesia/screens/content/ganti_password_content.dart';
 import 'package:funderland_indonesia/screens/content/term_content.dart';
@@ -39,20 +40,58 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  String selectedMenu = "Dashboard";
+  String selectedMenu = ""; // Initialize with empty string
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  void changeMenu(String menu, {bool fromDrawer = false}) {
+  @override
+  void initState() {
+    super.initState();
+    // Default menu will be set in build method based on user permissions
+  }
+
+  void changeMenu(String menu) {
     setState(() => selectedMenu = menu);
-    if (fromDrawer && mounted) {
-      Navigator.pop(context);
+    // Tutup drawer lewat ScaffoldMessenger
+    if (ScaffoldMessenger.of(context).mounted &&
+        Scaffold.maybeOf(context)?.isDrawerOpen == true) {
+      Navigator.of(context).pop();
     }
   }
 
-  void _logout() {
-    context.read<AuthBloc>().add(LogoutButtonPressed());
+  void _logout(BuildContext scaffoldContext) {
+    // Tampilkan dialog konfirmasi sebelum logout
+    showDialog(
+      context: scaffoldContext,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text("Konfirmasi Logout"),
+          content: const Text("Apakah Anda yakin ingin keluar?"),
+          actions: <Widget>[
+            TextButton(
+              child: const Text("Batal"),
+              onPressed: () {
+                Navigator.of(dialogContext).pop(); // Tutup dialog
+              },
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text(
+                "Logout",
+                style: TextStyle(color: Colors.white),
+              ),
+              onPressed: () {
+                Navigator.of(dialogContext).pop(); // Tutup dialog
+                context.read<AuthBloc>().add(
+                  LogoutRequested(),
+                ); // Kirim event logout
+              },
+            ),
+          ],
+        );
+      },
+    );
   }
 
-  // ✅ FUNGSI KUNCI UNTUK MENGGANTI HALAMAN DENGAN BENAR
   Widget _buildContent() {
     switch (selectedMenu) {
       case 'Dashboard':
@@ -78,15 +117,15 @@ class _HomePageState extends State<HomePage> {
       case 'Level Akses':
         return const LevelAksesContent();
       case 'Hak Akses':
-        return const HakAksesContent();
-      case 'Pengaturan':
-        return const PengaturanContent();
+        return HakAksesContent();
+      // case 'Pengaturan':
+      //   return const PengaturanContent();
       case 'Device':
         return const DeviceContent();
-      case 'Ganti password': // 'p' kecil sesuai menu Anda
-        return const GantiPasswordContent();
-      case 'Term & Condition':
-        return const TermAndConditionContent();
+      // case 'Ganti password':
+      //   return const GantiPasswordContent();
+      // case 'Term & Condition':
+      //   return const TermAndConditionContent();
       default:
         return Center(child: Text("Menu Tidak Ditemukan: $selectedMenu"));
     }
@@ -94,149 +133,163 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<AuthBloc, AuthState>(
-      listener: (context, state) {
-        if (state is AuthOperationSuccess) {
-          final snackBarContent = AwesomeSnackbarContent(
-            title: 'Logout Berhasil',
-            message: 'Anda telah berhasil keluar. Sampai jumpa lagi 👋🏻',
-            contentType: ContentType.success,
-          );
+    final authState = context.watch<AuthBloc>().state;
 
-          final snackBar = SnackBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            content: snackBarContent,
-          );
+    // 2. Pastikan state adalah AuthAuthenticated dan langsung ambil 'user'
+    if (authState is! AuthAuthenticated) {
+      // Baris ini seharusnya tidak pernah tercapai karena 'gatekeeper' di main.dart,
+      // tapi ini adalah pengaman jika terjadi state yang tidak terduga.
+      return const LoginPage();
+    }
 
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(snackBar);
+    // 3. Sekarang 'user' tersedia secara langsung dari state
+    final user = authState.user;
 
-          Future.delayed(const Duration(seconds: 2), () {
-            if (mounted) {
-              Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (context) => const LoginPage()),
-                (route) => false,
-              );
-            }
-          });
-        }
-      },
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) {
-          final bool isDesktop = constraints.maxWidth >= 1199;
-          return Scaffold(
-            backgroundColor: Colors.grey[100],
-            appBar: AppBar(
-              backgroundColor: Colors.white,
-              elevation: 0,
-              centerTitle: !isDesktop,
-              title: Image.network(Gambar.background, height: 30),
-              actions: isDesktop
-                  ? [
-                      HoverMenu(
-                        // Ganti nama ini jika nama file Anda hoverMenuBar.dart
-                        selectedMenu: selectedMenu,
-                        onMenuSelected: changeMenu,
-                      ),
-                      ElevatedButton(
-                        onPressed: () {},
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.orange,
-                          foregroundColor: Colors.white,
-                        ),
-                        child: const Text("Beli Tiket"),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        icon: const Icon(Icons.power_settings_new),
-                        onPressed: _logout,
-                        tooltip: 'Logout',
-                        color: Colors.red.shade700,
-                      ),
-                      const SizedBox(width: 16),
-                    ]
-                  : null,
-              iconTheme: const IconThemeData(color: Colors.black),
-            ),
-            drawer: !isDesktop
-                ? Drawer(
-                    width: MediaQuery.of(context).size.width * 0.7,
-                    child: Column(
-                      children: [
-                        DrawerHeader(
-                          decoration: const BoxDecoration(color: Colors.white),
-                          child: Center(
-                            child: Image.network(
-                              Gambar.background,
-                              height: 40,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  const Text(
-                                    "FUNDERLAND",
-                                    style: TextStyle(
-                                      color: Colors.black,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
+    // 4. Set default menu based on user permissions
+    if (selectedMenu.isEmpty) {
+      if (user.hasPermission('dashboard:view')) {
+        selectedMenu = "Dashboard";
+      } else if (user.hasPermission('report:view')) {
+        selectedMenu =
+            "Laporan Penjualan"; // Default to reports for users with report access
+      } else if (user.hasPermission('transaction:create') ||
+          user.hasPermission('transaction:read')) {
+        selectedMenu = "Penjualan Tiket";
+      } else if (user.hasPermission('event:manage') ||
+          user.hasPermission('event_category:manage') ||
+          user.hasPermission('event_location:manage')) {
+        selectedMenu = "Management Event";
+      } else if (user.hasPermission('user:manage') ||
+          user.hasPermission('role:manage')) {
+        selectedMenu = "Hak Akses";
+      } else if (user.hasPermission('device:manage')) {
+        selectedMenu = "Device";
+      } else {
+        selectedMenu = "Dashboard"; // Fallback
+      }
+    }
+
+    final bool isDesktop = MediaQuery.of(context).size.width >= 1199;
+    return Scaffold(
+      key: _scaffoldKey,
+      backgroundColor: Colors.grey[100],
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: !isDesktop,
+        title: Image.network(
+          Gambar.background,
+          height: 30,
+          errorBuilder: (c, e, s) => const Text(
+            "FUNDERLAND",
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        actions: isDesktop
+            ? [
+                HoverMenu(
+                  selectedMenu: selectedMenu,
+                  onMenuSelected: changeMenu,
+                ),
+                if (user.hasPermission('transaction:create'))
+                  ElevatedButton(
+                    onPressed: () => changeMenu('Penjualan Tiket'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.orange,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text("Beli Tiket"),
+                  ),
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: const Icon(Icons.power_settings_new),
+                  onPressed: () => _logout(context),
+                  tooltip: 'Logout',
+                  color: Colors.red.shade700,
+                ),
+                const SizedBox(width: 16),
+              ]
+            : null,
+        iconTheme: const IconThemeData(color: Colors.black),
+      ),
+      drawer: !isDesktop
+          ? Drawer(
+              width: MediaQuery.of(context).size.width * 0.7,
+              child: Column(
+                children: [
+                  DrawerHeader(
+                    decoration: const BoxDecoration(color: Colors.white),
+                    child: Center(
+                      child: Image.network(
+                        Gambar.background,
+                        height: 40,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const Text(
+                              "FUNDERLAND",
+                              style: TextStyle(
+                                color: Colors.black,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      padding: EdgeInsets.zero,
+                      children: [
+                        if (user.hasPermission('dashboard:view'))
+                          DashboardTile(
+                            isSelected: selectedMenu == "Dashboard",
+                            onTap: () => changeMenu("Dashboard"),
                           ),
-                        ),
-                        Expanded(
-                          child: ListView(
-                            padding: EdgeInsets.zero,
-                            children: [
-                              DashboardTile(
-                                isSelected: selectedMenu == "Dashboard",
-                                onTap: () => changeMenu("Dashboard"),
-                              ),
-                              EventTile(
-                                selectedMenu: selectedMenu,
-                                onSelect: changeMenu,
-                              ),
-                              TransaksiTile(
-                                selectedMenu: selectedMenu,
-                                onSelect: changeMenu,
-                              ),
-                              LaporanTile(
-                                selectedMenu: selectedMenu,
-                                onSelect: changeMenu,
-                              ),
-                              PenggunaTile(
-                                selectedMenu: selectedMenu,
-                                onSelect: changeMenu,
-                              ),
-                              DeviceTile(
-                                isSelected: selectedMenu == "Device",
-                                onTap: () => changeMenu("Device"),
-                              ),
-                              GantiPasswordTile(
-                                isSelected: selectedMenu == "Ganti password",
-                                onTap: () => changeMenu("Ganti password"),
-                              ),
-                              TermTile(
-                                isSelected: selectedMenu == "Term & Condition",
-                                onTap: () => changeMenu("Term & Condition"),
-                              ),
-                            ],
+                        if (user.hasPermission('event:manage') ||
+                            user.hasPermission('event_category:manage') ||
+                            user.hasPermission('event_location:manage'))
+                          EventTile(
+                            selectedMenu: selectedMenu,
+                            onSelect: (menu) => changeMenu(menu),
                           ),
+                        if (user.hasPermission('transaction:create') ||
+                            user.hasPermission('transaction:read'))
+                          TransaksiTile(
+                            selectedMenu: selectedMenu,
+                            onSelect: (menu) => changeMenu(menu),
+                          ),
+                        if (user.hasPermission('report:view'))
+                          LaporanTile(
+                            selectedMenu: selectedMenu,
+                            onSelect: (menu) => changeMenu(menu),
+                          ),
+                        if (user.hasPermission('user:manage') ||
+                            user.hasPermission('role:manage'))
+                          PenggunaTile(
+                            selectedMenu: selectedMenu,
+                            onSelect: (menu) => changeMenu(menu),
+                          ),
+                        if (user.hasPermission('device:manage'))
+                          DeviceTile(
+                            isSelected: selectedMenu == "Device",
+                            onTap: () => changeMenu("Device"),
+                          ),
+                        GantiPasswordTile(
+                          isSelected: selectedMenu == "Ganti password",
+                          onTap: () => changeMenu("Ganti password"),
                         ),
-                        const Divider(height: 1),
-                        LogoutTile(
-                          onTap: () {
-                            context.read<AuthBloc>().add(LogoutButtonPressed());
-                          },
+                        TermTile(
+                          isSelected: selectedMenu == "Term & Condition",
+                          onTap: () => changeMenu("Term & Condition"),
                         ),
                       ],
                     ),
-                  )
-                : null,
-            // ✅ BODY SEKARANG MEMANGGIL FUNGSI YANG BENAR
-            body: _buildContent(),
-          );
-        },
-      ),
+                  ),
+                  const Divider(height: 1),
+                  LogoutTile(onTap: () => _logout(context)),
+                ],
+              ),
+            )
+          : null,
+      body: _buildContent(),
     );
   }
 }

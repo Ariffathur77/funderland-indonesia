@@ -1,17 +1,18 @@
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:funderland_indonesia/api/api_service.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
+import 'package:funderland_indonesia/repositories/event_management_repository.dart';
 
 part 'event_management_event.dart';
 part 'event_management_state.dart';
 
 class EventManagementBloc
     extends Bloc<EventManagementEvent, EventManagementState> {
-  final ApiService apiService;
+  final EventManagementRepository _repository;
 
-  EventManagementBloc({required this.apiService})
-    : super(EventManagementInitial()) {
+  EventManagementBloc({required EventManagementRepository repository})
+    : _repository = repository,
+      super(EventManagementInitial()) {
     on<LoadEvents>(_onLoadEvents);
     on<LoadEventById>(_onLoadEventById);
     on<CreateEvent>(_onCreateEvent);
@@ -28,31 +29,18 @@ class EventManagementBloc
       emit(EventManagementLoading());
     }
     try {
-      final allEvents = await apiService.getEvents(query: event.query);
+      final response = await _repository.getEvents(
+        query: event.query,
+        locationId: event.locationId,
+        sortBy: event.sortBy,
+        page: event.page ?? 1,
+        perPage: event.perPage ?? 20,
+      );
 
-      List<EventManagement> filteredEvents = List.from(allEvents);
+      final events = response['events'] as List<EventManagement>;
+      final pagination = response['pagination'] as Map<String, dynamic>;
 
-      if (event.locationId != null) {
-        filteredEvents = filteredEvents
-            .where((e) => e.location.id == event.locationId)
-            .toList();
-      }
-
-      if (event.sortBy != null) {
-        if (event.sortBy == 'price_desc') {
-          filteredEvents.sort(
-            (a, b) => b.ticketPrice.compareTo(a.ticketPrice),
-          ); // Tinggi ke rendah
-        } else if (event.sortBy == 'price_asc') {
-          filteredEvents.sort(
-            (a, b) => a.ticketPrice.compareTo(b.ticketPrice),
-          ); // Rendah ke tinggi
-        }
-      }
-
-      emit(EventManagementLoaded(filteredEvents));
-    } on ApiException catch (e) {
-      emit(EventManagementError(message: e.message));
+      emit(EventManagementLoaded(events, pagination: pagination));
     } catch (e) {
       emit(
         EventManagementError(message: "Terjadi kesalahan tidak dikenal: $e"),
@@ -66,10 +54,8 @@ class EventManagementBloc
   ) async {
     emit(EventManagementLoading());
     try {
-      final detail = await apiService.getEventById(event.id);
+      final detail = await _repository.getEventById(event.id);
       emit(EventDetailLoaded(detail));
-    } on ApiException catch (e) {
-      emit(EventManagementError(message: e.message));
     } catch (e) {
       emit(
         EventManagementError(message: "Terjadi kesalahan tidak dikenal: $e"),
@@ -83,7 +69,7 @@ class EventManagementBloc
   ) async {
     final currentState = state;
     try {
-      final newEvent = await apiService.createEvent(event.event);
+      final newEvent = await _repository.createEvent(event.event);
       if (currentState is EventManagementLoaded) {
         final updatedList = List<EventManagement>.from(currentState.events)
           ..add(newEvent);
@@ -91,9 +77,6 @@ class EventManagementBloc
       } else {
         add(const LoadEvents()); // Fallback jika state awal bukan list
       }
-    } on ApiException catch (e) {
-      emit(EventManagementError(message: e.message));
-      emit(currentState); // Kembalikan state jika gagal
     } catch (e) {
       emit(EventManagementError(message: "Gagal membuat event: $e"));
       emit(currentState);
@@ -106,7 +89,7 @@ class EventManagementBloc
   ) async {
     final currentState = state;
     try {
-      final updatedEvent = await apiService.updateEvent(event.id, event.event);
+      final updatedEvent = await _repository.updateEvent(event.id, event.event);
       if (currentState is EventManagementLoaded) {
         final updatedList = currentState.events.map((e) {
           return e.id == updatedEvent.id ? updatedEvent : e;
@@ -115,9 +98,6 @@ class EventManagementBloc
       } else {
         add(const LoadEvents());
       }
-    } on ApiException catch (e) {
-      emit(EventManagementError(message: e.message));
-      emit(currentState);
     } catch (e) {
       emit(EventManagementError(message: "Gagal memperbarui event: $e"));
       emit(currentState);
@@ -137,11 +117,8 @@ class EventManagementBloc
       emit(EventManagementLoaded(optimisticList));
 
       try {
-        await apiService.deleteEvent(event.id);
+        await _repository.deleteEvent(event.id);
         // Jika berhasil, UI sudah benar, tidak perlu emit lagi.
-      } on ApiException catch (e) {
-        emit(EventManagementError(message: e.message));
-        emit(currentState); // Kembalikan state semula jika gagal
       } catch (e) {
         emit(EventManagementError(message: "Gagal menghapus event: $e"));
         emit(currentState);

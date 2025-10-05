@@ -1,332 +1,412 @@
-// lib/screens/content/pengguna/level_akses_content.dart
+// import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
+// import 'package:flutter/material.dart';
+// import 'package:flutter_bloc/flutter_bloc.dart';
+// import 'package:funderland_indonesia/bloc/roles/role_management_bloc.dart';
+// import 'package:funderland_indonesia/bloc/roles/role_management_event.dart';
+// import 'package:funderland_indonesia/bloc/roles/role_management_state.dart';
+// import 'package:funderland_indonesia/models/user_model.dart';
+// import 'widgets/role_form_dialog.dart'; // Pastikan path ke dialog form Anda benar
 
+// class LevelAksesContent extends StatefulWidget {
+//   const LevelAksesContent({super.key});
+//   @override
+//   State<LevelAksesContent> createState() => _LevelAksesContentState();
+// }
+
+// class _LevelAksesContentState extends State<LevelAksesContent> {
+//   // State lokal untuk menampung query pencarian
+//   String _searchQuery = "";
+
+//   @override
+//   void initState() {
+//     super.initState();
+//     // Kirim event untuk memuat data saat halaman pertama kali dibuka
+//     context.read<RoleManagementBloc>().add(LoadRolesAndPermissions());
+//   }
+
+//   void _showRoleDialog(BuildContext context, {RoleModel? role}) {
+//     final bloc = context.read<RoleManagementBloc>();
+//     final currentState = bloc.state;
+//     if (currentState is RoleManagementLoaded) {
+//       showDialog(
+//         context: context,
+//         barrierDismissible: false,
+//         builder: (_) => BlocProvider.value(
+//           value: bloc,
+//           child: RoleFormDialog(
+//             role: role,
+//             allPermissions: currentState.allPermissions,
+//           ),
+//         ),
+//       );
+//     }
+//   }
+
+//   void _showDeleteConfirmation(BuildContext context, RoleModel role) {
+//     showDialog(
+//       context: context,
+//       builder: (dialogContext) => AlertDialog(
+//         title: const Text('Konfirmasi Hapus'),
+//         content: Text('Apakah Anda yakin ingin menghapus role "${role.name}"?'),
+//         actions: [
+//           TextButton(
+//             onPressed: () => Navigator.of(dialogContext).pop(),
+//             child: const Text('Batal'),
+//           ),
+//           ElevatedButton(
+//             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+//             onPressed: () {
+//               context.read<RoleManagementBloc>().add(
+//                 DeleteRoleRequested(roleId: role.id),
+//               );
+//               Navigator.of(dialogContext).pop();
+//             },
+//             child: const Text('Hapus', style: TextStyle(color: Colors.white)),
+//           ),
+//         ],
+//       ),
+//     );
+//   }
+
+//   @override
+//   Widget build(BuildContext context) {
+//     return Scaffold(
+//       appBar: AppBar(
+//         title: const Text("Manajemen Level Akses"),
+//         backgroundColor: Colors.white,
+//         elevation: 1,
+//       ),
+//       floatingActionButton: FloatingActionButton.extended(
+//         onPressed: () => _showRoleDialog(context),
+//         icon: const Icon(Icons.add),
+//         label: const Text('Tambah Role'),
+//       ),
+//       body: Column(
+//         children: [
+//           // --- Search Bar ---
+//           Padding(
+//             padding: const EdgeInsets.all(16.0),
+//             child: TextField(
+//               decoration: InputDecoration(
+//                 hintText: 'Cari nama role...',
+//                 prefixIcon: const Icon(Icons.search),
+//                 border: OutlineInputBorder(
+//                   borderRadius: BorderRadius.circular(12),
+//                 ),
+//               ),
+//               onChanged: (query) {
+//                 setState(() {
+//                   _searchQuery = query;
+//                 });
+//               },
+//             ),
+//           ),
+//           // --- Daftar Role ---
+//           Expanded(
+//             child: BlocConsumer<RoleManagementBloc, RoleManagementState>(
+//               listener: (context, state) {
+//                 if (state is RoleManagementFailure) {
+//                   final snackBar = SnackBar(
+//                     elevation: 0,
+//                     behavior: SnackBarBehavior.floating,
+//                     backgroundColor: Colors.transparent,
+//                     content: AwesomeSnackbarContent(
+//                       title: 'Gagal!',
+//                       message: state.error,
+//                       contentType: ContentType.failure,
+//                     ),
+//                   );
+//                   ScaffoldMessenger.of(context)
+//                     ..hideCurrentSnackBar()
+//                     ..showSnackBar(snackBar);
+//                 } else if (state is RoleManagementActionSuccess) {
+//                   final snackBar = SnackBar(
+//                     elevation: 0,
+//                     behavior: SnackBarBehavior.floating,
+//                     backgroundColor: Colors.transparent,
+//                     content: AwesomeSnackbarContent(
+//                       title: 'Berhasil!',
+//                       message: state.message,
+//                       contentType: ContentType.success,
+//                     ),
+//                   );
+//                   ScaffoldMessenger.of(context)
+//                     ..hideCurrentSnackBar()
+//                     ..showSnackBar(snackBar);
+//                   // Muat ulang data setelah aksi (CUD) sukses
+//                   context.read<RoleManagementBloc>().add(
+//                     LoadRolesAndPermissions(),
+//                   );
+//                 }
+//               },
+//               buildWhen: (previous, current) =>
+//                   current is! RoleManagementActionSuccess,
+//               builder: (context, state) {
+//                 if (state is RoleManagementLoading ||
+//                     state is RoleManagementInitial) {
+//                   return const Center(child: CircularProgressIndicator());
+//                 }
+//                 if (state is RoleManagementLoaded) {
+//                   // Logika untuk filter pencarian
+//                   final filteredRoles = state.roles.where((role) {
+//                     return role.name.toLowerCase().contains(
+//                       _searchQuery.toLowerCase(),
+//                     );
+//                   }).toList();
+
+//                   if (filteredRoles.isEmpty) {
+//                     return const Center(
+//                       child: Text("Role tidak ditemukan atau belum ada."),
+//                     );
+//                   }
+
+//                   return RefreshIndicator(
+//                     onRefresh: () async {
+//                       context.read<RoleManagementBloc>().add(
+//                         LoadRolesAndPermissions(),
+//                       );
+//                     },
+//                     child: ListView.builder(
+//                       padding: const EdgeInsets.fromLTRB(
+//                         16,
+//                         0,
+//                         16,
+//                         96,
+//                       ), // Padding untuk FAB
+//                       itemCount: filteredRoles.length,
+//                       itemBuilder: (context, index) {
+//                         final role = filteredRoles[index];
+//                         return Card(
+//                           margin: const EdgeInsets.only(bottom: 12),
+//                           elevation: 2,
+//                           shape: RoundedRectangleBorder(
+//                             borderRadius: BorderRadius.circular(12),
+//                           ),
+//                           child: ExpansionTile(
+//                             title: Text(
+//                               role.name,
+//                               style: const TextStyle(
+//                                 fontWeight: FontWeight.bold,
+//                                 fontSize: 16,
+//                               ),
+//                             ),
+//                             childrenPadding: const EdgeInsets.symmetric(
+//                               horizontal: 16,
+//                               vertical: 8,
+//                             ),
+//                             expandedAlignment: Alignment.topLeft,
+//                             trailing: Row(
+//                               mainAxisSize: MainAxisSize.min,
+//                               children: [
+//                                 IconButton(
+//                                   icon: const Icon(
+//                                     Icons.edit_outlined,
+//                                     color: Colors.blueAccent,
+//                                   ),
+//                                   onPressed: () =>
+//                                       _showRoleDialog(context, role: role),
+//                                 ),
+//                                 IconButton(
+//                                   icon: const Icon(
+//                                     Icons.delete_outline,
+//                                     color: Colors.redAccent,
+//                                   ),
+//                                   onPressed: () =>
+//                                       _showDeleteConfirmation(context, role),
+//                                 ),
+//                               ],
+//                             ),
+//                             children: [
+//                               Wrap(
+//                                 spacing: 8,
+//                                 runSpacing: 4,
+//                                 children: role.permissions
+//                                     .map(
+//                                       (p) => Chip(
+//                                         label: Text(
+//                                           p.name,
+//                                           style: const TextStyle(fontSize: 12),
+//                                         ),
+//                                         backgroundColor: Colors.grey.shade200,
+//                                       ),
+//                                     )
+//                                     .toList(),
+//                               ),
+//                             ],
+//                           ),
+//                         );
+//                       },
+//                     ),
+//                   );
+//                 }
+//                 if (state is RoleManagementFailure) {
+//                   return Center(
+//                     child: Text(
+//                       "Gagal memuat data:\n${state.error}",
+//                       textAlign: TextAlign.center,
+//                     ),
+//                   );
+//                 }
+//                 return const SizedBox.shrink();
+//               },
+//             ),
+//           ),
+//         ],
+//       ),
+//     );
+//   }
+// }
+
+import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/bloc/roles/role_management_bloc.dart';
+import 'package:funderland_indonesia/bloc/roles/role_management_event.dart';
+import 'package:funderland_indonesia/bloc/roles/role_management_state.dart';
+import 'package:funderland_indonesia/models/login_response.dart';
+import 'widgets/role_form_dialog.dart';
 
 class LevelAksesContent extends StatefulWidget {
   const LevelAksesContent({super.key});
-
   @override
   State<LevelAksesContent> createState() => _LevelAksesContentState();
 }
 
 class _LevelAksesContentState extends State<LevelAksesContent> {
-  late List<Map<String, dynamic>> filteredRoles;
-  int? sortColumnIndex;
-  bool isAscending = true;
-  final TextEditingController _searchController = TextEditingController();
-
   @override
   void initState() {
     super.initState();
-    filteredRoles = List.of(dummyRoles);
-    _searchController.addListener(_filterRoles);
+    context.read<RoleManagementBloc>().add(LoadRolesAndPermissions());
   }
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
+  void _showRoleDialog(BuildContext context, {Role? role}) {
+    final bloc = context.read<RoleManagementBloc>();
+    final currentState = bloc.state;
+    if (currentState is RoleManagementLoaded) {
+      showDialog(
+        context: context,
+        builder: (_) => BlocProvider.value(
+          value: bloc,
+          child: RoleFormDialog(
+            role: role,
+            allPermissions: currentState.allPermissions,
+          ),
+        ),
+      );
+    }
   }
 
-  // Data Dummy
-  final List<Map<String, dynamic>> dummyRoles = [
-    {'no': 1, 'code': 'Administrator', 'name': 'Administrator'},
-    {'no': 2, 'code': 'Kasir', 'name': 'Kasir'},
-    {'no': 4, 'code': 'SUPERADMIN', 'name': 'SUPERADMIN'},
-    {'no': 3, 'code': 'No Role', 'name': 'No Role'},
-    {'no': 6, 'code': 'F&A', 'name': 'Finance and Accounting'},
-    {'no': 7, 'code': 'Viewer', 'name': 'Owner'},
-  ];
-
-  void _filterRoles() {
-    final query = _searchController.text.toLowerCase();
-    setState(() {
-      filteredRoles = dummyRoles.where((role) {
-        return role['name'].toString().toLowerCase().contains(query) ||
-            role['code'].toString().toLowerCase().contains(query);
-      }).toList();
-    });
-  }
-
-  void onSort(int columnIndex, bool ascending) {
-    setState(() {
-      sortColumnIndex = columnIndex;
-      isAscending = ascending;
-      filteredRoles.sort((a, b) {
-        final valueA = a.values.toList()[columnIndex];
-        final valueB = b.values.toList()[columnIndex];
-        return ascending
-            ? Comparable.compare(valueA, valueB)
-            : Comparable.compare(valueB, valueA);
-      });
-    });
+  void _showDeleteConfirmation(BuildContext context, Role role) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Konfirmasi Hapus'),
+        content: Text('Hapus role "${role.name}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () {
+              context.read<RoleManagementBloc>().add(
+                DeleteRoleRequested(roleId: role.id),
+              );
+              Navigator.of(dialogContext).pop();
+            },
+            child: const Text('Hapus', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final bool isDesktop = constraints.maxWidth > 800;
-        return SingleChildScrollView(
-          padding: EdgeInsets.symmetric(
-            vertical: 24,
-            horizontal: isDesktop ? 40 : 24,
-          ),
-          child: isDesktop ? _buildDesktopCard() : _buildMobileView(),
-        );
-      },
-    );
-  }
-
-  // --- WIDGET DESKTOP DENGAN DESAIN BARU ---
-  Widget _buildDesktopCard() {
-    return Container(
-      padding: const EdgeInsets.all(24.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.1),
-            spreadRadius: 2,
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+    return Scaffold(
+      appBar: AppBar(title: const Text("Manajemen Level Akses")),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showRoleDialog(context),
+        icon: const Icon(Icons.add),
+        label: const Text('Tambah Role'),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1. Header dengan layout yang lebih seimbang
-          Row(
-            children: [
-              Text(
-                'Role Management',
-                style: GoogleFonts.poppins(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          context.read<RoleManagementBloc>().add(LoadRolesAndPermissions());
+        },
+        child: BlocConsumer<RoleManagementBloc, RoleManagementState>(
+          listener: (context, state) {
+            if (state is RoleManagementFailure) {
+              final snackBar = SnackBar(
+                elevation: 0,
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: Colors.transparent,
+                content: AwesomeSnackbarContent(
+                  title: 'Gagal!',
+                  message: state.error,
+                  contentType: ContentType.failure,
                 ),
-              ),
-              const Spacer(),
-              SizedBox(
-                width: 280,
-                child: TextField(
-                  controller: _searchController,
-                  decoration: InputDecoration(
-                    hintText: 'Cari Role Name atau Code...',
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    filled: true,
-                    fillColor: Colors.grey.shade100,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide.none,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Add Role'),
-                onPressed: () {},
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange.shade700,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 18,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  textStyle: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          _buildDesktopTable(),
-        ],
-      ),
-    );
-  }
+              );
 
-  Widget _buildMobileView() {
-    // ... kode mobile view tidak ada perubahan ...
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Text(
-                'Role Management',
-                style: GoogleFonts.poppins(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(snackBar);
+            } else if (state is RoleManagementActionSuccess) {
+              final snackBar = SnackBar(
+                elevation: 0,
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: Colors.transparent,
+                content: AwesomeSnackbarContent(
+                  title: 'Sukses!',
+                  message: state.message,
+                  contentType: ContentType.success,
                 ),
-              ),
-            ),
-            IconButton.filled(
-              icon: const Icon(Icons.add),
-              onPressed: () {},
-              style: IconButton.styleFrom(
-                backgroundColor: Colors.orange,
-                foregroundColor: Colors.white,
-              ),
-              tooltip: 'Add Role',
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        Column(
-          children: filteredRoles
-              .map(
-                (role) => Padding(
-                  padding: const EdgeInsets.only(bottom: 16.0),
-                  child: _RoleCard(role: role),
-                ),
-              )
-              .toList(),
-        ),
-      ],
-    );
-  }
+              );
 
-  Widget _buildDesktopTable() {
-    return SizedBox(
-      width: double.infinity,
-      child: DataTable(
-        sortColumnIndex: sortColumnIndex,
-        sortAscending: isAscending,
-        // -- STYLING TABEL YANG LEBIH ELEGAN --
-        headingRowColor: MaterialStateProperty.all(
-          Colors.transparent,
-        ), // Header transparan
-        headingTextStyle: GoogleFonts.poppins(
-          fontWeight: FontWeight.w600,
-          color: Colors.grey.shade600,
-          fontSize: 14,
-        ),
-        dataRowHeight: 60, // Baris lebih tinggi agar tidak sesak
-        dataRowColor: MaterialStateProperty.resolveWith<Color?>((
-          Set<MaterialState> states,
-        ) {
-          if (states.contains(MaterialState.hovered))
-            return Colors.grey.shade100;
-          return Colors.transparent; // Baris transparan
-        }),
-        dividerThickness: 0, // Hapus garis pemisah default
-        columns: [
-          DataColumn(label: const Text('NO'), onSort: onSort, numeric: true),
-          DataColumn(label: const Text('ROLE CODE'), onSort: onSort),
-          DataColumn(label: const Text('ROLE NAME'), onSort: onSort),
-          const DataColumn(label: Text('ACTIONS')),
-        ],
-        rows: filteredRoles
-            .map(
-              (role) => DataRow(
-                cells: [
-                  DataCell(
-                    Text(
-                      role['no'].toString(),
-                      style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(snackBar);
+            }
+          },
+          builder: (context, state) {
+            if (state is RoleManagementLoading) {
+              return const Center(child: CircularProgressIndicator());
+            } else if (state is RoleManagementLoaded) {
+              if (state.roles.isEmpty) {
+                return const Center(child: Text('Tidak ada role'));
+              }
+
+              return ListView.builder(
+                itemCount: state.roles.length,
+                itemBuilder: (context, index) {
+                  final role = state.roles[index];
+                  return ListTile(
+                    title: Text(role.name),
+                    subtitle: Text(
+                      role.permissions.map((p) => p.name).join(', '),
                     ),
-                  ),
-                  DataCell(Text(role['code'], style: GoogleFonts.poppins())),
-                  DataCell(Text(role['name'], style: GoogleFonts.poppins())),
-                  DataCell(
-                    Row(
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Tooltip(
-                          message: 'Edit Role',
-                          child: IconButton(
-                            icon: const Icon(
-                              Icons.edit_rounded,
-                              size: 20,
-                              color: Colors.blueGrey,
-                            ),
-                            onPressed: () {},
-                          ),
+                        IconButton(
+                          icon: const Icon(Icons.edit),
+                          onPressed: () => _showRoleDialog(context, role: role),
                         ),
-                        Tooltip(
-                          message: 'Delete Role',
-                          child: IconButton(
-                            icon: const Icon(
-                              Icons.delete_rounded,
-                              color: Colors.redAccent,
-                              size: 20,
-                            ),
-                            onPressed: () {},
-                          ),
+                        IconButton(
+                          icon: const Icon(Icons.delete),
+                          onPressed: () =>
+                              _showDeleteConfirmation(context, role),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-            )
-            .toList(),
-      ),
-    );
-  }
-}
-
-class _RoleCard extends StatelessWidget {
-  final Map<String, dynamic> role;
-  const _RoleCard({required this.role});
-
-  @override
-  Widget build(BuildContext context) {
-    // ... kode _RoleCard tidak ada perubahan ...
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    role['name'],
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Code: ${role['code']}',
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: Colors.grey[600],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.edit_outlined, size: 20),
-              onPressed: () {},
-              tooltip: 'Edit',
-            ),
-            IconButton(
-              icon: const Icon(
-                Icons.delete_outline,
-                color: Colors.red,
-                size: 20,
-              ),
-              onPressed: () {},
-              tooltip: 'Delete',
-            ),
-          ],
+                  );
+                },
+              );
+            } else {
+              return const Center(child: Text('Tidak ada data role'));
+            }
+          },
         ),
       ),
     );

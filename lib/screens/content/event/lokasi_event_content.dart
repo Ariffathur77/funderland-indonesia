@@ -1,84 +1,136 @@
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dart';
+import 'package:provider/provider.dart';
+import 'package:funderland_indonesia/models/event_location.dart';
+import 'package:funderland_indonesia/repositories/event_location_repository.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-// Import yang diperlukan
-import 'package:funderland_indonesia/api/api_service.dart';
-import 'package:funderland_indonesia/models/event_location.dart';
-
-// Widget utama yang menyediakan BLoC
-class LokasiEventContent extends StatelessWidget {
+// Widget utama untuk Lokasi Event
+class LokasiEventContent extends StatefulWidget {
   const LokasiEventContent({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) =>
-          EventLocationBloc(apiService: context.read<ApiService>())
-            ..add(FetchLocations()),
-      child: const LokasiEventView(),
-    );
-  }
+  State<LokasiEventContent> createState() => _LokasiEventContentState();
 }
 
-// Widget View yang berisi UI dan terhubung ke BLoC
-class LokasiEventView extends StatelessWidget {
-  const LokasiEventView({super.key});
+class _LokasiEventContentState extends State<LokasiEventContent> {
+  List<EventLocation> _locations = [];
+  bool _isLoading = true;
+  String? _error;
+  late EventLocationRepository _repository;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _repository = context.read<EventLocationRepository>();
+    if (_locations.isEmpty) {
+      _loadLocations();
+    }
+  }
+
+  Future<void> _loadLocations() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+
+    try {
+      final locations = await _repository.getEventLocations();
+      setState(() {
+        _locations = locations;
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _addLocation(
+    String name,
+    String address,
+    double latitude,
+    double longitude,
+  ) async {
+    try {
+      await _repository.createEventLocation(
+        name: name,
+        address: address,
+        latitude: latitude,
+        longitude: longitude,
+      );
+      _showSuccessSnackBar('Lokasi berhasil ditambahkan!');
+      _loadLocations();
+    } catch (e) {
+      _showErrorSnackBar('Gagal menambah lokasi: ${e.toString()}');
+    }
+  }
+
+  Future<void> _updateLocation(
+    int id,
+    String name,
+    String address,
+    double latitude,
+    double longitude,
+  ) async {
+    try {
+      await _repository.updateEventLocation(
+        locationId: id,
+        name: name,
+        address: address,
+        latitude: latitude,
+        longitude: longitude,
+      );
+      _showSuccessSnackBar('Lokasi berhasil diperbarui!');
+      _loadLocations();
+    } catch (e) {
+      _showErrorSnackBar('Gagal memperbarui lokasi: ${e.toString()}');
+    }
+  }
+
+  Future<void> _deleteLocation(int id) async {
+    try {
+      await _repository.deleteEventLocation(id);
+      _showSuccessSnackBar('Lokasi berhasil dihapus!');
+      _loadLocations();
+    } catch (e) {
+      _showErrorSnackBar('Gagal menghapus lokasi: ${e.toString()}');
+    }
+  }
+
+  void _showSuccessSnackBar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.green,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _showErrorSnackBar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.red,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: BlocListener<EventLocationBloc, EventLocationState>(
-        listener: (context, state) {
-          if (state is LocationOperationSuccess) {
-            final snackBar = SnackBar(
-              elevation: 0,
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: Colors.transparent,
-              content: AwesomeSnackbarContent(
-                title: 'Berhasil!',
-                message: state.message,
-                contentType: ContentType.success,
-              ),
-            );
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(snackBar);
-          } else if (state is LocationError) {
-            final snackBar = SnackBar(
-              elevation: 0,
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: Colors.transparent,
-              content: AwesomeSnackbarContent(
-                title: 'Gagal!',
-                message: state.error,
-                contentType: ContentType.failure,
-              ),
-            );
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(snackBar);
-          }
-        },
-        child: BlocBuilder<EventLocationBloc, EventLocationState>(
-          builder: (context, state) {
-            if (state is LocationLoading && state is! LocationLoaded) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (state is LocationLoaded) {
-              return _buildMainLayout(context, state.locations);
-            }
-            if (state is LocationError) {
-              return Center(child: Text('Error: ${state.error}'));
-            }
-            return const Center(child: Text("Memuat data lokasi..."));
-          },
-        ),
-      ),
-    );
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_error != null) {
+      return Center(child: Text('Error: $_error'));
+    }
+
+    return _buildMainLayout(context, _locations);
   }
 
   Widget _buildMainLayout(BuildContext context, List<EventLocation> locations) {
@@ -103,8 +155,14 @@ class LokasiEventView extends StatelessWidget {
   }
 
   Widget _buildHeader(BuildContext context, bool isMobile) {
+    final buttonStyle = ElevatedButton.styleFrom(
+      backgroundColor: Colors.orange,
+      foregroundColor: Colors.white,
+    );
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Text(
           "Lokasi Event",
@@ -113,11 +171,9 @@ class LokasiEventView extends StatelessWidget {
         if (isMobile)
           ElevatedButton(
             onPressed: () => _showAddOrEditLocationDialog(context),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.orange,
-              foregroundColor: Colors.white,
-              shape: const CircleBorder(),
-              padding: const EdgeInsets.all(12),
+            style: buttonStyle.copyWith(
+              shape: const WidgetStatePropertyAll(CircleBorder()),
+              padding: const WidgetStatePropertyAll(EdgeInsets.all(12)),
             ),
             child: const Icon(Icons.add, size: 24),
           )
@@ -126,12 +182,12 @@ class LokasiEventView extends StatelessWidget {
             onPressed: () => _showAddOrEditLocationDialog(context),
             icon: const Icon(Icons.add, size: 18),
             label: const Text("Tambah Lokasi"),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.orange,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+            style: buttonStyle.copyWith(
+              padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+              shape: WidgetStatePropertyAll(
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),
@@ -212,7 +268,7 @@ class LokasiEventView extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(minWidth: constraints.maxWidth),
           child: DataTable(
-            headingRowColor: MaterialStatePropertyAll(Colors.grey.shade100),
+            headingRowColor: WidgetStatePropertyAll(Colors.grey.shade100),
             headingTextStyle: headerStyle,
             dataTextStyle: cellStyle,
             columns: const [
@@ -267,7 +323,7 @@ class LokasiEventView extends StatelessWidget {
 
   Future<void> _openMap(double latitude, double longitude) async {
     final Uri googleMapsUrl = Uri.parse(
-      'https://www.google.com/maps/search/?api=1&query=',
+      'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude',
     );
     if (!await launchUrl(googleMapsUrl)) {
       throw Exception('Tidak bisa membuka peta');
@@ -278,7 +334,7 @@ class LokasiEventView extends StatelessWidget {
     BuildContext context, {
     EventLocation? location,
   }) {
-    final isEditing = location != null;
+    final bool isEditing = location != null;
     final nameController = TextEditingController(text: location?.name ?? '');
     final addressController = TextEditingController(
       text: location?.address ?? '',
@@ -295,18 +351,20 @@ class LokasiEventView extends StatelessWidget {
       builder: (dialogContext) {
         return AlertDialog(
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(16.0),
           ),
           title: Text(
             isEditing ? 'Edit Lokasi' : 'Tambah Lokasi Baru',
-            style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            style: GoogleFonts.poppins(
+              fontWeight: FontWeight.w600,
+              fontSize: 18,
+            ),
           ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(height: 10), // Sedikit jarak dari judul
-                // --- TextField untuk Nama Lokasi (Dipercantik) ---
+                const SizedBox(height: 10),
                 TextField(
                   controller: nameController,
                   decoration: InputDecoration(
@@ -314,14 +372,14 @@ class LokasiEventView extends StatelessWidget {
                     prefixIcon: const Icon(Icons.location_city),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
                     ),
                     filled: true,
-                    fillColor: Colors.grey.shade100,
+                    fillColor: Colors.grey.shade50,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   ),
                 ),
                 const SizedBox(height: 16),
-
-                // --- TextField untuk Alamat (Dipercantik) ---
                 TextField(
                   controller: addressController,
                   decoration: InputDecoration(
@@ -329,14 +387,14 @@ class LokasiEventView extends StatelessWidget {
                     prefixIcon: const Icon(Icons.location_on_outlined),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
                     ),
                     filled: true,
-                    fillColor: Colors.grey.shade100,
+                    fillColor: Colors.grey.shade50,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   ),
                 ),
                 const SizedBox(height: 16),
-
-                // --- TextField untuk Latitude (Dipercantik) ---
                 TextField(
                   controller: latController,
                   decoration: InputDecoration(
@@ -344,17 +402,15 @@ class LokasiEventView extends StatelessWidget {
                     prefixIcon: const Icon(Icons.explore_outlined),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
                     ),
                     filled: true,
-                    fillColor: Colors.grey.shade100,
+                    fillColor: Colors.grey.shade50,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   ),
-                  keyboardType: TextInputType.numberWithOptions(
-                    decimal: true,
-                  ), // Keyboard untuk angka desimal
+                  keyboardType: TextInputType.numberWithOptions(decimal: true),
                 ),
                 const SizedBox(height: 16),
-
-                // --- TextField untuk Longitude (Dipercantik) ---
                 TextField(
                   controller: lonController,
                   decoration: InputDecoration(
@@ -362,54 +418,59 @@ class LokasiEventView extends StatelessWidget {
                     prefixIcon: const Icon(Icons.gps_fixed),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
                     ),
                     filled: true,
-                    fillColor: Colors.grey.shade100,
+                    fillColor: Colors.grey.shade50,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   ),
                   keyboardType: TextInputType.numberWithOptions(decimal: true),
                 ),
               ],
             ),
           ),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
           actions: [
             TextButton(
-              child: Text(
-                'Batal',
-                style: GoogleFonts.poppins(color: Colors.red),
-              ),
+              child: const Text('Batal'),
               onPressed: () => Navigator.of(dialogContext).pop(),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
-              child: Text(
-                'Simpan',
-                style: GoogleFonts.poppins(color: Colors.white),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orange,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
               ),
+              child: const Text('Simpan'),
               onPressed: () {
-                final lat = double.tryParse(latController.text) ?? 0.0;
-                final lng = double.tryParse(lonController.text) ?? 0.0;
+                if (nameController.text.isNotEmpty &&
+                    addressController.text.isNotEmpty &&
+                    latController.text.isNotEmpty &&
+                    lonController.text.isNotEmpty) {
+                  final lat = double.tryParse(latController.text) ?? 0.0;
+                  final lng = double.tryParse(lonController.text) ?? 0.0;
 
-                if (isEditing) {
-                  context.read<EventLocationBloc>().add(
-                    UpdateLocation(
-                      locationId: location.id,
-                      name: nameController.text,
-                      address: addressController.text,
-                      latitude: lat,
-                      longitude: lng,
-                    ),
-                  );
-                } else {
-                  context.read<EventLocationBloc>().add(
-                    AddLocations(
-                      name: nameController.text,
-                      address: addressController.text,
-                      latitude: lat,
-                      longitude: lng,
-                    ),
-                  );
+                  if (isEditing) {
+                    _updateLocation(
+                      location.id,
+                      nameController.text,
+                      addressController.text,
+                      lat,
+                      lng,
+                    );
+                  } else {
+                    _addLocation(
+                      nameController.text,
+                      addressController.text,
+                      lat,
+                      lng,
+                    );
+                  }
+                  Navigator.of(dialogContext).pop();
                 }
-                Navigator.of(dialogContext).pop();
               },
             ),
           ],
@@ -438,9 +499,7 @@ class LokasiEventView extends StatelessWidget {
               style: GoogleFonts.poppins(color: Colors.white),
             ),
             onPressed: () {
-              context.read<EventLocationBloc>().add(
-                DeleteLocation(locationId: location.id),
-              );
+              _deleteLocation(location.id);
               Navigator.of(dialogContext).pop();
             },
           ),

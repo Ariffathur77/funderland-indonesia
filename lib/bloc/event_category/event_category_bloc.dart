@@ -1,15 +1,16 @@
-import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
-import 'package:funderland_indonesia/api/api_service.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/models/event_category.dart';
-
+import 'package:funderland_indonesia/repositories/event_category_repository.dart';
 part 'event_category_event.dart';
 part 'event_category_state.dart';
 
 class CategoryBloc extends Bloc<EventCategoryEvent, EventCategoryState> {
-  final ApiService apiService;
+  final EventCategoryRepository _repository;
 
-  CategoryBloc({required this.apiService}) : super(CategoryInitial()) {
+  CategoryBloc({required EventCategoryRepository repository})
+    : _repository = repository,
+      super(CategoryInitial()) {
     // Daftarkan semua event handler
     on<FetchCategories>(_onFetchCategories);
     on<AddCategory>(_onAddCategory);
@@ -23,7 +24,7 @@ class CategoryBloc extends Bloc<EventCategoryEvent, EventCategoryState> {
   ) async {
     emit(CategoryLoading());
     try {
-      final categories = await apiService.getEventCategories();
+      final categories = await _repository.getEventCategories();
       emit(CategoryLoaded(categories: categories));
     } catch (e) {
       emit(CategoryError(error: e.toString()));
@@ -36,7 +37,7 @@ class CategoryBloc extends Bloc<EventCategoryEvent, EventCategoryState> {
   ) async {
     emit(CategoryLoading());
     try {
-      await apiService.createEventCategory(code: event.code, name: event.name);
+      await _repository.createEventCategory(code: event.code, name: event.name);
       emit(
         const CategoryOperationSuccess(
           message: 'Kategori berhasil ditambahkan!',
@@ -55,7 +56,7 @@ class CategoryBloc extends Bloc<EventCategoryEvent, EventCategoryState> {
   ) async {
     emit(CategoryLoading()); // Tampilkan loading saat update
     try {
-      await apiService.updateEventCategory(
+      await _repository.updateEventCategory(
         categoryId: event.categoryId,
         code: event.code,
         name: event.name,
@@ -77,7 +78,7 @@ class CategoryBloc extends Bloc<EventCategoryEvent, EventCategoryState> {
   ) async {
     // Tidak perlu state loading di sini agar UI tidak berkedip
     try {
-      await apiService.deleteEventCategory(event.categoryId);
+      await _repository.deleteEventCategory(event.categoryId);
       emit(
         const CategoryOperationSuccess(message: 'Kategori berhasil dihapus!'),
       );

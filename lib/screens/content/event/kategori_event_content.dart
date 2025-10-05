@@ -1,89 +1,118 @@
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/bloc/event_category/event_category_bloc.dart';
+import 'package:provider/provider.dart';
+import 'package:funderland_indonesia/models/event_category.dart';
+import 'package:funderland_indonesia/repositories/event_category_repository.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-// Import yang diperlukan untuk BLoC dan API
-import 'package:funderland_indonesia/api/api_service.dart';
-import 'package:funderland_indonesia/models/event_category.dart';
-
-// Widget utama yang menyediakan BLoC
-class KategoriEventContent extends StatelessWidget {
+// Widget utama untuk Kategori Event
+class KategoriEventContent extends StatefulWidget {
   const KategoriEventContent({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) =>
-          CategoryBloc(apiService: context.read<ApiService>())
-            ..add(FetchCategories()), // Langsung ambil data saat widget dibuat
-      child: const KategoriEventView(),
-    );
-  }
+  State<KategoriEventContent> createState() => _KategoriEventContentState();
 }
 
-// Widget View yang berisi UI dan terhubung ke BLoC
-class KategoriEventView extends StatelessWidget {
-  const KategoriEventView({super.key});
+class _KategoriEventContentState extends State<KategoriEventContent> {
+  List<EventCategory> _categories = [];
+  bool _isLoading = true;
+  String? _error;
+  late EventCategoryRepository _repository;
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: BlocListener<CategoryBloc, EventCategoryState>(
-        // <-- PERBAIKAN 1: Gunakan CategoryState
-        listener: (context, state) {
-          // --- NOTIFIKASI YANG DIPERCANTIK & KONSISTEN ---
-          if (state is CategoryOperationSuccess) {
-            final snackBar = SnackBar(
-              elevation: 0,
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: Colors.transparent,
-              content: AwesomeSnackbarContent(
-                title: 'Berhasil!',
-                message: state.message,
-                contentType: ContentType.success,
-              ),
-            );
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(snackBar);
-          } else if (state is CategoryError) {
-            final snackBar = SnackBar(
-              elevation: 0,
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: Colors.transparent,
-              content: AwesomeSnackbarContent(
-                title: 'Gagal!',
-                message: state.error,
-                contentType: ContentType.failure,
-              ),
-            );
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(snackBar);
-          }
-        },
-        child: BlocBuilder<CategoryBloc, EventCategoryState>(
-          // <-- PERBAIKAN 2: Gunakan CategoryState
-          builder: (context, state) {
-            if (state is CategoryLoading && state is! CategoryLoaded) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (state is CategoryLoaded) {
-              return _buildMainLayout(context, state.categories);
-            }
-            if (state is CategoryError) {
-              return Center(child: Text('Error: ${state.error}'));
-            }
-            return const Center(child: Text("Memuat data kategori..."));
-          },
-        ),
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _repository = context.read<EventCategoryRepository>();
+    if (_categories.isEmpty) {
+      _loadCategories();
+    }
+  }
+
+  Future<void> _loadCategories() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+
+    try {
+      final categories = await _repository.getEventCategories();
+      setState(() {
+        _categories = categories;
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _addCategory(String code, String name) async {
+    try {
+      await _repository.createEventCategory(code: code, name: name);
+      _showSuccessSnackBar('Kategori berhasil ditambahkan!');
+      _loadCategories();
+    } catch (e) {
+      _showErrorSnackBar('Gagal menambah kategori: ${e.toString()}');
+    }
+  }
+
+  Future<void> _updateCategory(int id, String code, String name) async {
+    try {
+      await _repository.updateEventCategory(
+        categoryId: id,
+        code: code,
+        name: name,
+      );
+      _showSuccessSnackBar('Kategori berhasil diperbarui!');
+      _loadCategories();
+    } catch (e) {
+      _showErrorSnackBar('Gagal memperbarui kategori: ${e.toString()}');
+    }
+  }
+
+  Future<void> _deleteCategory(int id) async {
+    try {
+      await _repository.deleteEventCategory(id);
+      _showSuccessSnackBar('Kategori berhasil dihapus!');
+      _loadCategories();
+    } catch (e) {
+      _showErrorSnackBar('Gagal menghapus kategori: ${e.toString()}');
+    }
+  }
+
+  void _showSuccessSnackBar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.green,
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  // SEMUA FUNGSI HELPER SEKARANG ADA DI DALAM KELAS INI
+  void _showErrorSnackBar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.red,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_error != null) {
+      return Center(child: Text('Error: $_error'));
+    }
+
+    return _buildMainLayout(context, _categories);
+  }
 
   Widget _buildMainLayout(
     BuildContext context,
@@ -125,25 +154,23 @@ class KategoriEventView extends StatelessWidget {
         ),
         if (isMobile)
           ElevatedButton(
-            // PERBAIKAN 3: Panggil fungsi dialog yang benar
             onPressed: () => _showAddOrEditCategoryDialog(context),
             style: buttonStyle.copyWith(
-              shape: const MaterialStatePropertyAll(CircleBorder()),
-              padding: const MaterialStatePropertyAll(EdgeInsets.all(12)),
+              shape: const WidgetStatePropertyAll(CircleBorder()),
+              padding: const WidgetStatePropertyAll(EdgeInsets.all(12)),
             ),
             child: const Icon(Icons.add, size: 24),
           )
         else
           ElevatedButton.icon(
-            // PERBAIKAN 3: Panggil fungsi dialog yang benar
             onPressed: () => _showAddOrEditCategoryDialog(context),
             icon: const Icon(Icons.add, size: 18),
             label: const Text("Tambah Kategori"),
             style: buttonStyle.copyWith(
-              padding: const MaterialStatePropertyAll(
+              padding: const WidgetStatePropertyAll(
                 EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
-              shape: MaterialStatePropertyAll(
+              shape: WidgetStatePropertyAll(
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
@@ -213,7 +240,7 @@ class KategoriEventView extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(minWidth: constraints.maxWidth),
           child: DataTable(
-            headingRowColor: MaterialStatePropertyAll(Colors.grey.shade100),
+            headingRowColor: WidgetStatePropertyAll(Colors.grey.shade100),
             headingTextStyle: headerStyle,
             dataTextStyle: cellStyle,
             columns: const [
@@ -262,8 +289,6 @@ class KategoriEventView extends StatelessWidget {
     EventCategory? category,
   }) {
     final bool isEditing = category != null;
-    // final initialCode =
-    //     category?.code ?? 'FDL-${randomAlphaNumeric(6).toUpperCase()}';
     final codeController = TextEditingController(text: category?.code ?? '');
     final nameController = TextEditingController(text: category?.name ?? '');
 
@@ -271,12 +296,9 @@ class KategoriEventView extends StatelessWidget {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          // 1. Membuat sudut dialog lebih melengkung
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16.0),
           ),
-
-          // 2. Memberi style pada judul
           title: Text(
             isEditing ? 'Edit Kategori' : 'Tambah Kategori Baru',
             style: GoogleFonts.poppins(
@@ -284,13 +306,10 @@ class KategoriEventView extends StatelessWidget {
               fontSize: 18,
             ),
           ),
-
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox(height: 10),
-
-              // 3. Mempercantik TextField untuk Kode Kategori
               TextField(
                 controller: codeController,
                 decoration: InputDecoration(
@@ -306,8 +325,6 @@ class KategoriEventView extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-
-              // 4. Mempercantik TextField untuk Nama Kategori
               TextField(
                 controller: nameController,
                 decoration: InputDecoration(
@@ -324,8 +341,6 @@ class KategoriEventView extends StatelessWidget {
               ),
             ],
           ),
-
-          // 5. Memberi style pada tombol Aksi
           actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
           actions: [
             TextButton(
@@ -334,7 +349,7 @@ class KategoriEventView extends StatelessWidget {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange, // Warna utama Anda
+                backgroundColor: Colors.orange,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -343,23 +358,19 @@ class KategoriEventView extends StatelessWidget {
               ),
               child: const Text('Simpan'),
               onPressed: () {
-                if (isEditing) {
-                  context.read<CategoryBloc>().add(
-                    UpdateCategory(
-                      categoryId: category.id,
-                      code: codeController.text,
-                      name: nameController.text,
-                    ),
-                  );
-                } else {
-                  context.read<CategoryBloc>().add(
-                    AddCategory(
-                      code: codeController.text,
-                      name: nameController.text,
-                    ),
-                  );
+                if (codeController.text.isNotEmpty &&
+                    nameController.text.isNotEmpty) {
+                  if (isEditing) {
+                    _updateCategory(
+                      category.id,
+                      codeController.text,
+                      nameController.text,
+                    );
+                  } else {
+                    _addCategory(codeController.text, nameController.text);
+                  }
+                  Navigator.of(dialogContext).pop();
                 }
-                Navigator.of(dialogContext).pop();
               },
             ),
           ],
@@ -388,9 +399,7 @@ class KategoriEventView extends StatelessWidget {
               style: GoogleFonts.poppins(color: Colors.white),
             ),
             onPressed: () {
-              context.read<CategoryBloc>().add(
-                DeleteCategory(categoryId: category.id),
-              );
+              _deleteCategory(category.id);
               Navigator.of(dialogContext).pop();
             },
           ),

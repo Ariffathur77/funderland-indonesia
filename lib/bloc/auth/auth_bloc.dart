@@ -1,83 +1,86 @@
-import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/api/api_service.dart';
-import 'package:funderland_indonesia/models/user.dart';
-
-part 'auth_event.dart';
-part 'auth_state.dart';
+import 'package:funderland_indonesia/repositories/auth_repository.dart';
+import 'package:funderland_indonesia/models/login_response.dart';
+import 'auth_event.dart';
+import 'auth_state.dart';
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
-  final ApiService apiService;
+  final AuthRepository authRepository;
 
-  AuthBloc({required this.apiService}) : super(AuthInitial()) {
-    on<CheckAuthStatus>(_onCheckAuthStatus);
-    on<RegisterButtonPressed>(_onRegisterButtonPressed);
-    on<LoginButtonPressed>(_onLoginButtonPressed);
-    on<LogoutButtonPressed>(_onLogoutButtonPressed);
+  AuthBloc({required this.authRepository}) : super(AuthInitial()) {
+    on<AuthAppStarted>(_onAuthAppStarted);
+    on<AuthLoginRequested>(_onLoginRequested);
+    on<AuthRegisterRequested>(_onRegisterRequested);
+    on<LogoutRequested>(_onLogoutRequested);
   }
 
-  void _onCheckAuthStatus(
-    CheckAuthStatus event,
+  Future<void> _onAuthAppStarted(
+    AuthAppStarted event,
     Emitter<AuthState> emit,
   ) async {
+    emit(AuthLoading()); // Show loading state during auto-login
     try {
-      final user = await apiService.getUserProfile();
-      emit(Authenticated(user: user));
+      final user = await authRepository.tryAutoLogin().timeout(
+        const Duration(seconds: 10), // Add timeout to prevent hanging
+        onTimeout: () {
+          print("Auto-login timed out, proceeding to login screen");
+          return null;
+        },
+      );
+      if (user != null) {
+        emit(AuthAuthenticated(user));
+      } else {
+        emit(AuthUnauthenticated());
+      }
     } catch (e) {
-      emit(Unauthenticated());
+      print("Auto-login failed: $e");
+      emit(AuthUnauthenticated());
     }
   }
 
-  void _onRegisterButtonPressed(
-    RegisterButtonPressed event,
+  Future<void> _onLoginRequested(
+    AuthLoginRequested event,
     Emitter<AuthState> emit,
   ) async {
     emit(AuthLoading());
     try {
-      // --- PENYEBAB ERROR ADA DI SINI ---
-      // PERBAIKAN: Panggil fungsi dengan parameter bernama
-      await apiService.register(
-        name: event.name,
+      final User user = await authRepository.login(
         phone: event.phone,
-        email: event.email,
         password: event.password,
       );
-
-      final user = await apiService.login(event.phone, event.password);
-      emit(Authenticated(user: user));
+      print("=== LOGIN SUCCESS, USER: ${user.toJson()}");
+      emit(AuthAuthenticated(user));
     } catch (e) {
-      emit(AuthFailure(message: e.toString()));
+      print("=== LOGIN FAILED: $e");
+      emit(AuthFailure(e.toString()));
     }
   }
 
-  void _onLoginButtonPressed(
-    LoginButtonPressed event,
+  Future<void> _onRegisterRequested(
+    AuthRegisterRequested event,
     Emitter<AuthState> emit,
   ) async {
     emit(AuthLoading());
     try {
-      final user = await apiService.login(event.phone, event.password);
-      emit(Authenticated(user: user));
-    } catch (e) {
-      emit(AuthFailure(message: e.toString()));
-    }
-  }
-
-  void _onLogoutButtonPressed(
-    LogoutButtonPressed event,
-    Emitter<AuthState> emit,
-  ) async {
-    emit(AuthLoading());
-    try {
-      await apiService.deleteToken();
-      emit(
-        const AuthOperationSuccess(
-          message: 'Anda telah berhasil keluar. Sampai jumpa lagi 👋',
-        ),
+      final user = await authRepository.register(
+        name: event.name,
+        username: event.username,
+        email: event.email,
+        phone: event.phone,
+        password: event.password,
+        roleId: event.roleId,
       );
-      emit(Unauthenticated());
+      emit(AuthAuthenticated(user));
     } catch (e) {
-      emit(AuthFailure(message: e.toString()));
+      emit(AuthFailure(e.toString()));
     }
+  }
+
+  Future<void> _onLogoutRequested(
+    LogoutRequested event,
+    Emitter<AuthState> emit,
+  ) async {
+    await authRepository.logout();
+    emit(AuthUnauthenticated());
   }
 }

@@ -52,3 +52,5 @@ class DeleteLocation extends EventLocationEvent {
   @override
   List<Object> get props => [locationId];
 }
+
+class LoadLocationData extends EventLocationEvent {}
