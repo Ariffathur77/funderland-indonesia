@@ -38,7 +38,7 @@ class SalesEvent {
   Map<String, dynamic> toJson() => _$SalesEventToJson(this);
 
   // Helper methods
-  String get cashierName => cashier?.name ?? 'N/A';
+  String get cashierName => cashier?.name ?? 'System';
   String get customerPhone => phoneNumber.isNotEmpty ? phoneNumber : 'N/A';
   String get eventName => event.name;
   int get totalTickets => ticketQuantity + companionQuantity;

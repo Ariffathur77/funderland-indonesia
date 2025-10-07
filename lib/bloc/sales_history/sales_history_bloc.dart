@@ -23,16 +23,11 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
   ) async {
     print('SalesHistoryBloc: Loading sales history');
     print(
-      'SalesHistoryBloc: Current user - Name: ${event.currentUserName}, Phone: ${event.currentUserPhone}',
-    );
-    print(
       'SalesHistoryBloc: Filters - Search: ${event.searchQuery}, Start: ${event.startDate}, End: ${event.endDate}',
     );
     emit(SalesHistoryLoading());
     try {
       final salesEvents = await bookingRepository.getSalesEvents(
-        currentUserName: event.currentUserName,
-        currentUserPhone: event.currentUserPhone,
         searchQuery: event.searchQuery,
         startDate: event.startDate,
         endDate: event.endDate,
@@ -50,15 +45,10 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     Emitter<SalesHistoryState> emit,
   ) async {
     print('SalesHistoryBloc: Loading sales detail for ID: ${event.salesId}');
-    print(
-      'SalesHistoryBloc: Cashier: ${event.cashierName}, Phone: ${event.customerPhone}',
-    );
     emit(SalesHistoryLoading());
     try {
       final salesEvent = await bookingRepository.getSalesEventById(
         event.salesId,
-        cashierName: event.cashierName,
-        customerPhone: event.customerPhone,
       );
       print(
         'SalesHistoryBloc: Successfully loaded sales detail: ${salesEvent.orderId}',

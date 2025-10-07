@@ -43,24 +43,8 @@ class _LoginPageState extends State<LoginPage> {
       backgroundColor: Colors.white,
       body: BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
-          if (state is AuthLoading) {
-            // Tampilkan dialog loading yang tidak bisa ditutup
-            showDialog(
-              context: context,
-              barrierDismissible: false,
-              builder: (context) =>
-                  const Center(child: CircularProgressIndicator()),
-            );
-          }
-          // Jika state BUKAN loading lagi (entah sukses atau gagal), tutup dialog
-          else {
-            if (Navigator.of(context, rootNavigator: true).canPop()) {
-              Navigator.of(context, rootNavigator: true).pop();
-            }
-          }
-
           if (state is AuthFailure) {
-            // Setelah dialog ditutup, tampilkan snackbar error
+            // Tampilkan snackbar error
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 elevation: 0,
@@ -74,8 +58,23 @@ class _LoginPageState extends State<LoginPage> {
               ),
             );
           }
-          // Penanganan state AuthAuthenticated (sukses) sudah ada di main.dart
-          // yang akan otomatis pindah halaman.
+
+          if (state is AuthAuthenticated) {
+            // Tampilkan snackbar sukses
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                elevation: 0,
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: Colors.transparent,
+                content: AwesomeSnackbarContent(
+                  title: 'Login Berhasil!',
+                  message: 'Selamat datang kembali!',
+                  contentType: ContentType.success,
+                ),
+              ),
+            );
+            // Navigation akan ditangani oleh BlocBuilder di main.dart
+          }
         },
         child: Center(
           child: SingleChildScrollView(
@@ -148,16 +147,10 @@ class _LoginPageState extends State<LoginPage> {
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
-                child: isLoading
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('Login', style: TextStyle(fontSize: 16)),
+                child: Text(
+                  isLoading ? 'Sedang Masuk...' : 'Login',
+                  style: const TextStyle(fontSize: 16),
+                ),
               );
             },
           ),

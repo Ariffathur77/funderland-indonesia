@@ -52,7 +52,15 @@ class DashboardRepository {
           final transactions = transactionsData
               .map((e) {
                 try {
-                  return RecentTransaction.fromJson(e as Map<String, dynamic>);
+                  final tx = e as Map<String, dynamic>;
+                  // Check if this is the new transaction format with cashier data
+                  if (tx.containsKey('cashier') && tx['cashier'] != null) {
+                    // This is the new format, use it directly
+                    return RecentTransaction.fromJson(tx);
+                  } else {
+                    // This is the old dashboard format, convert it
+                    return RecentTransaction.fromJson(tx);
+                  }
                 } catch (error) {
                   return null;
                 }

@@ -58,6 +58,8 @@ class RecentTransaction {
   final int? ticketQuantity;
   @JsonKey(name: 'companion_quantity')
   final int? companionQuantity;
+  final String? location; // Location field from API response
+  final Map<String, dynamic>? cashier; // Cashier data from API response
 
   // PERBAIKAN: Nama constructor harus sama dengan nama class
   const RecentTransaction({
@@ -68,6 +70,8 @@ class RecentTransaction {
     this.event,
     this.ticketQuantity,
     this.companionQuantity,
+    this.location,
+    this.cashier,
   });
 
   // PERBAIKAN: Nama factory dan fungsi generated harus sesuai dengan class

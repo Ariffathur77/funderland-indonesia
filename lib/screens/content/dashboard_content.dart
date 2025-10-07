@@ -485,57 +485,38 @@ class _DashboardContentState extends State<DashboardContent> {
 
       return Container(
         margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           border: Border.all(color: Colors.grey.shade200),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(12),
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
+            // Header row with order ID and status
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
                     transaction.orderId ?? 'N/A',
                     style: GoogleFonts.poppins(
                       fontWeight: FontWeight.w600,
                       fontSize: 14,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    transaction.createdAt != null
-                        ? DateFormat(
-                            'dd MMM yyyy, HH:mm',
-                            'id_ID',
-                          ).format(transaction.createdAt!)
-                        : 'N/A',
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: Colors.grey.shade600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  transaction.totalAmount != null
-                      ? currencyFormatter.format(transaction.totalAmount)
-                      : 'N/A',
-                  style: GoogleFonts.poppins(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                  ),
                 ),
-                const SizedBox(height: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
-                    vertical: 2,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: statusColor.withOpacity(0.1),
@@ -551,6 +532,96 @@ class _DashboardContentState extends State<DashboardContent> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            // Event name and location
+            if (transaction.event?.name != null) ...[
+              Row(
+                children: [
+                  Icon(Icons.event, size: 16, color: Colors.grey.shade600),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      transaction.event!.name!,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        color: Colors.grey.shade800,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+            ],
+            // Location
+            if (transaction.location != null) ...[
+              Row(
+                children: [
+                  Icon(
+                    Icons.location_on,
+                    size: 16,
+                    color: Colors.grey.shade600,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    transaction.location!,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+            ],
+            // Date and ticket info
+            Row(
+              children: [
+                Icon(Icons.access_time, size: 16, color: Colors.grey.shade600),
+                const SizedBox(width: 4),
+                Text(
+                  transaction.createdAt != null
+                      ? DateFormat(
+                          'dd MMM yyyy, HH:mm',
+                          'id_ID',
+                        ).format(transaction.createdAt!)
+                      : 'N/A',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Icon(
+                  Icons.confirmation_number,
+                  size: 16,
+                  color: Colors.grey.shade600,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '${transaction.ticketQuantity ?? 0} Tiket${transaction.companionQuantity != null && transaction.companionQuantity! > 0 ? ' + ${transaction.companionQuantity} Pendamping' : ''}',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // Total amount
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                transaction.totalAmount != null
+                    ? currencyFormatter.format(transaction.totalAmount)
+                    : 'N/A',
+                style: GoogleFonts.poppins(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: Colors.green.shade700,
+                ),
+              ),
             ),
           ],
         ),

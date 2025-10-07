@@ -71,8 +71,10 @@ Future<void> main() async {
                 DashboardRepository(apiClient: context.read<ApiClient>()),
           ),
           RepositoryProvider(
-            create: (context) =>
-                BookingRepository(apiClient: context.read<ApiClient>()),
+            create: (context) => BookingRepository(
+              apiClient: context.read<ApiClient>(),
+              authRepository: context.read<AuthRepository>(),
+            ),
           ),
           RepositoryProvider(
             create: (context) =>

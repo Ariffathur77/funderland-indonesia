@@ -17,6 +17,8 @@ class AuthRepository {
       '/auth/login',
       body: {'phone': phone, 'password': password},
     );
+    print("LOGIN RAW RESPONSE: $response");
+    print("LOGIN RESPONSE TYPE: ${response.runtimeType}");
     final loginResponse = LoginResponse.fromJson(response);
     await _saveSession(loginResponse);
     return loginResponse.user;
@@ -98,5 +100,18 @@ class AuthRepository {
   Future<void> _clearSession() async {
     await _storage.delete(key: _tokenKey);
     await _storage.delete(key: _userDataKey);
+  }
+
+  Future<User?> getCurrentUser() async {
+    final userData = await _storage.read(key: _userDataKey);
+    if (userData == null) return null;
+
+    try {
+      final userJson = jsonDecode(userData);
+      return User.fromJson(userJson);
+    } catch (e) {
+      print("Error parsing stored user data: $e");
+      return null;
+    }
   }
 }

@@ -6,11 +6,39 @@ import 'package:funderland_indonesia/models/event_location.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
 import 'package:funderland_indonesia/models/sales_event.dart';
+import 'package:funderland_indonesia/repositories/auth_repository.dart';
 
 class BookingRepository {
   final ApiClient _apiClient;
+  final AuthRepository _authRepository;
 
-  BookingRepository({required ApiClient apiClient}) : _apiClient = apiClient;
+  BookingRepository({
+    required ApiClient apiClient,
+    required AuthRepository authRepository,
+  }) : _apiClient = apiClient,
+       _authRepository = authRepository;
+
+  // Cache for event details to avoid repeated API calls
+  final Map<int, EventManagement> _eventCache = {};
+
+  // Method to get event details with caching
+  Future<EventManagement?> _getEventDetails(int eventId) async {
+    if (_eventCache.containsKey(eventId)) {
+      return _eventCache[eventId];
+    }
+
+    try {
+      final response = await _apiClient.get('/events/$eventId');
+      final event = EventManagement.fromJson(response);
+      _eventCache[eventId] = event;
+      return event;
+    } catch (e) {
+      print(
+        'BookingRepository: Error fetching event details for ID $eventId: $e',
+      );
+      return null;
+    }
+  }
 
   Future<BookingResponse> createBooking(BookingData bookingData) async {
     final response = await _apiClient.post(
@@ -138,8 +166,6 @@ class BookingRepository {
   // Sales History methods - using dashboard endpoint with client-side filtering
   // TODO: Switch to dedicated /transactions endpoint when backend implements search/date filtering
   Future<List<SalesEvent>> getSalesEvents({
-    String? currentUserName,
-    String? currentUserPhone,
     String? searchQuery,
     DateTime? startDate,
     DateTime? endDate,
@@ -150,10 +176,7 @@ class BookingRepository {
     print('Search: $searchQuery, Start: $startDate, End: $endDate');
 
     // Get all transactions from dashboard
-    final allTransactions = await _getSalesEventsFromDashboard(
-      currentUserName: currentUserName,
-      currentUserPhone: currentUserPhone,
-    );
+    final allTransactions = await _getSalesEventsFromDashboard();
 
     // Apply client-side filtering
     List<SalesEvent> filteredTransactions = allTransactions;
@@ -190,14 +213,22 @@ class BookingRepository {
     return filteredTransactions;
   }
 
-  // Fallback method using dashboard endpoint
-  Future<List<SalesEvent>> _getSalesEventsFromDashboard({
-    String? currentUserName,
-    String? currentUserPhone,
-  }) async {
+  // Primary method using dashboard endpoint (working), fallback to transactions
+  Future<List<SalesEvent>> _getSalesEventsFromDashboard() async {
     print(
-      'BookingRepository: Calling /dashboard/recent-transactions (fallback)',
+      'BookingRepository: Using /dashboard/recent-transactions (primary working endpoint)',
     );
+
+    // Get current user information automatically
+    final currentUser = await _authRepository.getCurrentUser();
+    final currentUserName = currentUser?.name;
+    final currentUserPhone = currentUser?.phone;
+
+    print(
+      'BookingRepository: Current user - Name: $currentUserName, Phone: $currentUserPhone',
+    );
+
+    // Use dashboard endpoint as primary since it works (200 OK)
     try {
       final response = await _apiClient.get('/dashboard/recent-transactions');
       print('BookingRepository: Response type: ${response.runtimeType}');
@@ -230,24 +261,34 @@ class BookingRepository {
       print('BookingRepository: Found ${transactionsData.length} transactions');
 
       // Convert RecentTransaction data to SalesEvent format
-      final salesEvents = transactionsData
-          .map((json) {
-            try {
-              final recentTx = RecentTransaction.fromJson(
-                json as Map<String, dynamic>,
-              );
-              // Create a SalesEvent from RecentTransaction data with user info
-              return SalesEvent(
-                id: recentTx.orderId ?? 'unknown',
-                bookingDate: recentTx.createdAt ?? DateTime.now(),
-                phoneNumber: currentUserPhone ?? 'N/A',
-                ticketQuantity: recentTx.ticketQuantity ?? 1,
-                companionQuantity: recentTx.companionQuantity ?? 0,
-                paymentMethod: 'N/A', // Not available
-                paymentStatus: recentTx.status ?? 'unknown',
-                totalAmount: (recentTx.totalAmount ?? 0).toDouble(),
-                orderId: recentTx.orderId ?? 'unknown',
-                event: EventManagement(
+      final salesEvents = <SalesEvent>[];
+
+      for (final json in transactionsData) {
+        try {
+          final recentTx = RecentTransaction.fromJson(
+            json as Map<String, dynamic>,
+          );
+
+          // Try to get real event details for location information
+          EventManagement? realEvent;
+          if (recentTx.event?.id != null) {
+            realEvent = await _getEventDetails(recentTx.event!.id!);
+          }
+
+          // Create a SalesEvent from RecentTransaction data with user info
+          final salesEvent = SalesEvent(
+            id: recentTx.orderId ?? 'unknown',
+            bookingDate: recentTx.createdAt ?? DateTime.now(),
+            phoneNumber: currentUserPhone ?? 'N/A',
+            ticketQuantity: recentTx.ticketQuantity ?? 1,
+            companionQuantity: recentTx.companionQuantity ?? 0,
+            paymentMethod: 'N/A', // Not available
+            paymentStatus: recentTx.status ?? 'unknown',
+            totalAmount: (recentTx.totalAmount ?? 0).toDouble(),
+            orderId: recentTx.orderId ?? 'unknown',
+            event:
+                realEvent ??
+                EventManagement(
                   id: recentTx.event?.id ?? 0,
                   name: recentTx.event?.name ?? 'Event name not available',
                   description: 'Event details from transaction data',
@@ -264,7 +305,7 @@ class BookingRepository {
                   updatedAt: DateTime.now(),
                   location: EventLocation(
                     id: 0,
-                    name: 'Unknown',
+                    name: recentTx.location ?? 'Unknown',
                     address: '',
                     latitude: 0.0,
                     longitude: 0.0,
@@ -272,55 +313,142 @@ class BookingRepository {
                   category: EventCategory(id: 0, name: 'Unknown', code: 'UNK'),
                   devices: [],
                 ),
-                cashier: currentUserName != null
-                    ? User(
-                        id: 0,
-                        name: currentUserName,
-                        username: '',
-                        email: '',
-                        phone: currentUserPhone ?? '',
-                        role: Role(id: 0, name: 'Unknown', permissions: []),
-                        isActive: true,
-                      )
-                    : null,
-              );
-            } catch (e) {
-              print('BookingRepository: Error converting transaction: $e');
-              return null;
-            }
-          })
-          .where((e) => e != null)
-          .cast<SalesEvent>()
-          .toList();
+            cashier: recentTx.cashier != null
+                ? User.fromJson(recentTx.cashier!)
+                : (currentUserName != null
+                      ? User(
+                          id: 0,
+                          name: currentUserName,
+                          username: '',
+                          email: '',
+                          phone: currentUserPhone ?? '',
+                          role: Role(id: 0, name: 'Unknown', permissions: []),
+                          isActive: true,
+                        )
+                      : null),
+          );
+
+          salesEvents.add(salesEvent);
+        } catch (e) {
+          print('BookingRepository: Error converting transaction: $e');
+        }
+      }
 
       print(
         'BookingRepository: Successfully converted ${salesEvents.length} sales events',
       );
       return salesEvents;
     } catch (e) {
-      print('BookingRepository: Error fetching recent transactions: $e');
+      print('BookingRepository: Dashboard endpoint failed: $e');
+
+      // Try transactions endpoint as last resort (even though it gives 403)
+      print('BookingRepository: Trying /transactions as last resort');
+      try {
+        final response = await _apiClient.get('/transactions');
+        print('BookingRepository: /transactions worked unexpectedly!');
+
+        // Parse transactions response if it somehow works
+        List<dynamic> transactionsData = [];
+        if (response is Map<String, dynamic> && response.containsKey('data')) {
+          final data = response['data'];
+          if (data is List) {
+            transactionsData = data;
+          }
+        }
+
+        if (transactionsData.isNotEmpty) {
+          final salesEvents = transactionsData
+              .map((json) {
+                try {
+                  final tx = json as Map<String, dynamic>;
+                  return SalesEvent(
+                    id: tx['order_id'] ?? 'unknown',
+                    bookingDate: DateTime.parse(
+                      tx['created_at'] ?? DateTime.now().toIso8601String(),
+                    ),
+                    phoneNumber: currentUserPhone ?? 'N/A',
+                    ticketQuantity: tx['ticket_quantity'] ?? 1,
+                    companionQuantity: tx['companion_quantity'] ?? 0,
+                    paymentMethod: 'N/A',
+                    paymentStatus: tx['status'] ?? 'unknown',
+                    totalAmount: (tx['total_amount'] ?? 0).toDouble(),
+                    orderId: tx['order_id'] ?? 'unknown',
+                    event: EventManagement(
+                      id: tx['event']?['id'] ?? 0,
+                      name: tx['event']?['name'] ?? 'Event name not available',
+                      description: 'Event details from transaction data',
+                      ticketPrice: tx['event']?['ticket_price'] ?? 0,
+                      weekendPrice: 0,
+                      companionTicketPrice:
+                          tx['event']?['companion_ticket_price'] ?? 0,
+                      companionWeekendPrice: 0,
+                      freeCompanion: tx['event']?['free_companion'] ?? false,
+                      startDate: DateTime.now(),
+                      endDate: DateTime.now(),
+                      createdAt: DateTime.now(),
+                      updatedAt: DateTime.now(),
+                      location: EventLocation(
+                        id: 0,
+                        name: tx['location'] ?? 'Unknown',
+                        address: '',
+                        latitude: 0.0,
+                        longitude: 0.0,
+                      ),
+                      category: EventCategory(
+                        id: 0,
+                        name: 'Unknown',
+                        code: 'UNK',
+                      ),
+                      devices: [],
+                    ),
+                    cashier: tx['cashier'] != null
+                        ? User.fromJson(tx['cashier'] as Map<String, dynamic>)
+                        : (currentUserName != null
+                              ? User(
+                                  id: 0,
+                                  name: currentUserName,
+                                  username: '',
+                                  email: '',
+                                  phone: currentUserPhone ?? '',
+                                  role: Role(
+                                    id: 0,
+                                    name: 'Unknown',
+                                    permissions: [],
+                                  ),
+                                  isActive: true,
+                                )
+                              : null),
+                  );
+                } catch (e) {
+                  print('BookingRepository: Error converting transaction: $e');
+                  return null;
+                }
+              })
+              .where((e) => e != null)
+              .cast<SalesEvent>()
+              .toList();
+
+          return salesEvents;
+        }
+      } catch (fallbackError) {
+        print(
+          'BookingRepository: Transactions endpoint also failed: $fallbackError',
+        );
+      }
+
       return [];
     }
   }
 
-  Future<SalesEvent> getSalesEventById(
-    String id, {
-    String? cashierName,
-    String? customerPhone,
-  }) async {
+  Future<SalesEvent> getSalesEventById(String id) async {
     print('BookingRepository: Getting sales event by ID: $id');
-    print('BookingRepository: Cashier: $cashierName, Phone: $customerPhone');
 
     // For FN-ORDER transactions, skip /sale-events call and use dashboard data directly
     if (id.startsWith('FN-ORDER')) {
       print(
         'BookingRepository: FN-ORDER transaction detected, using dashboard data directly',
       );
-      return await _getSalesEventFromDashboard(
-        id,
-        cashierName: cashierName,
-        customerPhone: customerPhone,
-      );
+      return await _getSalesEventFromDashboard(id);
     }
 
     try {
@@ -332,19 +460,20 @@ class BookingRepository {
       print(
         'BookingRepository: Detailed endpoint failed ($e), falling back to dashboard data',
       );
-      return await _getSalesEventFromDashboard(
-        id,
-        cashierName: cashierName,
-        customerPhone: customerPhone,
-      );
+      return await _getSalesEventFromDashboard(id);
     }
   }
 
-  Future<SalesEvent> _getSalesEventFromDashboard(
-    String id, {
-    String? cashierName,
-    String? customerPhone,
-  }) async {
+  Future<SalesEvent> _getSalesEventFromDashboard(String id) async {
+    // Get current user information automatically
+    final currentUser = await _authRepository.getCurrentUser();
+    final currentUserName = currentUser?.name;
+    final currentUserPhone = currentUser?.phone;
+
+    print(
+      'BookingRepository: Current user - Name: $currentUserName, Phone: $currentUserPhone',
+    );
+
     try {
       final response = await _apiClient.get('/dashboard/recent-transactions');
       print('BookingRepository: Response type: ${response.runtimeType}');
@@ -390,51 +519,61 @@ class BookingRepository {
           'BookingRepository: Found matching transaction for order_id: $id',
         );
 
+        // Try to get real event details for location information
+        EventManagement? realEvent;
+        if (recentTx.event?.id != null) {
+          realEvent = await _getEventDetails(recentTx.event!.id!);
+        }
+
         // Convert to SalesEvent using the new backend data structure
         return SalesEvent(
           id: recentTx.orderId ?? 'unknown',
           bookingDate: recentTx.createdAt ?? DateTime.now(),
-          phoneNumber: customerPhone ?? 'N/A', // Use provided customer phone
+          phoneNumber: currentUserPhone ?? 'N/A', // Use current user phone
           ticketQuantity: recentTx.ticketQuantity ?? 1,
           companionQuantity: recentTx.companionQuantity ?? 0,
           paymentMethod: 'N/A', // Not available
           paymentStatus: recentTx.status ?? 'unknown',
           totalAmount: (recentTx.totalAmount ?? 0).toDouble(),
           orderId: recentTx.orderId ?? 'unknown',
-          event: EventManagement(
-            id: recentTx.event?.id ?? 0,
-            name: recentTx.event?.name ?? 'Event name not available',
-            description: 'Event details from transaction data',
-            ticketPrice: recentTx.event?.ticketPrice ?? 0,
-            weekendPrice: 0, // Not provided in recent transactions
-            companionTicketPrice: recentTx.event?.companionTicketPrice ?? 0,
-            companionWeekendPrice: 0, // Not provided in recent transactions
-            freeCompanion: recentTx.event?.freeCompanion ?? false,
-            startDate: DateTime.now(), // Not provided
-            endDate: DateTime.now(), // Not provided
-            createdAt: DateTime.now(),
-            updatedAt: DateTime.now(),
-            location: EventLocation(
-              id: 0,
-              name: 'Unknown',
-              address: '',
-              latitude: 0.0,
-              longitude: 0.0,
-            ),
-            category: EventCategory(id: 0, name: 'Unknown', code: 'UNK'),
-            devices: [],
-          ),
-          cashier: cashierName != null
-              ? User(
+          event:
+              realEvent ??
+              EventManagement(
+                id: recentTx.event?.id ?? 0,
+                name: recentTx.event?.name ?? 'Event name not available',
+                description: 'Event details from transaction data',
+                ticketPrice: recentTx.event?.ticketPrice ?? 0,
+                weekendPrice: 0, // Not provided in recent transactions
+                companionTicketPrice: recentTx.event?.companionTicketPrice ?? 0,
+                companionWeekendPrice: 0, // Not provided in recent transactions
+                freeCompanion: recentTx.event?.freeCompanion ?? false,
+                startDate: DateTime.now(), // Not provided
+                endDate: DateTime.now(), // Not provided
+                createdAt: DateTime.now(),
+                updatedAt: DateTime.now(),
+                location: EventLocation(
                   id: 0,
-                  name: cashierName,
-                  username: '',
-                  email: '',
-                  phone: customerPhone ?? '',
-                  role: Role(id: 0, name: 'Unknown', permissions: []),
-                  isActive: true,
-                )
-              : null, // Use provided cashier name
+                  name: recentTx.location ?? 'Unknown',
+                  address: '',
+                  latitude: 0.0,
+                  longitude: 0.0,
+                ),
+                category: EventCategory(id: 0, name: 'Unknown', code: 'UNK'),
+                devices: [],
+              ),
+          cashier: recentTx.cashier != null
+              ? User.fromJson(recentTx.cashier!)
+              : (currentUserName != null
+                    ? User(
+                        id: 0,
+                        name: currentUserName,
+                        username: '',
+                        email: '',
+                        phone: currentUserPhone ?? '',
+                        role: Role(id: 0, name: 'Unknown', permissions: []),
+                        isActive: true,
+                      )
+                    : null), // Use current user name
         );
       } else {
         throw Exception('Transaction with order_id $id not found');
