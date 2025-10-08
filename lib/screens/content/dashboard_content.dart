@@ -345,12 +345,26 @@ class _DashboardContentState extends State<DashboardContent> {
                     child: Builder(
                       builder: (context) {
                         try {
+                          print(
+                            'Dashboard: Building recent transactions, count: ${summary.recentTransactions?.length ?? 0}',
+                          );
+                          if (summary.recentTransactions != null &&
+                              summary.recentTransactions!.isNotEmpty) {
+                            summary.recentTransactions!.forEach((tx) {
+                              print(
+                                'Dashboard: Transaction ${tx.orderId} - Date: ${tx.createdAt}',
+                              );
+                            });
+                          }
                           return Column(
                             children: _buildLatestTransactions(
                               summary.recentTransactions ?? [],
                             ),
                           );
                         } catch (e) {
+                          print(
+                            'Dashboard: Error building recent transactions: $e',
+                          );
                           return Center(
                             child: Text(
                               'Error memuat transaksi terbaru',
@@ -575,36 +589,68 @@ class _DashboardContentState extends State<DashboardContent> {
               ),
               const SizedBox(height: 4),
             ],
-            // Date and ticket info
-            Row(
+            // Date and ticket info - Use Column for better overflow handling
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.access_time, size: 16, color: Colors.grey.shade600),
-                const SizedBox(width: 4),
-                Text(
-                  transaction.createdAt != null
-                      ? DateFormat(
-                          'dd MMM yyyy, HH:mm',
-                          'id_ID',
-                        ).format(transaction.createdAt!)
-                      : 'N/A',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    color: Colors.grey.shade600,
-                  ),
+                // Date row
+                Row(
+                  children: [
+                    Icon(
+                      Icons.access_time,
+                      size: 16,
+                      color: Colors.grey.shade600,
+                    ),
+                    const SizedBox(width: 4),
+                    Builder(
+                      builder: (context) {
+                        String formattedDate = 'N/A';
+                        if (transaction.createdAt != null) {
+                          // Ensure the DateTime is in Jakarta timezone (+07:00)
+                          final jakartaTime = transaction.createdAt!.toLocal();
+                          formattedDate = DateFormat(
+                            'dd MMM yyyy, HH:mm',
+                            'id_ID',
+                          ).format(jakartaTime);
+                          print(
+                            'Dashboard: Transaction ${transaction.orderId} - Raw UTC: ${transaction.createdAt} - Jakarta Time: $jakartaTime - Display: $formattedDate',
+                          );
+                        }
+                        return Flexible(
+                          child: Text(
+                            formattedDate,
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              color: Colors.grey.shade600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 16),
-                Icon(
-                  Icons.confirmation_number,
-                  size: 16,
-                  color: Colors.grey.shade600,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '${transaction.ticketQuantity ?? 0} Tiket${transaction.companionQuantity != null && transaction.companionQuantity! > 0 ? ' + ${transaction.companionQuantity} Pendamping' : ''}',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    color: Colors.grey.shade600,
-                  ),
+                const SizedBox(height: 4),
+                // Ticket info row
+                Row(
+                  children: [
+                    Icon(
+                      Icons.confirmation_number,
+                      size: 16,
+                      color: Colors.grey.shade600,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '${transaction.ticketQuantity ?? 0} Tiket${transaction.companionQuantity != null && transaction.companionQuantity! > 0 ? ' + ${transaction.companionQuantity} Pendamping' : ''}',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          color: Colors.grey.shade600,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

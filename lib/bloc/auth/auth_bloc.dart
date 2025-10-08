@@ -12,13 +12,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthLoginRequested>(_onLoginRequested);
     on<AuthRegisterRequested>(_onRegisterRequested);
     on<LogoutRequested>(_onLogoutRequested);
+    on<AuthChangePasswordRequested>(_onChangePasswordRequested);
   }
 
   Future<void> _onAuthAppStarted(
     AuthAppStarted event,
     Emitter<AuthState> emit,
   ) async {
-    emit(AuthLoading()); // Show loading state during auto-login
+    // No loading state - check session directly
     try {
       final user = await authRepository.tryAutoLogin().timeout(
         const Duration(seconds: 10), // Add timeout to prevent hanging
@@ -82,5 +83,29 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     await authRepository.logout();
     emit(AuthUnauthenticated());
+  }
+
+  Future<void> _onChangePasswordRequested(
+    AuthChangePasswordRequested event,
+    Emitter<AuthState> emit,
+  ) async {
+    // Get current user before password change
+    final currentUser = await authRepository.getCurrentUser();
+    if (currentUser == null) {
+      // If no user data, emit failure
+      emit(const AuthPasswordChangeFailure('User data tidak ditemukan', null));
+      return;
+    }
+
+    // No loading state - handle directly with success/failure states
+    try {
+      await authRepository.changePassword(
+        currentPassword: event.currentPassword,
+        newPassword: event.newPassword,
+      );
+      emit(AuthPasswordChangeSuccess('Password berhasil diubah', currentUser));
+    } catch (e) {
+      emit(AuthPasswordChangeFailure(e.toString(), currentUser));
+    }
   }
 }

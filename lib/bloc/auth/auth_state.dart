@@ -24,3 +24,15 @@ class AuthFailure extends AuthState {
   final String error;
   const AuthFailure(this.error);
 }
+
+class AuthPasswordChangeSuccess extends AuthState {
+  final String message;
+  final User? user; // Add user data (nullable)
+  const AuthPasswordChangeSuccess(this.message, this.user);
+}
+
+class AuthPasswordChangeFailure extends AuthState {
+  final String error;
+  final User? user; // Add user data (nullable)
+  const AuthPasswordChangeFailure(this.error, this.user);
+}

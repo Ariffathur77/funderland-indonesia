@@ -4,6 +4,7 @@ import 'package:funderland_indonesia/assets/images/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
+import 'package:funderland_indonesia/models/login_response.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/device_content.dart';
@@ -122,8 +123,8 @@ class _HomePageState extends State<HomePage> {
       //   return const PengaturanContent();
       case 'Device':
         return const DeviceContent();
-      // case 'Ganti password':
-      //   return const GantiPasswordContent();
+      case 'Ganti password':
+        return const GantiPasswordContent();
       // case 'Term & Condition':
       //   return const TermAndConditionContent();
       default:
@@ -135,15 +136,29 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final authState = context.watch<AuthBloc>().state;
 
-    // 2. Pastikan state adalah AuthAuthenticated dan langsung ambil 'user'
-    if (authState is! AuthAuthenticated) {
+    // 2. Pastikan state adalah authenticated (termasuk password change states)
+    if (authState is! AuthAuthenticated &&
+        authState is! AuthPasswordChangeSuccess &&
+        authState is! AuthPasswordChangeFailure) {
       // Baris ini seharusnya tidak pernah tercapai karena 'gatekeeper' di main.dart,
       // tapi ini adalah pengaman jika terjadi state yang tidak terduga.
       return const LoginPage();
     }
 
-    // 3. Sekarang 'user' tersedia secara langsung dari state
-    final user = authState.user;
+    // 3. Extract user data based on state type
+    User? user;
+    if (authState is AuthAuthenticated) {
+      user = authState.user;
+    } else if (authState is AuthPasswordChangeSuccess) {
+      user = authState.user;
+    } else if (authState is AuthPasswordChangeFailure) {
+      user = authState.user;
+    }
+
+    // If no user data available, go to login
+    if (user == null) {
+      return const LoginPage();
+    }
 
     // 4. Set default menu based on user permissions
     if (selectedMenu.isEmpty) {

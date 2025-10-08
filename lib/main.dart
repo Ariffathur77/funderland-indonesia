@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:funderland_indonesia/api/api_client.dart';
-import 'package:funderland_indonesia/assets/images/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
@@ -163,83 +162,14 @@ class MyApp extends StatelessWidget {
       theme: ThemeData(/* ... Tema Anda sudah bagus ... */),
       home: BlocBuilder<AuthBloc, AuthState>(
         builder: (context, state) {
-          if (state is AuthAuthenticated) {
+          if (state is AuthAuthenticated ||
+              state is AuthPasswordChangeSuccess ||
+              state is AuthPasswordChangeFailure) {
             return const HomePage();
           }
-          if (state is AuthUnauthenticated || state is AuthFailure) {
-            return const LoginPage();
-          }
-          // Saat AuthInitial (startup) atau AuthLoading, tampilkan splash screen
-          return const SplashScreen();
+          // For all other states, go directly to login page
+          return const LoginPage();
         },
-      ),
-    );
-  }
-}
-
-/// Widget splash screen dengan branding
-class SplashScreen extends StatelessWidget {
-  const SplashScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Logo
-            Image.network(
-              Gambar.background,
-              height: 100,
-              errorBuilder: (context, error, stackTrace) => Container(
-                height: 100,
-                width: 250,
-                decoration: BoxDecoration(
-                  color: Colors.orange,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Center(
-                  child: Text(
-                    'FUNDERLAND',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 40),
-            // Loading indicator
-            const SizedBox(
-              width: 40,
-              height: 40,
-              child: CircularProgressIndicator(
-                strokeWidth: 3,
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.orange),
-              ),
-            ),
-            const SizedBox(height: 24),
-            // Loading text
-            const Text(
-              "Memeriksa sesi...",
-              style: TextStyle(
-                fontSize: 16,
-                color: Colors.grey,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Mohon tunggu sebentar",
-              style: TextStyle(fontSize: 14, color: Colors.grey[400]),
-            ),
-          ],
-        ),
       ),
     );
   }
