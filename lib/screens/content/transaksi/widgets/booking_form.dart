@@ -50,7 +50,7 @@ class _BookingFormState extends State<BookingForm> {
 
   void _calculateTotalPrice() {
     final ticketPrice = widget.event.ticketPrice;
-    final companionPrice = widget.event.companionTicketPrice ?? 0;
+    final companionPrice = widget.event.companionTicketPrice;
     setState(() {
       _totalPrice =
           (_ticketQuantity * ticketPrice) +

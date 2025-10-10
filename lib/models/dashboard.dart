@@ -60,6 +60,8 @@ class RecentTransaction {
   final int? companionQuantity;
   final String? location; // Location field from API response
   final Map<String, dynamic>? cashier; // Cashier data from API response
+  @JsonKey(name: 'payment_method')
+  final String? paymentMethod; // Payment method field
 
   // PERBAIKAN: Nama constructor harus sama dengan nama class
   const RecentTransaction({
@@ -72,6 +74,7 @@ class RecentTransaction {
     this.companionQuantity,
     this.location,
     this.cashier,
+    this.paymentMethod,
   });
 
   // PERBAIKAN: Nama factory dan fungsi generated harus sesuai dengan class

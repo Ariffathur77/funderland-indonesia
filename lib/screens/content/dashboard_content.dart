@@ -66,7 +66,7 @@ class _DashboardContentState extends State<DashboardContent> {
           ];
 
           // Ensure grafikMingguan is not null and has data
-          final grafikMingguan = summary.grafikMingguan ?? [];
+          final grafikMingguan = summary.grafikMingguan;
           if (grafikMingguan.isEmpty) {
             // If no chart data, show a message instead of chart
             return RefreshIndicator(

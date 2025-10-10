@@ -19,13 +19,13 @@ class EventManagement extends Equatable {
   final int ticketPrice;
 
   @JsonKey(name: 'weekend_price')
-  final int weekendPrice;
+  final int? weekendPrice;
 
   @JsonKey(name: 'companion_ticket_price')
   final int companionTicketPrice;
 
   @JsonKey(name: 'companion_weekend_price')
-  final int companionWeekendPrice;
+  final int? companionWeekendPrice;
 
   @JsonKey(name: 'free_companion')
   final bool freeCompanion;
@@ -55,9 +55,9 @@ class EventManagement extends Equatable {
     required this.name,
     this.description,
     required this.ticketPrice,
-    required this.weekendPrice,
+    this.weekendPrice,
     required this.companionTicketPrice,
-    required this.companionWeekendPrice,
+    this.companionWeekendPrice,
     required this.freeCompanion,
     required this.startDate,
     required this.endDate,

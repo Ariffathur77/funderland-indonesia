@@ -194,17 +194,44 @@ class BookingRepository {
 
     // Filter by date range
     if (startDate != null) {
+      final startUtc = startDate.toUtc();
       filteredTransactions = filteredTransactions.where((tx) {
-        return tx.bookingDate.isAfter(
-          startDate.subtract(const Duration(days: 1)),
-        );
+        return !tx.bookingDate.isBefore(startUtc);
       }).toList();
     }
 
     if (endDate != null) {
+      final endUtc = endDate.toUtc();
       filteredTransactions = filteredTransactions.where((tx) {
-        return tx.bookingDate.isBefore(endDate.add(const Duration(days: 1)));
+        return !tx.bookingDate.isAfter(endUtc);
       }).toList();
+    }
+
+    // For transactions with empty payment method, try to get from detailed endpoint
+    for (int i = 0; i < filteredTransactions.length; i++) {
+      final tx = filteredTransactions[i];
+      if (tx.paymentMethod.isEmpty) {
+        try {
+          final detailedTx = await getSalesEventById(tx.id);
+          filteredTransactions[i] = SalesEvent(
+            id: tx.id,
+            bookingDate: tx.bookingDate,
+            phoneNumber: tx.phoneNumber,
+            ticketQuantity: tx.ticketQuantity,
+            companionQuantity: tx.companionQuantity,
+            paymentMethod: detailedTx.paymentMethod,
+            paymentStatus: tx.paymentStatus,
+            totalAmount: tx.totalAmount,
+            orderId: tx.orderId,
+            event: tx.event,
+            cashier: tx.cashier,
+          );
+        } catch (e) {
+          print(
+            'BookingRepository: Failed to get payment method for ${tx.id}: $e',
+          );
+        }
+      }
     }
 
     print(
@@ -276,14 +303,20 @@ class BookingRepository {
           }
 
           // Create a SalesEvent from RecentTransaction data with user info
+          final paymentMethod = recentTx.paymentMethod ?? '';
+          final paymentStatus = recentTx.status ?? 'unknown';
+          final inferredPaymentMethod = paymentMethod.isNotEmpty
+              ? paymentMethod
+              : (paymentStatus == 'paid' ? 'Midtrans' : '');
+
           final salesEvent = SalesEvent(
             id: recentTx.orderId ?? 'unknown',
             bookingDate: recentTx.createdAt ?? DateTime.now(),
             phoneNumber: currentUserPhone ?? 'N/A',
             ticketQuantity: recentTx.ticketQuantity ?? 1,
             companionQuantity: recentTx.companionQuantity ?? 0,
-            paymentMethod: 'N/A', // Not available
-            paymentStatus: recentTx.status ?? 'unknown',
+            paymentMethod: inferredPaymentMethod,
+            paymentStatus: paymentStatus,
             totalAmount: (recentTx.totalAmount ?? 0).toDouble(),
             orderId: recentTx.orderId ?? 'unknown',
             event:
@@ -369,7 +402,7 @@ class BookingRepository {
                     phoneNumber: currentUserPhone ?? 'N/A',
                     ticketQuantity: tx['ticket_quantity'] ?? 1,
                     companionQuantity: tx['companion_quantity'] ?? 0,
-                    paymentMethod: 'N/A',
+                    paymentMethod: tx['payment_method'] ?? '',
                     paymentStatus: tx['status'] ?? 'unknown',
                     totalAmount: (tx['total_amount'] ?? 0).toDouble(),
                     orderId: tx['order_id'] ?? 'unknown',
@@ -532,7 +565,7 @@ class BookingRepository {
           phoneNumber: currentUserPhone ?? 'N/A', // Use current user phone
           ticketQuantity: recentTx.ticketQuantity ?? 1,
           companionQuantity: recentTx.companionQuantity ?? 0,
-          paymentMethod: 'N/A', // Not available
+          paymentMethod: recentTx.paymentMethod ?? '',
           paymentStatus: recentTx.status ?? 'unknown',
           totalAmount: (recentTx.totalAmount ?? 0).toDouble(),
           orderId: recentTx.orderId ?? 'unknown',

@@ -1,13 +1,19 @@
 // lib/screens/content/laporan/laporan_rekap_content.dart
 
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:share_plus/share_plus.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
 import 'package:funderland_indonesia/models/sales_event.dart';
+import 'package:funderland_indonesia/repositories/booking_repository.dart';
 
 // Enum untuk mempermudah pemilihan tipe tanggal
 enum ReportDateType { daily, range }
@@ -28,7 +34,7 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
 
   // Real data from API
   List<SalesEvent> _salesData = [];
-  bool _isLoadingData = false;
+  bool _isLoading = false;
 
   // Helper untuk format tanggal & waktu
   String formatDateTime(DateTime? dt) {
@@ -36,6 +42,16 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
     // Ensure consistent Jakarta timezone display
     final jakartaTime = dt.toLocal();
     return DateFormat('d MMM yyyy, HH:mm', 'id_ID').format(jakartaTime);
+  }
+
+  // Helper untuk cek apakah tanggal sudah dipilih
+  bool _isDateSelected() {
+    if (_reportDateType == ReportDateType.daily) {
+      return _selectedDate != null;
+    } else if (_reportDateType == ReportDateType.range) {
+      return _selectedDateRange != null;
+    }
+    return false;
   }
 
   @override
@@ -97,9 +113,24 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
-                        icon: const Icon(Icons.download_for_offline_outlined),
-                        label: const Text('Download Laporan'),
-                        onPressed: _generateReport,
+                        icon: _isLoading
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    Colors.white,
+                                  ),
+                                ),
+                              )
+                            : const Icon(Icons.download_for_offline_outlined),
+                        label: Text(
+                          _isLoading ? 'Memuat...' : 'Download Laporan',
+                        ),
+                        onPressed: (_isLoading || !_isDateSelected())
+                            ? null
+                            : _generateReport,
                         style: ElevatedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           textStyle: GoogleFonts.poppins(
@@ -252,140 +283,701 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
     );
   }
 
-  void _generateReport() {
-    if (_salesData.isEmpty) {
+  void _generateReport() async {
+    // Validate that date is selected
+    if (!_isDateSelected()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Tidak ada data penjualan untuk di-generate'),
+          content: Text(
+            'Silakan pilih tanggal harian atau periode terlebih dahulu',
+          ),
         ),
       );
       return;
     }
 
-    // Filter data based on selected date criteria
-    List<SalesEvent> filteredData = _salesData;
+    // Show loading
+    setState(() {
+      _isLoading = true;
+    });
 
-    // Filter by date range
-    if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      // For daily report, include all transactions on the selected date
-      final startOfDay = DateTime(
-        _selectedDate!.year,
-        _selectedDate!.month,
-        _selectedDate!.day,
-      );
-      final endOfDay = startOfDay.add(const Duration(days: 1));
+    try {
+      final bookingRepository = context.read<BookingRepository>();
+      final salesEvents = await bookingRepository.getSalesEvents();
 
-      filteredData = filteredData.where((event) {
-        return event.bookingDate.isAfter(
-              startOfDay.subtract(const Duration(seconds: 1)),
-            ) &&
-            event.bookingDate.isBefore(endOfDay);
-      }).toList();
-    } else if (_reportDateType == ReportDateType.range &&
-        _selectedDateRange != null) {
-      // For range report, include all transactions within the date range
-      filteredData = filteredData.where((event) {
-        return event.bookingDate.isAfter(
-              _selectedDateRange!.start.subtract(const Duration(days: 1)),
-            ) &&
-            event.bookingDate.isBefore(
-              _selectedDateRange!.end.add(const Duration(days: 1)),
-            );
-      }).toList();
-    }
-
-    if (filteredData.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tidak ada data yang sesuai dengan filter tanggal'),
-        ),
-      );
-      return;
-    }
-
-    // Calculate summary statistics
-    final totalTransactions = filteredData.length;
-    final totalRevenue = filteredData.fold<double>(
-      0,
-      (sum, event) => sum + event.totalAmount,
-    );
-    final totalTickets = filteredData.fold<int>(
-      0,
-      (sum, event) => sum + event.ticketQuantity + event.companionQuantity,
-    );
-
-    // Group by event for summary
-    final eventSummary = <String, Map<String, dynamic>>{};
-    for (final event in filteredData) {
-      final eventName = event.event.name;
-      if (!eventSummary.containsKey(eventName)) {
-        eventSummary[eventName] = {
-          'transactions': 0,
-          'revenue': 0.0,
-          'tickets': 0,
-        };
+      if (salesEvents.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tidak ada data penjualan untuk di-generate'),
+          ),
+        );
+        return;
       }
-      eventSummary[eventName]!['transactions'] += 1;
-      eventSummary[eventName]!['revenue'] += event.totalAmount;
-      eventSummary[eventName]!['tickets'] +=
-          event.ticketQuantity + event.companionQuantity;
-    }
 
-    // Generate report based on format
-    if (_selectedFormat == 'PDF') {
-      _generatePDFReport(
-        filteredData,
-        eventSummary,
-        totalTransactions,
-        totalRevenue,
-        totalTickets,
+      // Filter data based on selected date criteria
+      List<SalesEvent> filteredData = salesEvents;
+
+      // Filter by date range
+      if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
+        // For daily report, include all transactions on the selected date
+        final startOfDay = DateTime(
+          _selectedDate!.year,
+          _selectedDate!.month,
+          _selectedDate!.day,
+        );
+        final endOfDay = startOfDay.add(const Duration(days: 1));
+
+        filteredData = filteredData.where((event) {
+          return event.bookingDate.isAfter(
+                startOfDay.subtract(const Duration(seconds: 1)),
+              ) &&
+              event.bookingDate.isBefore(endOfDay);
+        }).toList();
+      } else if (_reportDateType == ReportDateType.range &&
+          _selectedDateRange != null) {
+        // For range report, include all transactions within the date range
+        filteredData = filteredData.where((event) {
+          return event.bookingDate.isAfter(
+                _selectedDateRange!.start.subtract(const Duration(days: 1)),
+              ) &&
+              event.bookingDate.isBefore(
+                _selectedDateRange!.end.add(const Duration(days: 1)),
+              );
+        }).toList();
+      }
+
+      if (filteredData.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Tidak ada data yang sesuai dengan filter tanggal'),
+          ),
+        );
+        return;
+      }
+
+      // Calculate summary statistics
+      final totalTransactions = filteredData.length;
+      final totalRevenue = filteredData.fold<double>(
+        0,
+        (sum, event) => sum + event.totalAmount,
       );
-    } else {
-      _generateExcelReport(
-        filteredData,
-        eventSummary,
-        totalTransactions,
-        totalRevenue,
-        totalTickets,
+      final totalTickets = filteredData.fold<int>(
+        0,
+        (sum, event) => sum + event.ticketQuantity + event.companionQuantity,
       );
+
+      // Group by event for summary
+      final eventSummary = <String, Map<String, dynamic>>{};
+      for (final event in filteredData) {
+        final eventName = event.event.name;
+        if (!eventSummary.containsKey(eventName)) {
+          eventSummary[eventName] = {
+            'transactions': 0,
+            'revenue': 0.0,
+            'tickets': 0,
+          };
+        }
+        eventSummary[eventName]!['transactions'] += 1;
+        eventSummary[eventName]!['revenue'] += event.totalAmount;
+        eventSummary[eventName]!['tickets'] +=
+            event.ticketQuantity + event.companionQuantity;
+      }
+
+      // Generate report based on format
+      if (_selectedFormat == 'PDF') {
+        await _generatePDFReport(
+          filteredData,
+          eventSummary,
+          totalTransactions,
+          totalRevenue,
+          totalTickets,
+        );
+      } else {
+        await _generateExcelReport(
+          filteredData,
+          eventSummary,
+          totalTransactions,
+          totalRevenue,
+          totalTickets,
+        );
+      }
+    } catch (e) {
+      print('Error generating rekap report: $e');
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error: $e')));
+    } finally {
+      setState(() {
+        _isLoading = false;
+      });
     }
   }
 
-  void _generatePDFReport(
+  Future<void> _generatePDFReport(
     List<SalesEvent> data,
     Map<String, Map<String, dynamic>> eventSummary,
     int totalTransactions,
     double totalRevenue,
     int totalTickets,
-  ) {
-    // TODO: Implement PDF generation using pdf package
-    print('Generating PDF summary report...');
-    print('Total Transactions: $totalTransactions');
-    print('Total Revenue: Rp ${totalRevenue.toStringAsFixed(0)}');
-    print('Total Tickets: $totalTickets');
-    print('Events Summary: $eventSummary');
+  ) async {
+    try {
+      final pdf = pw.Document();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('PDF report akan segera diimplementasi')),
-    );
+      // Payment method breakdown
+      final paymentBreakdown = <String, Map<String, dynamic>>{};
+      for (final event in data) {
+        final method = event.paymentMethod;
+        if (method.isEmpty || method == 'N/A') continue;
+        if (!paymentBreakdown.containsKey(method)) {
+          paymentBreakdown[method] = {'count': 0, 'amount': 0.0, 'tickets': 0};
+        }
+        paymentBreakdown[method]!['count'] += 1;
+        paymentBreakdown[method]!['amount'] += event.totalAmount;
+        paymentBreakdown[method]!['tickets'] += event.totalTickets;
+      }
+
+      final currencyFormatter = NumberFormat.currency(
+        locale: 'id_ID',
+        symbol: 'Rp ',
+        decimalDigits: 0,
+      );
+
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          build: (pw.Context context) {
+            return pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                // Header
+                pw.Center(
+                  child: pw.Text(
+                    'LAPORAN REKAP PENJUALAN',
+                    style: pw.TextStyle(
+                      fontSize: 20,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                ),
+                pw.SizedBox(height: 8),
+                pw.Center(
+                  child: pw.Text(
+                    'Funderland Indonesia',
+                    style: pw.TextStyle(
+                      fontSize: 12,
+                      fontWeight: pw.FontWeight.bold,
+                      color: PdfColors.grey700,
+                    ),
+                  ),
+                ),
+                pw.SizedBox(height: 20),
+
+                // Report Info
+                pw.Container(
+                  padding: const pw.EdgeInsets.all(10),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.grey400),
+                    borderRadius: pw.BorderRadius.circular(5),
+                  ),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        'INFORMASI LAPORAN',
+                        style: pw.TextStyle(
+                          fontSize: 12,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                      pw.SizedBox(height: 5),
+                      if (_reportDateType == ReportDateType.daily &&
+                          _selectedDate != null) ...[
+                        pw.Text(
+                          'Tipe: Harian',
+                          style: const pw.TextStyle(fontSize: 10),
+                        ),
+                        pw.Text(
+                          'Tanggal: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDate!)}',
+                          style: const pw.TextStyle(fontSize: 10),
+                        ),
+                      ] else if (_reportDateType == ReportDateType.range &&
+                          _selectedDateRange != null) ...[
+                        pw.Text(
+                          'Tipe: Periode',
+                          style: const pw.TextStyle(fontSize: 10),
+                        ),
+                        pw.Text(
+                          'Periode: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)} - ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.end)}',
+                          style: const pw.TextStyle(fontSize: 10),
+                        ),
+                      ],
+                      pw.Text(
+                        'Tanggal Export: ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now())}',
+                        style: const pw.TextStyle(fontSize: 10),
+                      ),
+                    ],
+                  ),
+                ),
+                pw.SizedBox(height: 15),
+
+                // Overall Summary Statistics
+                pw.Container(
+                  padding: const pw.EdgeInsets.all(10),
+                  decoration: pw.BoxDecoration(
+                    color: PdfColors.grey100,
+                    borderRadius: pw.BorderRadius.circular(5),
+                  ),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        'RINGKASAN KESELURUHAN',
+                        style: pw.TextStyle(
+                          fontSize: 12,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                      pw.SizedBox(height: 8),
+                      pw.Row(
+                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                        children: [
+                          pw.Text(
+                            'Total Transaksi:',
+                            style: const pw.TextStyle(fontSize: 10),
+                          ),
+                          pw.Text(
+                            '$totalTransactions',
+                            style: pw.TextStyle(
+                              fontSize: 10,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      pw.Row(
+                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                        children: [
+                          pw.Text(
+                            'Total Tiket:',
+                            style: const pw.TextStyle(fontSize: 10),
+                          ),
+                          pw.Text(
+                            '$totalTickets',
+                            style: const pw.TextStyle(fontSize: 10),
+                          ),
+                        ],
+                      ),
+                      pw.Row(
+                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                        children: [
+                          pw.Text(
+                            'Total Pendapatan:',
+                            style: const pw.TextStyle(fontSize: 10),
+                          ),
+                          pw.Text(
+                            currencyFormatter.format(totalRevenue),
+                            style: pw.TextStyle(
+                              fontSize: 10,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                pw.SizedBox(height: 15),
+
+                // Payment Method Breakdown
+                if (paymentBreakdown.isNotEmpty) ...[
+                  pw.Text(
+                    'BREAKDOWN METODE PEMBAYARAN',
+                    style: pw.TextStyle(
+                      fontSize: 12,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                  pw.SizedBox(height: 5),
+                  pw.Table(
+                    border: pw.TableBorder.all(),
+                    columnWidths: {
+                      0: const pw.FlexColumnWidth(3),
+                      1: const pw.FlexColumnWidth(1),
+                      2: const pw.FlexColumnWidth(2),
+                      3: const pw.FlexColumnWidth(2),
+                    },
+                    children: [
+                      pw.TableRow(
+                        decoration: const pw.BoxDecoration(
+                          color: PdfColors.grey300,
+                        ),
+                        children: [
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Text(
+                              'Metode',
+                              style: pw.TextStyle(
+                                fontSize: 9,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Text(
+                              'Jumlah',
+                              style: pw.TextStyle(
+                                fontSize: 9,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                              textAlign: pw.TextAlign.center,
+                            ),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Text(
+                              'Tiket',
+                              style: pw.TextStyle(
+                                fontSize: 9,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                              textAlign: pw.TextAlign.center,
+                            ),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Text(
+                              'Total',
+                              style: pw.TextStyle(
+                                fontSize: 9,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                              textAlign: pw.TextAlign.right,
+                            ),
+                          ),
+                        ],
+                      ),
+                      ...paymentBreakdown.entries.map((entry) {
+                        final method = entry.key;
+                        final stats = entry.value;
+                        String displayMethod = method;
+                        switch (displayMethod.toLowerCase()) {
+                          case 'credit_card':
+                            displayMethod = 'Credit Card';
+                            break;
+                          case 'gopay':
+                            displayMethod = 'GoPay';
+                            break;
+                          case 'qris':
+                            displayMethod = 'QRIS';
+                            break;
+                          case 'midtrans':
+                            displayMethod = 'Midtrans';
+                            break;
+                          case 'bank_transfer':
+                            displayMethod = 'Bank Transfer';
+                            break;
+                        }
+                        return pw.TableRow(
+                          children: [
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.all(5),
+                              child: pw.Text(
+                                displayMethod,
+                                style: const pw.TextStyle(fontSize: 9),
+                              ),
+                            ),
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.all(5),
+                              child: pw.Text(
+                                '${stats['count']}',
+                                style: const pw.TextStyle(fontSize: 9),
+                                textAlign: pw.TextAlign.center,
+                              ),
+                            ),
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.all(5),
+                              child: pw.Text(
+                                '${stats['tickets']}',
+                                style: const pw.TextStyle(fontSize: 9),
+                                textAlign: pw.TextAlign.center,
+                              ),
+                            ),
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.all(5),
+                              child: pw.Text(
+                                currencyFormatter.format(stats['amount']),
+                                style: const pw.TextStyle(fontSize: 9),
+                                textAlign: pw.TextAlign.right,
+                              ),
+                            ),
+                          ],
+                        );
+                      }),
+                    ],
+                  ),
+                  pw.SizedBox(height: 15),
+                ],
+
+                // Event Summary
+                pw.Text(
+                  'RINGKASAN PER EVENT',
+                  style: pw.TextStyle(
+                    fontSize: 12,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 5),
+                pw.Table(
+                  border: pw.TableBorder.all(),
+                  columnWidths: {
+                    0: const pw.FlexColumnWidth(3),
+                    1: const pw.FlexColumnWidth(1),
+                    2: const pw.FlexColumnWidth(2),
+                    3: const pw.FlexColumnWidth(2),
+                  },
+                  children: [
+                    pw.TableRow(
+                      decoration: const pw.BoxDecoration(
+                        color: PdfColors.grey300,
+                      ),
+                      children: [
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(5),
+                          child: pw.Text(
+                            'Event',
+                            style: pw.TextStyle(
+                              fontSize: 9,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(5),
+                          child: pw.Text(
+                            'Transaksi',
+                            style: pw.TextStyle(
+                              fontSize: 9,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                            textAlign: pw.TextAlign.center,
+                          ),
+                        ),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(5),
+                          child: pw.Text(
+                            'Tiket',
+                            style: pw.TextStyle(
+                              fontSize: 9,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                            textAlign: pw.TextAlign.center,
+                          ),
+                        ),
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.all(5),
+                          child: pw.Text(
+                            'Pendapatan',
+                            style: pw.TextStyle(
+                              fontSize: 9,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                            textAlign: pw.TextAlign.right,
+                          ),
+                        ),
+                      ],
+                    ),
+                    ...eventSummary.entries.map((entry) {
+                      final eventName = entry.key;
+                      final stats = entry.value;
+                      return pw.TableRow(
+                        children: [
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Text(
+                              eventName,
+                              style: const pw.TextStyle(fontSize: 9),
+                            ),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Text(
+                              '${stats['transactions']}',
+                              style: const pw.TextStyle(fontSize: 9),
+                              textAlign: pw.TextAlign.center,
+                            ),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Text(
+                              '${stats['tickets']}',
+                              style: const pw.TextStyle(fontSize: 9),
+                              textAlign: pw.TextAlign.center,
+                            ),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Text(
+                              currencyFormatter.format(stats['revenue']),
+                              style: const pw.TextStyle(fontSize: 9),
+                              textAlign: pw.TextAlign.right,
+                            ),
+                          ),
+                        ],
+                      );
+                    }),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+      // Save and share PDF
+      final output = await getTemporaryDirectory();
+      final file = File(
+        '${output.path}/laporan_rekap_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
+      );
+      await file.writeAsBytes(await pdf.save());
+
+      await Share.shareXFiles([
+        XFile(file.path),
+      ], text: 'Laporan Rekap Penjualan');
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('✅ PDF berhasil di-export')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('❌ Gagal export PDF: $e')));
+      }
+    }
   }
 
-  void _generateExcelReport(
+  Future<void> _generateExcelReport(
     List<SalesEvent> data,
     Map<String, Map<String, dynamic>> eventSummary,
     int totalTransactions,
     double totalRevenue,
     int totalTickets,
-  ) {
-    // TODO: Implement Excel generation using excel package
-    print('Generating Excel summary report...');
-    print('Total Transactions: $totalTransactions');
-    print('Total Revenue: Rp ${totalRevenue.toStringAsFixed(0)}');
-    print('Total Tickets: $totalTickets');
-    print('Events Summary: $eventSummary');
+  ) async {
+    try {
+      // Create CSV content
+      final csvData = StringBuffer();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Excel report akan segera diimplementasi')),
-    );
+      // Add report info
+      csvData.writeln('LAPORAN REKAP PENJUALAN');
+      csvData.writeln('Funderland Indonesia');
+      csvData.writeln('');
+
+      if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
+        csvData.writeln('Tipe: Harian');
+        csvData.writeln(
+          'Tanggal: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDate!)}',
+        );
+      } else if (_reportDateType == ReportDateType.range &&
+          _selectedDateRange != null) {
+        csvData.writeln('Tipe: Periode');
+        csvData.writeln(
+          'Periode: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)} - ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.end)}',
+        );
+      }
+      csvData.writeln(
+        'Tanggal Export: ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now())}',
+      );
+      csvData.writeln('');
+
+      // Overall summary
+      csvData.writeln('RINGKASAN KESELURUHAN');
+      csvData.writeln('Total Transaksi: $totalTransactions');
+      csvData.writeln('Total Tiket: $totalTickets');
+      csvData.writeln(
+        'Total Pendapatan: Rp ${totalRevenue.toStringAsFixed(0)}',
+      );
+      csvData.writeln('');
+
+      // Payment method breakdown
+      final paymentBreakdown = <String, Map<String, dynamic>>{};
+      for (final event in data) {
+        final method = event.paymentMethod;
+        if (method.isEmpty || method == 'N/A') continue;
+        if (!paymentBreakdown.containsKey(method)) {
+          paymentBreakdown[method] = {'count': 0, 'amount': 0.0, 'tickets': 0};
+        }
+        paymentBreakdown[method]!['count'] += 1;
+        paymentBreakdown[method]!['amount'] += event.totalAmount;
+        paymentBreakdown[method]!['tickets'] += event.totalTickets;
+      }
+
+      if (paymentBreakdown.isNotEmpty) {
+        csvData.writeln('BREAKDOWN METODE PEMBAYARAN');
+        csvData.writeln('Metode,Jumlah,Tiket,Total');
+        for (final entry in paymentBreakdown.entries) {
+          final method = entry.key;
+          final stats = entry.value;
+          String displayMethod = method;
+          switch (displayMethod.toLowerCase()) {
+            case 'credit_card':
+              displayMethod = 'Credit Card';
+              break;
+            case 'gopay':
+              displayMethod = 'GoPay';
+              break;
+            case 'qris':
+              displayMethod = 'QRIS';
+              break;
+            case 'midtrans':
+              displayMethod = 'Midtrans';
+              break;
+            case 'bank_transfer':
+              displayMethod = 'Bank Transfer';
+              break;
+          }
+          csvData.writeln(
+            '$displayMethod,${stats['count']},${stats['tickets']},Rp ${stats['amount'].toStringAsFixed(0)}',
+          );
+        }
+        csvData.writeln('');
+      }
+
+      // Event summary
+      csvData.writeln('RINGKASAN PER EVENT');
+      csvData.writeln('Event,Transaksi,Tiket,Pendapatan');
+      for (final entry in eventSummary.entries) {
+        final eventName = entry.key;
+        final stats = entry.value;
+        csvData.writeln(
+          '$eventName,${stats['transactions']},${stats['tickets']},Rp ${stats['revenue'].toStringAsFixed(0)}',
+        );
+      }
+
+      // Save and share as CSV
+      final output = await getTemporaryDirectory();
+      final file = File(
+        '${output.path}/laporan_rekap_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.csv',
+      );
+      await file.writeAsString(csvData.toString());
+
+      await Share.shareXFiles([
+        XFile(file.path),
+      ], text: 'Laporan Rekap Penjualan');
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('✅ Excel (CSV) berhasil di-export')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('❌ Gagal export Excel: $e')));
+      }
+    }
   }
 }

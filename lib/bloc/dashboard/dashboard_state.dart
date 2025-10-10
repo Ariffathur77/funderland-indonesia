@@ -1,6 +1,5 @@
 import 'package:equatable/equatable.dart';
 import 'package:funderland_indonesia/models/dashboard.dart';
-import 'package:funderland_indonesia/models/dashboard_response.dart';
 
 abstract class DashboardState extends Equatable {
   @override

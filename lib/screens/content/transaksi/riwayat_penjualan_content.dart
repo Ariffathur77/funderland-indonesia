@@ -10,7 +10,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
-import 'package:spreadsheet_decoder/spreadsheet_decoder.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
@@ -298,49 +297,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
             },
           );
         },
-      ),
-    );
-  }
-
-  Widget _buildDesktopCard() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min, // Don't expand to fill available space
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Histori Penjualan',
-                  style: GoogleFonts.poppins(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                TextButton.icon(
-                  icon: const Icon(
-                    Icons.download_for_offline_outlined,
-                    size: 18,
-                  ),
-                  label: const Text('Export'),
-                  onPressed: () {},
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: _buildFilterAndSearch(),
-          ),
-          _buildDesktopTable(filteredTransactions),
-        ],
       ),
     );
   }

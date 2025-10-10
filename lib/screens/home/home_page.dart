@@ -29,6 +29,7 @@ import 'package:funderland_indonesia/screens/home/menu/event_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/ganti_password_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/laporan_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/logout_tile.dart';
+import 'package:funderland_indonesia/screens/home/menu/pengaturan_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/pengguna_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/term_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/transaksi_tile.dart';
@@ -119,14 +120,14 @@ class _HomePageState extends State<HomePage> {
         return const LevelAksesContent();
       case 'Hak Akses':
         return HakAksesContent();
-      // case 'Pengaturan':
-      //   return const PengaturanContent();
+      case 'Pengaturan':
+        return const PengaturanContent();
       case 'Device':
         return const DeviceContent();
       case 'Ganti password':
         return const GantiPasswordContent();
-      // case 'Term & Condition':
-      //   return const TermAndConditionContent();
+      case 'Term & Condition':
+        return const TermAndConditionContent();
       default:
         return Center(child: Text("Menu Tidak Ditemukan: $selectedMenu"));
     }
@@ -287,6 +288,10 @@ class _HomePageState extends State<HomePage> {
                             isSelected: selectedMenu == "Device",
                             onTap: () => changeMenu("Device"),
                           ),
+                        PengaturanTile(
+                          isSelected: selectedMenu == "Pengaturan",
+                          onTap: () => changeMenu("Pengaturan"),
+                        ),
                         GantiPasswordTile(
                           isSelected: selectedMenu == "Ganti password",
                           onTap: () => changeMenu("Ganti password"),

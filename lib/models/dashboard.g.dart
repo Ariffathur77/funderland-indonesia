@@ -62,6 +62,7 @@ RecentTransaction _$RecentTransactionFromJson(Map<String, dynamic> json) =>
       companionQuantity: (json['companion_quantity'] as num?)?.toInt(),
       location: json['location'] as String?,
       cashier: json['cashier'] as Map<String, dynamic>?,
+      paymentMethod: json['payment_method'] as String?,
     );
 
 Map<String, dynamic> _$RecentTransactionToJson(RecentTransaction instance) =>
@@ -75,6 +76,7 @@ Map<String, dynamic> _$RecentTransactionToJson(RecentTransaction instance) =>
       'companion_quantity': instance.companionQuantity,
       'location': instance.location,
       'cashier': instance.cashier,
+      'payment_method': instance.paymentMethod,
     };
 
 RecentTransactionEvent _$RecentTransactionEventFromJson(
