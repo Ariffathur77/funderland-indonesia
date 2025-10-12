@@ -16,59 +16,90 @@ class LaporanTile extends StatelessWidget {
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
         leading: Container(
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: Colors.orange.withOpacity(0.2),
-            borderRadius: BorderRadius.circular(8),
+            color: Colors.purple.shade100,
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: const Icon(Icons.event, color: Colors.orange),
+          child: const Icon(Icons.bar_chart, color: Colors.purple, size: 20),
         ),
         title: const Text(
           "Laporan",
-          style: TextStyle(fontWeight: FontWeight.w600),
+          style: TextStyle(fontWeight: FontWeight.w600, color: Colors.black87),
         ),
         trailing: const Icon(Icons.expand_more, color: Colors.black54),
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 20),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade50,
+              borderRadius: BorderRadius.circular(12),
+            ),
             child: Column(
               children: [
-                ListTile(
-                  leading: const Icon(Icons.grid_view, color: Colors.orange),
-                  title: const Text("Laporan Penjualan"),
-                  selected: selectedMenu == "Laporan Penjualan",
-                  selectedColor: Colors.white,
-                  selectedTileColor: Colors.orange,
+                _buildSubTile(
+                  icon: Icons.trending_up,
+                  title: "Laporan Penjualan",
+                  isSelected: selectedMenu == "Laporan Penjualan",
                   onTap: () => onSelect("Laporan Penjualan"),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.location_on, color: Colors.orange),
-                  title: const Text("Laporan Per Shift"),
-                  selected: selectedMenu == "Laporan Per Shift",
-                  selectedColor: Colors.white,
-                  selectedTileColor: Colors.orange,
+                _buildSubTile(
+                  icon: Icons.schedule,
+                  title: "Laporan Per Shift",
+                  isSelected: selectedMenu == "Laporan Per Shift",
                   onTap: () => onSelect("Laporan Per Shift"),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.list, color: Colors.orange),
-                  title: const Text("Laporan Rekap"),
-                  selected: selectedMenu == "Laporan Rekap",
-                  selectedColor: Colors.white,
-                  selectedTileColor: Colors.orange,
+                _buildSubTile(
+                  icon: Icons.summarize,
+                  title: "Laporan Rekap",
+                  isSelected: selectedMenu == "Laporan Rekap",
                   onTap: () => onSelect("Laporan Rekap"),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.list, color: Colors.orange),
-                  title: const Text("Laporan Per Kasir"),
-                  selected: selectedMenu == "Laporan Per Kasir",
-                  selectedColor: Colors.white,
-                  selectedTileColor: Colors.orange,
+                _buildSubTile(
+                  icon: Icons.person,
+                  title: "Laporan Per Kasir",
+                  isSelected: selectedMenu == "Laporan Per Kasir",
                   onTap: () => onSelect("Laporan Per Kasir"),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSubTile({
+    required IconData icon,
+    required String title,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 2, horizontal: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        color: isSelected ? Colors.purple.shade100 : Colors.transparent,
+      ),
+      child: ListTile(
+        leading: Icon(
+          icon,
+          color: isSelected ? Colors.purple : Colors.grey.shade600,
+          size: 18,
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontWeight: FontWeight.w500,
+            color: isSelected ? Colors.purple : Colors.black87,
+          ),
+        ),
+        selected: isSelected,
+        selectedColor: Colors.white,
+        selectedTileColor: Colors.transparent,
+        onTap: onTap,
+        dense: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
     );
   }

@@ -27,7 +27,27 @@ class _DashboardContentState extends State<DashboardContent> {
     return BlocBuilder<DashboardBloc, DashboardState>(
       builder: (context, state) {
         if (state is DashboardLoading || state is DashboardInitial) {
-          return const Center(child: CircularProgressIndicator());
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                CircularProgressIndicator(
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    Colors.orange.shade600,
+                  ),
+                  strokeWidth: 3,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Memuat dashboard...',
+                  style: GoogleFonts.poppins(
+                    color: Colors.grey.shade600,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          );
         }
 
         if (state is DashboardLoaded) {
@@ -42,351 +62,374 @@ class _DashboardContentState extends State<DashboardContent> {
             dashboardCard(
               'Pendapatan Hari Ini',
               currencyFormatter.format(summary.pendapatanHariIni ?? 0),
-              Icons.attach_money,
-              [Colors.orange, Colors.deepOrange],
+              Icons.account_balance_wallet_rounded,
+              [Colors.orange.shade400, Colors.orange.shade600],
             ),
             dashboardCard(
               'Total Transaksi',
               '${summary.totalTransaksi ?? 0} Transaksi',
-              Icons.shopping_cart,
-              [Colors.blue, Colors.lightBlueAccent],
+              Icons.shopping_bag_rounded,
+              [Colors.blue.shade400, Colors.blue.shade600],
             ),
             dashboardCard(
               'Event Aktif',
               '${summary.eventAktif ?? 0} Event',
-              Icons.event,
-              [Colors.purple, Colors.deepPurpleAccent],
+              Icons.event_available_rounded,
+              [Colors.purple.shade400, Colors.purple.shade600],
             ),
             dashboardCard(
               'Pengguna',
               '${summary.totalPengguna ?? 0} User',
-              Icons.people,
-              [Colors.green, Colors.teal],
+              Icons.people_rounded,
+              [Colors.green.shade400, Colors.green.shade600],
             ),
           ];
 
-          // Ensure grafikMingguan is not null and has data
           final grafikMingguan = summary.grafikMingguan;
-          if (grafikMingguan.isEmpty) {
-            // If no chart data, show a message instead of chart
-            return RefreshIndicator(
-              onRefresh: () async =>
-                  context.read<DashboardBloc>().add(LoadDashboardData()),
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        bool isDesktop = constraints.maxWidth > 900;
-                        return GridView.builder(
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: isDesktop ? 4 : 2,
-                                crossAxisSpacing: 16,
-                                mainAxisSpacing: 16,
-                                childAspectRatio: isDesktop ? 1.8 : 1.5,
-                              ),
-                          itemCount: cards.length,
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemBuilder: (context, index) => cards[index],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 24),
-                    Center(
-                      child: Text(
-                        'Data grafik belum tersedia',
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
 
           return RefreshIndicator(
             onRefresh: () async =>
                 context.read<DashboardBloc>().add(LoadDashboardData()),
+            color: Colors.orange.shade600,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      bool isDesktop = constraints.maxWidth > 900;
-                      return GridView.builder(
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: isDesktop ? 4 : 2,
-                          crossAxisSpacing: 16,
-                          mainAxisSpacing: 16,
-                          childAspectRatio: isDesktop ? 1.8 : 1.5,
-                        ),
-                        itemCount: cards.length,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemBuilder: (context, index) => cards[index],
-                      );
-                    },
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.orange.shade50.withOpacity(0.3),
+                      Colors.white,
+                    ],
                   ),
-                  const SizedBox(height: 24),
-                  Builder(
-                    builder: (context) {
-                      // Calculate max value to determine unit
-                      final maxValue = grafikMingguan.isNotEmpty
-                          ? grafikMingguan
-                                .map((e) => e.value)
-                                .reduce((a, b) => a > b ? a : b)
-                          : 0.0;
-                      final unitLabel = maxValue >= 1000
-                          ? "Miliar Rupiah"
-                          : "Juta Rupiah";
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Welcome Header
+                      _buildWelcomeHeader(),
+                      const SizedBox(height: 24),
 
-                      return Text(
-                        "Grafik Pendapatan Mingguan ($unitLabel)",
-                        style: GoogleFonts.poppins(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey[800],
+                      // Summary Cards
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          bool isDesktop = constraints.maxWidth > 900;
+                          return GridView.builder(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: isDesktop ? 4 : 2,
+                                  crossAxisSpacing: 16,
+                                  mainAxisSpacing: 16,
+                                  childAspectRatio: isDesktop ? 1.4 : 1.2,
+                                ),
+                            itemCount: cards.length,
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemBuilder: (context, index) => cards[index],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 32),
+
+                      // Chart Section
+                      Container(
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.05),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
                         ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    height: 320, // Increased height for better scaling
-                    padding: const EdgeInsets.fromLTRB(16, 20, 20, 20),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.08),
-                          blurRadius: 15,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
-                      border: Border.all(color: Colors.grey.shade100, width: 1),
-                    ),
-                    child: Builder(
-                      builder: (context) {
-                        try {
-                          // Calculate max value for dynamic background scale
-                          final maxValue = grafikMingguan.isNotEmpty
-                              ? grafikMingguan
-                                    .map((e) => e.value)
-                                    .reduce((a, b) => a > b ? a : b)
-                              : 0.0;
-
-                          // Dynamic scaling based on max value
-                          double scaleFactor = 1.0;
-                          double displayMax = maxValue;
-
-                          if (maxValue >= 1000) {
-                            // If over 1 billion rupiah
-                            scaleFactor = 1000.0;
-                            displayMax = maxValue / 1000;
-                          }
-
-                          final backgroundMax = displayMax * 1.2; // 20% buffer
-
-                          return BarChart(
-                            BarChartData(
-                              alignment: BarChartAlignment.spaceAround,
-                              maxY:
-                                  backgroundMax, // Set max Y for better scaling
-                              barGroups: grafikMingguan.asMap().entries.map((
-                                entry,
-                              ) {
-                                return makeGroupData(
-                                  entry.key,
-                                  entry.value.value /
-                                      scaleFactor, // Scale the value
-                                  backgroundMax,
-                                );
-                              }).toList(),
-                              titlesData: FlTitlesData(
-                                leftTitles: AxisTitles(
-                                  sideTitles: SideTitles(
-                                    showTitles: true,
-                                    reservedSize: 70, // More space for labels
-                                    interval: displayMax > 10
-                                        ? 2.0
-                                        : (displayMax > 5
-                                              ? 1.0
-                                              : 0.5), // Dynamic interval
-                                    getTitlesWidget: (v, m) {
-                                      final amount =
-                                          (v *
-                                                  (scaleFactor == 1.0
-                                                      ? 1000000
-                                                      : 1000000000))
-                                              .toInt();
-                                      return Padding(
-                                        padding: const EdgeInsets.only(
-                                          right: 8,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        Colors.orange.shade400,
+                                        Colors.orange.shade600,
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(
+                                    Icons.bar_chart_rounded,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Grafik Pendapatan Mingguan',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.grey.shade800,
                                         ),
-                                        child: Text(
-                                          NumberFormat.currency(
-                                            locale: 'id_ID',
-                                            symbol: '',
-                                            decimalDigits: 0,
-                                          ).format(amount),
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w500,
-                                            color: Colors.grey[700],
+                                      ),
+                                      if (grafikMingguan.isNotEmpty)
+                                        Text(
+                                          _getChartUnitLabel(grafikMingguan),
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 12,
+                                            color: Colors.grey.shade600,
                                           ),
                                         ),
-                                      );
-                                    },
+                                    ],
                                   ),
                                 ),
-                                bottomTitles: AxisTitles(
-                                  sideTitles: SideTitles(
-                                    showTitles: true,
-                                    getTitlesWidget: (v, m) {
-                                      if (v.toInt() < grafikMingguan.length) {
-                                        return Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 8,
-                                          ),
-                                          child: Text(
-                                            grafikMingguan[v.toInt()].day,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: Colors.grey[800],
-                                            ),
-                                          ),
-                                        );
-                                      }
-                                      return const SizedBox.shrink();
-                                    },
+                              ],
+                            ),
+                            const SizedBox(height: 24),
+
+                            grafikMingguan.isEmpty
+                                ? _buildEmptyChart()
+                                : _buildChart(grafikMingguan),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 32),
+
+                      // Recent Transactions
+                      Container(
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.05),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        Colors.blue.shade400,
+                                        Colors.blue.shade600,
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(
+                                    Icons.receipt_long_rounded,
+                                    color: Colors.white,
+                                    size: 20,
                                   ),
                                 ),
-                                topTitles: const AxisTitles(
-                                  sideTitles: SideTitles(showTitles: false),
-                                ),
-                                rightTitles: const AxisTitles(
-                                  sideTitles: SideTitles(showTitles: false),
-                                ),
-                              ),
-                              borderData: FlBorderData(
-                                show: true,
-                                border: Border(
-                                  bottom: BorderSide(
-                                    color: Colors.grey[300]!,
-                                    width: 1,
-                                  ),
-                                  left: BorderSide(
-                                    color: Colors.grey[300]!,
-                                    width: 1,
+                                const SizedBox(width: 12),
+                                Text(
+                                  'Transaksi Terbaru',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.grey.shade800,
                                   ),
                                 ),
-                              ),
-                              gridData: FlGridData(
-                                show: true,
-                                drawVerticalLine: false,
-                                horizontalInterval: displayMax > 10
-                                    ? 2.0
-                                    : (displayMax > 5 ? 1.0 : 0.5),
-                                getDrawingHorizontalLine: (value) {
-                                  return FlLine(
-                                    color: Colors.grey[200],
-                                    strokeWidth: 1,
-                                    dashArray: [5, 5], // Dashed lines
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+                            Builder(
+                              builder: (context) {
+                                try {
+                                  print(
+                                    'Dashboard: Building recent transactions, count: ${summary.recentTransactions?.length ?? 0}',
                                   );
-                                },
-                              ),
+                                  if (summary.recentTransactions != null &&
+                                      summary.recentTransactions!.isNotEmpty) {
+                                    summary.recentTransactions!.forEach((tx) {
+                                      print(
+                                        'Dashboard: Transaction ${tx.orderId} - Date: ${tx.createdAt}',
+                                      );
+                                    });
+                                  }
+                                  return Column(
+                                    children: _buildLatestTransactions(
+                                      summary.recentTransactions ?? [],
+                                      currencyFormatter,
+                                    ),
+                                  );
+                                } catch (e) {
+                                  print(
+                                    'Dashboard: Error building recent transactions: $e',
+                                  );
+                                  return Center(
+                                    child: Text(
+                                      'Error memuat transaksi terbaru',
+                                      style: GoogleFonts.poppins(
+                                        color: Colors.grey,
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
                             ),
-                          );
-                        } catch (e) {
-                          return Center(
-                            child: Text(
-                              'Error memuat grafik',
-                              style: GoogleFonts.poppins(color: Colors.grey),
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    "Transaksi Terbaru",
-                    style: GoogleFonts.poppins(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.05),
-                          blurRadius: 10,
+                          ],
                         ),
-                      ],
-                    ),
-                    child: Builder(
-                      builder: (context) {
-                        try {
-                          print(
-                            'Dashboard: Building recent transactions, count: ${summary.recentTransactions?.length ?? 0}',
-                          );
-                          if (summary.recentTransactions != null &&
-                              summary.recentTransactions!.isNotEmpty) {
-                            summary.recentTransactions!.forEach((tx) {
-                              print(
-                                'Dashboard: Transaction ${tx.orderId} - Date: ${tx.createdAt}',
-                              );
-                            });
-                          }
-                          return Column(
-                            children: _buildLatestTransactions(
-                              summary.recentTransactions ?? [],
-                            ),
-                          );
-                        } catch (e) {
-                          print(
-                            'Dashboard: Error building recent transactions: $e',
-                          );
-                          return Center(
-                            child: Text(
-                              'Error memuat transaksi terbaru',
-                              style: GoogleFonts.poppins(color: Colors.grey),
-                            ),
-                          );
-                        }
-                      },
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           );
         }
 
         if (state is DashboardFailure) {
-          return Center(child: Text('Gagal memuat data: ${state.error}'));
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 64,
+                  color: Colors.red.shade300,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Gagal memuat data',
+                  style: GoogleFonts.poppins(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: Text(
+                    state.error,
+                    style: GoogleFonts.poppins(
+                      color: Colors.grey.shade600,
+                      fontSize: 14,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    context.read<DashboardBloc>().add(LoadDashboardData());
+                  },
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Coba Lagi'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange.shade600,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
         }
 
         return const SizedBox.shrink();
       },
+    );
+  }
+
+  Widget _buildWelcomeHeader() {
+    final hour = DateTime.now().hour;
+    String greeting = 'Selamat Pagi';
+    IconData greetingIcon = Icons.wb_sunny_rounded;
+
+    if (hour >= 12 && hour < 15) {
+      greeting = 'Selamat Siang';
+      greetingIcon = Icons.wb_sunny_rounded;
+    } else if (hour >= 15 && hour < 18) {
+      greeting = 'Selamat Sore';
+      greetingIcon = Icons.wb_twilight_rounded;
+    } else if (hour >= 18 || hour < 4) {
+      greeting = 'Selamat Malam';
+      greetingIcon = Icons.nights_stay_rounded;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.orange.shade400, Colors.orange.shade600],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.orange.shade300.withOpacity(0.5),
+            blurRadius: 15,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(greetingIcon, color: Colors.white, size: 32),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  greeting,
+                  style: GoogleFonts.poppins(
+                    fontSize: 16,
+                    color: Colors.white.withOpacity(0.9),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Dashboard',
+                  style: GoogleFonts.poppins(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -398,42 +441,82 @@ class _DashboardContentState extends State<DashboardContent> {
   ) {
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: colors,
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: colors.first.withOpacity(0.3),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
+            color: colors.first.withOpacity(0.1),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          Icon(icon, size: 28, color: Colors.white),
-          const SizedBox(height: 8),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.poppins(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Colors.white,
+      child: Stack(
+        children: [
+          Positioned(
+            right: -20,
+            top: -20,
+            child: Container(
+              width: 100,
+              height: 100,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: colors.map((c) => c.withOpacity(0.1)).toList(),
+                ),
+                shape: BoxShape.circle,
+              ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.poppins(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
+
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: colors),
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: colors.first.withOpacity(0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 24),
+                ),
+
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.grey.shade600,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      value,
+                      style: GoogleFonts.poppins(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.grey.shade800,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
@@ -441,13 +524,171 @@ class _DashboardContentState extends State<DashboardContent> {
     );
   }
 
-  List<Widget> _buildLatestTransactions(List<RecentTransaction> transactions) {
-    final currencyFormatter = NumberFormat.currency(
-      locale: 'id_ID',
-      symbol: 'Rp ',
-      decimalDigits: 0,
+  Widget _buildEmptyChart() {
+    return Container(
+      height: 300,
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.insert_chart_outlined_rounded,
+            size: 64,
+            color: Colors.grey.shade300,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Data grafik belum tersedia',
+            style: GoogleFonts.poppins(
+              fontSize: 16,
+              color: Colors.grey.shade600,
+            ),
+          ),
+        ],
+      ),
     );
+  }
 
+  Widget _buildChart(List grafikMingguan) {
+    return SizedBox(
+      height: 320,
+      child: Builder(
+        builder: (context) {
+          try {
+            final maxValue = grafikMingguan.isNotEmpty
+                ? grafikMingguan
+                      .map((e) => e.value ?? 0.0)
+                      .reduce((a, b) => a > b ? a : b)
+                : 0.0;
+
+            double scaleFactor = 1.0;
+            double displayMax = maxValue;
+
+            if (maxValue >= 1000) {
+              scaleFactor = 1000.0;
+              displayMax = maxValue / 1000;
+            }
+
+            final backgroundMax = displayMax * 1.2;
+
+            return BarChart(
+              BarChartData(
+                alignment: BarChartAlignment.spaceAround,
+                maxY: backgroundMax,
+                barGroups: grafikMingguan.asMap().entries.map((entry) {
+                  return makeGroupData(
+                    entry.key,
+                    (entry.value.value ?? 0.0) / scaleFactor,
+                    backgroundMax,
+                  );
+                }).toList(),
+                titlesData: FlTitlesData(
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 70,
+                      interval: displayMax > 10
+                          ? 2.0
+                          : (displayMax > 5 ? 1.0 : 0.5),
+                      getTitlesWidget: (v, m) {
+                        final amount =
+                            (v * (scaleFactor == 1.0 ? 1000000 : 1000000000))
+                                .toInt();
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Text(
+                            NumberFormat.currency(
+                              locale: 'id_ID',
+                              symbol: '',
+                              decimalDigits: 0,
+                            ).format(amount),
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      getTitlesWidget: (v, m) {
+                        if (v.toInt() < grafikMingguan.length) {
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              grafikMingguan[v.toInt()].day,
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.grey.shade800,
+                              ),
+                            ),
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      },
+                    ),
+                  ),
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                ),
+                borderData: FlBorderData(
+                  show: true,
+                  border: Border(
+                    bottom: BorderSide(color: Colors.grey.shade300, width: 1),
+                    left: BorderSide(color: Colors.grey.shade300, width: 1),
+                  ),
+                ),
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  horizontalInterval: displayMax > 10
+                      ? 2.0
+                      : (displayMax > 5 ? 1.0 : 0.5),
+                  getDrawingHorizontalLine: (value) {
+                    return FlLine(
+                      color: Colors.grey.shade200,
+                      strokeWidth: 1,
+                      dashArray: [5, 5],
+                    );
+                  },
+                ),
+              ),
+            );
+          } catch (e) {
+            return Center(
+              child: Text(
+                'Error memuat grafik',
+                style: GoogleFonts.poppins(color: Colors.grey),
+              ),
+            );
+          }
+        },
+      ),
+    );
+  }
+
+  String _getChartUnitLabel(List grafikMingguan) {
+    final maxValue = grafikMingguan.isNotEmpty
+        ? grafikMingguan
+              .map((e) => e.value ?? 0.0)
+              .reduce((a, b) => a > b ? a : b)
+        : 0.0;
+    return maxValue >= 1000 ? "Miliar Rupiah" : "Juta Rupiah";
+  }
+
+  List<Widget> _buildLatestTransactions(
+    List<RecentTransaction> transactions,
+    NumberFormat currencyFormatter,
+  ) {
     if (transactions.isEmpty) {
       return [
         Center(
@@ -457,8 +698,8 @@ class _DashboardContentState extends State<DashboardContent> {
               children: [
                 Icon(
                   Icons.receipt_long_outlined,
-                  size: 48,
-                  color: Colors.grey.shade400,
+                  size: 64,
+                  color: Colors.grey.shade300,
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -477,199 +718,220 @@ class _DashboardContentState extends State<DashboardContent> {
 
     return transactions.map((transaction) {
       Color statusColor;
+      IconData statusIcon;
+
       switch (transaction.status?.toLowerCase()) {
         case 'success':
         case 'sukses':
         case 'paid':
         case 'completed':
           statusColor = Colors.green;
+          statusIcon = Icons.check_circle_rounded;
           break;
         case 'pending':
         case 'process':
           statusColor = Colors.orange;
+          statusIcon = Icons.hourglass_empty_rounded;
           break;
         case 'failed':
         case 'cancelled':
         case 'gagal':
           statusColor = Colors.red;
+          statusIcon = Icons.cancel_rounded;
           break;
         default:
           statusColor = Colors.grey;
+          statusIcon = Icons.info_outline_rounded;
       }
 
       return Container(
         margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.grey.shade200),
-          borderRadius: BorderRadius.circular(12),
-          color: Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.03),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header row with order ID and status
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    transaction.orderId ?? 'N/A',
-                    style: GoogleFonts.poppins(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    _getStatusText(transaction.status),
-                    style: GoogleFonts.poppins(
-                      fontSize: 10,
-                      color: statusColor,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            // Event name and location
-            if (transaction.event?.name != null) ...[
-              Row(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () {},
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.event, size: 16, color: Colors.grey.shade600),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      transaction.event!.name!,
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        color: Colors.grey.shade800,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-            ],
-            // Location
-            if (transaction.location != null) ...[
-              Row(
-                children: [
-                  Icon(
-                    Icons.location_on,
-                    size: 16,
-                    color: Colors.grey.shade600,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    transaction.location!,
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: Colors.grey.shade600,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-            ],
-            // Date and ticket info - Use Column for better overflow handling
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Date row
-                Row(
-                  children: [
-                    Icon(
-                      Icons.access_time,
-                      size: 16,
-                      color: Colors.grey.shade600,
-                    ),
-                    const SizedBox(width: 4),
-                    Builder(
-                      builder: (context) {
-                        String formattedDate = 'N/A';
-                        if (transaction.createdAt != null) {
-                          // Ensure the DateTime is in Jakarta timezone (+07:00)
-                          final jakartaTime = transaction.createdAt!.toLocal();
-                          formattedDate = DateFormat(
-                            'dd MMM yyyy, HH:mm',
-                            'id_ID',
-                          ).format(jakartaTime);
-                          print(
-                            'Dashboard: Transaction ${transaction.orderId} - Raw UTC: ${transaction.createdAt} - Jakarta Time: $jakartaTime - Display: $formattedDate',
-                          );
-                        }
-                        return Flexible(
-                          child: Text(
-                            formattedDate,
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              color: Colors.grey.shade600,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                // Ticket info row
-                Row(
-                  children: [
-                    Icon(
-                      Icons.confirmation_number,
-                      size: 16,
-                      color: Colors.grey.shade600,
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        '${transaction.ticketQuantity ?? 0} Tiket${transaction.companionQuantity != null && transaction.companionQuantity! > 0 ? ' + ${transaction.companionQuantity} Pendamping' : ''}',
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          color: Colors.grey.shade600,
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: statusColor.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        overflow: TextOverflow.ellipsis,
+                        child: Icon(statusIcon, color: statusColor, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              transaction.orderId ?? 'N/A',
+                              style: GoogleFonts.poppins(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: Colors.grey.shade800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            if (transaction.createdAt != null)
+                              Text(
+                                DateFormat(
+                                  'dd MMM yyyy, HH:mm',
+                                  'id_ID',
+                                ).format(transaction.createdAt!.toLocal()),
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade600,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusColor.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          _getStatusText(transaction.status),
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            color: statusColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  if (transaction.event?.name != null ||
+                      transaction.location != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        children: [
+                          if (transaction.event?.name != null)
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.event_rounded,
+                                  size: 16,
+                                  color: Colors.orange.shade600,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    transaction.event!.name!,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      color: Colors.grey.shade700,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          if (transaction.event?.name != null &&
+                              transaction.location != null)
+                            const SizedBox(height: 8),
+                          if (transaction.location != null)
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.location_on_rounded,
+                                  size: 16,
+                                  color: Colors.red.shade400,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    transaction.location!,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      color: Colors.grey.shade700,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
                       ),
                     ),
                   ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            // Total amount
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                transaction.totalAmount != null
-                    ? currencyFormatter.format(transaction.totalAmount)
-                    : 'N/A',
-                style: GoogleFonts.poppins(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: Colors.green.shade700,
-                ),
+
+                  const SizedBox(height: 12),
+
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.confirmation_number_rounded,
+                              size: 16,
+                              color: Colors.blue.shade700,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '${transaction.ticketQuantity ?? 0} Tiket${transaction.companionQuantity != null && transaction.companionQuantity! > 0 ? ' +${transaction.companionQuantity}' : ''}',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: Colors.blue.shade700,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        transaction.totalAmount != null
+                            ? currencyFormatter.format(transaction.totalAmount)
+                            : 'N/A',
+                        style: GoogleFonts.poppins(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Colors.green.shade700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       );
     }).toList();
@@ -711,7 +973,7 @@ class _DashboardContentState extends State<DashboardContent> {
             end: Alignment.topCenter,
             stops: const [0.0, 0.7, 1.0],
           ),
-          width: 32, // Wider bars for better visibility
+          width: 32,
           borderRadius: const BorderRadius.only(
             topLeft: Radius.circular(12),
             topRight: Radius.circular(12),
@@ -720,7 +982,7 @@ class _DashboardContentState extends State<DashboardContent> {
           backDrawRodData: BackgroundBarChartRodData(
             show: true,
             toY: backgroundMax,
-            color: Colors.grey.shade50,
+            color: Colors.grey.shade100,
           ),
         ),
       ],

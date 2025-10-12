@@ -12,13 +12,38 @@ class DashboardTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      leading: const Icon(Icons.dashboard, color: Colors.blue),
-      title: const Text("Dashboard"),
-      selected: isSelected,
-      selectedColor: Colors.white,
-      selectedTileColor: Colors.orange,
-      onTap: onTap,
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        color: isSelected ? Colors.orange.shade100 : Colors.white,
+        boxShadow: isSelected
+            ? [BoxShadow(color: Colors.orange.withOpacity(0.3), blurRadius: 8)]
+            : [BoxShadow(color: Colors.grey.withOpacity(0.1), blurRadius: 4)],
+      ),
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: isSelected ? Colors.orange : Colors.blue.shade100,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(
+            Icons.home,
+            color: isSelected ? Colors.white : Colors.blue,
+            size: 20,
+          ),
+        ),
+        title: const Text(
+          "Dashboard",
+          style: TextStyle(fontWeight: FontWeight.w500),
+        ),
+        selected: isSelected,
+        selectedColor: Colors.white,
+        selectedTileColor: Colors.transparent,
+        onTap: onTap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
     );
   }
 }

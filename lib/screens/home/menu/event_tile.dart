@@ -16,51 +16,84 @@ class EventTile extends StatelessWidget {
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
         leading: Container(
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: Colors.orange.withOpacity(0.2),
-            borderRadius: BorderRadius.circular(8),
+            color: Colors.orange.shade100,
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: const Icon(Icons.event, color: Colors.orange),
+          child: const Icon(Icons.event_note, color: Colors.orange, size: 20),
         ),
         title: const Text(
           "Event",
-          style: TextStyle(fontWeight: FontWeight.w600),
+          style: TextStyle(fontWeight: FontWeight.w600, color: Colors.black87),
         ),
         trailing: const Icon(Icons.expand_more, color: Colors.black54),
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 20),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade50,
+              borderRadius: BorderRadius.circular(12),
+            ),
             child: Column(
               children: [
-                ListTile(
-                  leading: const Icon(Icons.grid_view, color: Colors.orange),
-                  title: const Text("Kategori Event"),
-                  selected: selectedMenu == "Kategori Event",
-                  selectedColor: Colors.white,
-                  selectedTileColor: Colors.orange,
+                _buildSubTile(
+                  icon: Icons.category,
+                  title: "Kategori Event",
+                  isSelected: selectedMenu == "Kategori Event",
                   onTap: () => onSelect("Kategori Event"),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.location_on, color: Colors.orange),
-                  title: const Text("Lokasi Event"),
-                  selected: selectedMenu == "Lokasi Event",
-                  selectedColor: Colors.white,
-                  selectedTileColor: Colors.orange,
+                _buildSubTile(
+                  icon: Icons.location_on,
+                  title: "Lokasi Event",
+                  isSelected: selectedMenu == "Lokasi Event",
                   onTap: () => onSelect("Lokasi Event"),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.list, color: Colors.orange),
-                  title: const Text("Management Event"),
-                  selected: selectedMenu == "Management Event",
-                  selectedColor: Colors.white,
-                  selectedTileColor: Colors.orange,
+                _buildSubTile(
+                  icon: Icons.event_available,
+                  title: "Management Event",
+                  isSelected: selectedMenu == "Management Event",
                   onTap: () => onSelect("Management Event"),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSubTile({
+    required IconData icon,
+    required String title,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 2, horizontal: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        color: isSelected ? Colors.orange.shade100 : Colors.transparent,
+      ),
+      child: ListTile(
+        leading: Icon(
+          icon,
+          color: isSelected ? Colors.orange : Colors.grey.shade600,
+          size: 18,
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontWeight: FontWeight.w500,
+            color: isSelected ? Colors.orange : Colors.black87,
+          ),
+        ),
+        selected: isSelected,
+        selectedColor: Colors.white,
+        selectedTileColor: Colors.transparent,
+        onTap: onTap,
+        dense: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
     );
   }

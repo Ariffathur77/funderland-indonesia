@@ -42,26 +42,24 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  String selectedMenu = ""; // Initialize with empty string
+  String selectedMenu = "";
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   void initState() {
     super.initState();
-    // Default menu will be set in build method based on user permissions
   }
 
   void changeMenu(String menu) {
     setState(() => selectedMenu = menu);
-    // Tutup drawer lewat ScaffoldMessenger
-    if (ScaffoldMessenger.of(context).mounted &&
-        Scaffold.maybeOf(context)?.isDrawerOpen == true) {
-      Navigator.of(context).pop();
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scaffoldKey.currentState?.isDrawerOpen == true) {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   void _logout(BuildContext scaffoldContext) {
-    // Tampilkan dialog konfirmasi sebelum logout
     showDialog(
       context: scaffoldContext,
       builder: (BuildContext dialogContext) {
@@ -71,9 +69,7 @@ class _HomePageState extends State<HomePage> {
           actions: <Widget>[
             TextButton(
               child: const Text("Batal"),
-              onPressed: () {
-                Navigator.of(dialogContext).pop(); // Tutup dialog
-              },
+              onPressed: () => Navigator.of(dialogContext).pop(),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
@@ -82,10 +78,8 @@ class _HomePageState extends State<HomePage> {
                 style: TextStyle(color: Colors.white),
               ),
               onPressed: () {
-                Navigator.of(dialogContext).pop(); // Tutup dialog
-                context.read<AuthBloc>().add(
-                  LogoutRequested(),
-                ); // Kirim event logout
+                Navigator.of(dialogContext).pop();
+                context.read<AuthBloc>().add(LogoutRequested());
               },
             ),
           ],
@@ -133,20 +127,140 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Widget _buildDrawerContent(User user) {
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Colors.orange.shade400, Colors.orange.shade600],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Image.network(
+                    Gambar.background,
+                    height: 40,
+                    errorBuilder: (c, e, s) => const Icon(
+                      Icons.celebration,
+                      color: Colors.orange,
+                      size: 40,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  user.name ?? 'User',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  user.email ?? '',
+                  style: TextStyle(
+                    color: Colors.white.withOpacity(0.9),
+                    fontSize: 14,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            children: [
+              if (user.hasPermission('dashboard:view'))
+                DashboardTile(
+                  isSelected: selectedMenu == "Dashboard",
+                  onTap: () => changeMenu("Dashboard"),
+                ),
+              if (user.hasPermission('event:manage') ||
+                  user.hasPermission('event_category:manage') ||
+                  user.hasPermission('event_location:manage'))
+                EventTile(
+                  selectedMenu: selectedMenu,
+                  onSelect: (menu) => changeMenu(menu),
+                ),
+              if (user.hasPermission('transaction:create') ||
+                  user.hasPermission('transaction:read'))
+                TransaksiTile(
+                  selectedMenu: selectedMenu,
+                  onSelect: (menu) => changeMenu(menu),
+                ),
+              if (user.hasPermission('report:view'))
+                LaporanTile(
+                  selectedMenu: selectedMenu,
+                  onSelect: (menu) => changeMenu(menu),
+                ),
+              if (user.hasPermission('user:manage') ||
+                  user.hasPermission('role:manage'))
+                PenggunaTile(
+                  selectedMenu: selectedMenu,
+                  onSelect: (menu) => changeMenu(menu),
+                ),
+              if (user.hasPermission('device:manage'))
+                DeviceTile(
+                  isSelected: selectedMenu == "Device",
+                  onTap: () => changeMenu("Device"),
+                ),
+              const Divider(height: 24, thickness: 1),
+              PengaturanTile(
+                isSelected: selectedMenu == "Pengaturan",
+                onTap: () => changeMenu("Pengaturan"),
+              ),
+              GantiPasswordTile(
+                isSelected: selectedMenu == "Ganti password",
+                onTap: () => changeMenu("Ganti password"),
+              ),
+              TermTile(
+                isSelected: selectedMenu == "Term & Condition",
+                onTap: () => changeMenu("Term & Condition"),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        LogoutTile(onTap: () => _logout(context)),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = context.watch<AuthBloc>().state;
+    final screenWidth = MediaQuery.of(context).size.width;
 
-    // 2. Pastikan state adalah authenticated (termasuk password change states)
+    // Breakpoints responsif
+    final bool isMobile = screenWidth < 768;
+    final bool isTablet = screenWidth >= 768 && screenWidth < 1200;
+    final bool isDesktop = screenWidth >= 1200;
+    final bool isLargeDesktop = screenWidth >= 1600;
+
     if (authState is! AuthAuthenticated &&
         authState is! AuthPasswordChangeSuccess &&
         authState is! AuthPasswordChangeFailure) {
-      // Baris ini seharusnya tidak pernah tercapai karena 'gatekeeper' di main.dart,
-      // tapi ini adalah pengaman jika terjadi state yang tidak terduga.
       return const LoginPage();
     }
 
-    // 3. Extract user data based on state type
     User? user;
     if (authState is AuthAuthenticated) {
       user = authState.user;
@@ -156,18 +270,16 @@ class _HomePageState extends State<HomePage> {
       user = authState.user;
     }
 
-    // If no user data available, go to login
     if (user == null) {
       return const LoginPage();
     }
 
-    // 4. Set default menu based on user permissions
+    // Set default menu
     if (selectedMenu.isEmpty) {
       if (user.hasPermission('dashboard:view')) {
         selectedMenu = "Dashboard";
       } else if (user.hasPermission('report:view')) {
-        selectedMenu =
-            "Laporan Penjualan"; // Default to reports for users with report access
+        selectedMenu = "Laporan Penjualan";
       } else if (user.hasPermission('transaction:create') ||
           user.hasPermission('transaction:read')) {
         selectedMenu = "Penjualan Tiket";
@@ -181,135 +293,140 @@ class _HomePageState extends State<HomePage> {
       } else if (user.hasPermission('device:manage')) {
         selectedMenu = "Device";
       } else {
-        selectedMenu = "Dashboard"; // Fallback
+        selectedMenu = "Dashboard";
       }
     }
 
-    final bool isDesktop = MediaQuery.of(context).size.width >= 1199;
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
         backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: !isDesktop,
-        title: Image.network(
-          Gambar.background,
-          height: 30,
-          errorBuilder: (c, e, s) => const Text(
-            "FUNDERLAND",
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
+        elevation: isMobile ? 1 : 2,
+        shadowColor: Colors.grey.withOpacity(0.3),
+        centerTitle: isMobile,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: EdgeInsets.all(isMobile ? 6 : 8),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(isMobile ? 8 : 12),
+              ),
+              child: Image.network(
+                Gambar.background,
+                height: isMobile ? 20 : 24,
+                errorBuilder: (c, e, s) => Icon(
+                  Icons.celebration,
+                  color: Colors.orange,
+                  size: isMobile ? 20 : 24,
+                ),
+              ),
+            ),
+            SizedBox(width: isMobile ? 8 : 12),
+          ],
         ),
         actions: isDesktop
             ? [
-                HoverMenu(
-                  selectedMenu: selectedMenu,
-                  onMenuSelected: changeMenu,
-                ),
-                if (user.hasPermission('transaction:create'))
-                  ElevatedButton(
-                    onPressed: () => changeMenu('Penjualan Tiket'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.orange,
-                      foregroundColor: Colors.white,
-                    ),
-                    child: const Text("Beli Tiket"),
-                  ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.power_settings_new),
-                  onPressed: () => _logout(context),
-                  tooltip: 'Logout',
-                  color: Colors.red.shade700,
-                ),
-                const SizedBox(width: 16),
-              ]
-            : null,
-        iconTheme: const IconThemeData(color: Colors.black),
-      ),
-      drawer: !isDesktop
-          ? Drawer(
-              width: MediaQuery.of(context).size.width * 0.7,
-              child: Column(
-                children: [
-                  DrawerHeader(
-                    decoration: const BoxDecoration(color: Colors.white),
-                    child: Center(
-                      child: Image.network(
-                        Gambar.background,
-                        height: 40,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Text(
-                              "FUNDERLAND",
-                              style: TextStyle(
-                                color: Colors.black,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
+                // Wrap HoverMenu dalam Expanded atau Flexible untuk menghindari overflow
+                Flexible(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (user.hasPermission('dashboard:view'))
-                          DashboardTile(
-                            isSelected: selectedMenu == "Dashboard",
-                            onTap: () => changeMenu("Dashboard"),
-                          ),
-                        if (user.hasPermission('event:manage') ||
-                            user.hasPermission('event_category:manage') ||
-                            user.hasPermission('event_location:manage'))
-                          EventTile(
-                            selectedMenu: selectedMenu,
-                            onSelect: (menu) => changeMenu(menu),
-                          ),
-                        if (user.hasPermission('transaction:create') ||
-                            user.hasPermission('transaction:read'))
-                          TransaksiTile(
-                            selectedMenu: selectedMenu,
-                            onSelect: (menu) => changeMenu(menu),
-                          ),
-                        if (user.hasPermission('report:view'))
-                          LaporanTile(
-                            selectedMenu: selectedMenu,
-                            onSelect: (menu) => changeMenu(menu),
-                          ),
-                        if (user.hasPermission('user:manage') ||
-                            user.hasPermission('role:manage'))
-                          PenggunaTile(
-                            selectedMenu: selectedMenu,
-                            onSelect: (menu) => changeMenu(menu),
-                          ),
-                        if (user.hasPermission('device:manage'))
-                          DeviceTile(
-                            isSelected: selectedMenu == "Device",
-                            onTap: () => changeMenu("Device"),
-                          ),
-                        PengaturanTile(
-                          isSelected: selectedMenu == "Pengaturan",
-                          onTap: () => changeMenu("Pengaturan"),
-                        ),
-                        GantiPasswordTile(
-                          isSelected: selectedMenu == "Ganti password",
-                          onTap: () => changeMenu("Ganti password"),
-                        ),
-                        TermTile(
-                          isSelected: selectedMenu == "Term & Condition",
-                          onTap: () => changeMenu("Term & Condition"),
+                        HoverMenu(
+                          selectedMenu: selectedMenu,
+                          onMenuSelected: changeMenu,
                         ),
                       ],
                     ),
                   ),
-                  const Divider(height: 1),
-                  LogoutTile(onTap: () => _logout(context)),
-                ],
-              ),
+                ),
+                if (user.hasPermission('transaction:create'))
+                  Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 8),
+                    child: ElevatedButton.icon(
+                      onPressed: () => changeMenu('Penjualan Tiket'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange,
+                        foregroundColor: Colors.white,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isLargeDesktop ? 16 : 12,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        elevation: 2,
+                      ),
+                      icon: const Icon(Icons.add_shopping_cart, size: 18),
+                      label: Text(
+                        isLargeDesktop ? "Beli Tiket" : "Tiket",
+                        style: const TextStyle(fontSize: 14),
+                      ),
+                    ),
+                  ),
+                Container(
+                  margin: const EdgeInsets.only(right: 16),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: IconButton(
+                    icon: const Icon(Icons.power_settings_new, size: 20),
+                    onPressed: () => _logout(context),
+                    tooltip: 'Logout',
+                    color: Colors.red.shade700,
+                    padding: const EdgeInsets.all(8),
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
+                  ),
+                ),
+              ]
+            : (isTablet
+                  ? [
+                      if (user.hasPermission('transaction:create'))
+                        IconButton(
+                          icon: const Icon(Icons.add_shopping_cart),
+                          onPressed: () => changeMenu('Penjualan Tiket'),
+                          tooltip: 'Beli Tiket',
+                          color: Colors.orange,
+                        ),
+                      Container(
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: IconButton(
+                          icon: const Icon(Icons.power_settings_new, size: 20),
+                          onPressed: () => _logout(context),
+                          tooltip: 'Logout',
+                          color: Colors.red.shade700,
+                        ),
+                      ),
+                    ]
+                  : null),
+        iconTheme: const IconThemeData(color: Colors.black),
+      ),
+      drawer: !isDesktop
+          ? Drawer(
+              width: isMobile
+                  ? MediaQuery.of(context).size.width * 0.75
+                  : MediaQuery.of(context).size.width * 0.5,
+              child: _buildDrawerContent(user),
             )
           : null,
-      body: _buildContent(),
+      body: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(isMobile ? 8 : (isTablet ? 12 : 16)),
+          child: _buildContent(),
+        ),
+      ),
     );
   }
 }
