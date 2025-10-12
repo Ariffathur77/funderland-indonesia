@@ -1,6 +1,7 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/assets/images/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
@@ -39,12 +40,14 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final isDesktop = size.width > 900;
+    final isTablet = size.width > 600 && size.width <= 900;
+
     return Scaffold(
-      backgroundColor: Colors.white,
       body: BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
           if (state is AuthFailure) {
-            // Tampilkan snackbar error
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 elevation: 0,
@@ -60,7 +63,6 @@ class _LoginPageState extends State<LoginPage> {
           }
 
           if (state is AuthAuthenticated) {
-            // Tampilkan snackbar sukses
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 elevation: 0,
@@ -73,16 +75,97 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
             );
-            // Navigation akan ditangani oleh BlocBuilder di main.dart
           }
         },
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(32.0),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: _buildLoginForm(),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.orange.shade50,
+                Colors.white,
+                Colors.orange.shade50,
+              ],
             ),
+          ),
+          child: Center(
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0),
+                  vertical: 24.0,
+                ),
+                child: isDesktop ? _buildDesktopLayout() : _buildMobileLayout(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopLayout() {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 1000),
+      child: Card(
+        elevation: 8,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: Row(
+          children: [
+            // Left side - Illustration/Branding
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Image.network(Gambar.logo),
+                  const SizedBox(height: 32),
+                  const Text(
+                    'Funderland Indonesia',
+                    style: TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Wujudkan impian Anda bersama kami',
+                    style: TextStyle(fontSize: 16, color: Colors.black),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+            // Right side - Login Form
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.all(48),
+                child: _buildLoginForm(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileLayout() {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 450),
+      child: Card(
+        elevation: 8,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
+          child: Column(
+            children: [
+              // Logo/Icon
+              Image.network(Gambar.logo),
+              const SizedBox(height: 24),
+              _buildLoginForm(),
+            ],
           ),
         ),
       ),
@@ -98,68 +181,183 @@ class _LoginPageState extends State<LoginPage> {
           const Text(
             'Selamat Datang!',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
             'Silakan masuk untuk melanjutkan',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 15, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 32),
 
+          // Phone Input
           TextFormField(
             controller: _phoneController,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Nomor Telepon',
-              border: OutlineInputBorder(),
+              hintText: 'Masukkan nomor telepon Anda',
+              prefixIcon: Icon(
+                Icons.phone_rounded,
+                color: Colors.orange.shade600,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.orange.shade600, width: 2),
+              ),
+              filled: true,
+              fillColor: Colors.grey.shade50,
             ),
             keyboardType: TextInputType.phone,
-            validator: (v) => (v?.isEmpty ?? true) ? 'Wajib diisi' : null,
+            validator: (v) =>
+                (v?.isEmpty ?? true) ? 'Nomor telepon wajib diisi' : null,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
 
+          // Password Input
           TextFormField(
             controller: _passwordController,
             obscureText: _obscurePassword,
             decoration: InputDecoration(
               labelText: 'Password',
-              border: const OutlineInputBorder(),
+              hintText: 'Masukkan password Anda',
+              prefixIcon: Icon(
+                Icons.lock_rounded,
+                color: Colors.orange.shade600,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.orange.shade600, width: 2),
+              ),
+              filled: true,
+              fillColor: Colors.grey.shade50,
               suffixIcon: IconButton(
                 icon: Icon(
-                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                  _obscurePassword
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  color: Colors.grey.shade600,
                 ),
                 onPressed: () =>
                     setState(() => _obscurePassword = !_obscurePassword),
               ),
             ),
-            validator: (v) => (v?.isEmpty ?? true) ? 'Wajib diisi' : null,
+            validator: (v) =>
+                (v?.isEmpty ?? true) ? 'Password wajib diisi' : null,
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 12),
 
+          // Forgot Password
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () {
+                // Handle forgot password
+              },
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.orange.shade600,
+              ),
+              child: const Text('Lupa Password?'),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Login Button
           BlocBuilder<AuthBloc, AuthState>(
             builder: (context, state) {
               final isLoading = state is AuthLoading;
-              return ElevatedButton(
-                onPressed: isLoading ? null : _submitLogin,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+              return Container(
+                height: 56,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Colors.orange.shade400, Colors.orange.shade600],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.orange.shade300.withOpacity(0.5),
+                      blurRadius: 8,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-                child: Text(
-                  isLoading ? 'Sedang Masuk...' : 'Login',
-                  style: const TextStyle(fontSize: 16),
+                child: ElevatedButton(
+                  onPressed: isLoading ? null : _submitLogin,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    shadowColor: Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: isLoading
+                      ? const SizedBox(
+                          height: 24,
+                          width: 24,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.5,
+                          ),
+                        )
+                      : const Text(
+                          'Masuk',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
                 ),
               );
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
 
+          // Divider
           Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Text('Belum punya akun? '),
+              Expanded(child: Divider(color: Colors.grey.shade300)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'atau',
+                  style: TextStyle(color: Colors.grey.shade600),
+                ),
+              ),
+              Expanded(child: Divider(color: Colors.grey.shade300)),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          // Register Link
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              Text(
+                'Belum punya akun? ',
+                style: TextStyle(color: Colors.grey.shade700),
+              ),
               TextButton(
                 onPressed: () {
                   Navigator.push(
@@ -169,7 +367,16 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   );
                 },
-                child: const Text('Daftar sekarang'),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.orange.shade600,
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 0),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Daftar sekarang',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),

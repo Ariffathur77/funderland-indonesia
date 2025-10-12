@@ -1,6 +1,7 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/assets/images/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
@@ -38,15 +39,21 @@ class _RegisterPageState extends State<RegisterPage> {
   void _register() {
     if (!_agreeToTerms) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Anda harus menyetujui syarat dan ketentuan'),
+        SnackBar(
+          elevation: 0,
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.transparent,
+          content: AwesomeSnackbarContent(
+            title: 'Perhatian!',
+            message: 'Anda harus menyetujui syarat dan ketentuan',
+            contentType: ContentType.warning,
+          ),
         ),
       );
       return;
     }
 
     if (_formKey.currentState!.validate()) {
-      // PERBAIKAN: Gunakan nama event yang benar: AuthRegisterRequested
       context.read<AuthBloc>().add(
         AuthRegisterRequested(
           name: _nameController.text.trim(),
@@ -61,33 +68,13 @@ class _RegisterPageState extends State<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final isDesktop = size.width > 900;
+    final isTablet = size.width > 600 && size.width <= 900;
+
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.black),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
       body: BlocListener<AuthBloc, AuthState>(
         listener: (context, state) {
-          // Menampilkan dialog loading
-          if (state is AuthLoading) {
-            showDialog(
-              context: context,
-              barrierDismissible: false,
-              builder: (context) =>
-                  const Center(child: CircularProgressIndicator()),
-            );
-          } else {
-            // Menutup dialog jika state sudah bukan loading lagi
-            if (Navigator.of(context, rootNavigator: true).canPop()) {
-              Navigator.of(context, rootNavigator: true).pop();
-            }
-          }
-
           if (state is AuthFailure) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -102,18 +89,97 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
             );
           }
-          // PERBAIKAN: BLoC yang benar akan emit AuthAuthenticated setelah register.
-          // Navigasi ke HomePage akan ditangani oleh BlocBuilder di main.dart,
-          // jadi kita tidak perlu menangani RegisterSuccess atau navigasi di sini.
-        },
-        child: Center(
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.all(24.0),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 500),
-                child: _buildRegisterForm(context),
+
+          if (state is AuthAuthenticated) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                elevation: 0,
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: Colors.transparent,
+                content: AwesomeSnackbarContent(
+                  title: 'Registrasi Berhasil!',
+                  message: 'Selamat datang di Funderland Indonesia!',
+                  contentType: ContentType.success,
+                ),
               ),
+            );
+          }
+        },
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.orange.shade50,
+                Colors.white,
+                Colors.orange.shade50,
+              ],
+            ),
+          ),
+          child: SafeArea(
+            child: Column(
+              children: [
+                // Custom AppBar
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0),
+                    vertical: 16.0,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.05),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: IconButton(
+                          icon: Icon(
+                            Icons.arrow_back_rounded,
+                            color: Colors.orange.shade600,
+                          ),
+                          onPressed: () => Navigator.pop(context),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      const Text(
+                        'Kembali',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Content
+                Expanded(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isDesktop
+                              ? 48.0
+                              : (isTablet ? 40.0 : 24.0),
+                          vertical: 24.0,
+                        ),
+                        child: isDesktop
+                            ? _buildDesktopLayout()
+                            : _buildMobileLayout(),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -121,9 +187,79 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
-  Widget _buildRegisterForm(BuildContext context) {
-    // Seluruh kode UI Form Anda di sini sudah bagus dan tidak perlu diubah.
-    // Saya hanya akan menyertakan tombol 'Daftar' yang sudah diperbaiki.
+  Widget _buildDesktopLayout() {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 1000),
+      child: Card(
+        elevation: 8,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: Row(
+          children: [
+            // Left side - Branding
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Image.network(Gambar.logo),
+                  const SizedBox(height: 32),
+                  const Text(
+                    'Bergabunglah\nBersama Kami',
+                    style: TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black,
+                      height: 1.3,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Daftar sekarang dan mulai\nperjalanan finansial Anda',
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: Colors.black,
+                      height: 1.5,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+            // Right side - Register Form
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.all(48),
+                child: _buildRegisterForm(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileLayout() {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 500),
+      child: Card(
+        elevation: 8,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
+          child: Column(
+            children: [
+              // Logo/Icon
+              Image.network(Gambar.logo),
+              const SizedBox(height: 24),
+              _buildRegisterForm(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRegisterForm() {
     return Form(
       key: _formKey,
       child: Column(
@@ -131,59 +267,223 @@ class _RegisterPageState extends State<RegisterPage> {
         children: [
           const Text(
             'Buat Akun Baru',
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Isi data diri Anda dengan lengkap',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 32),
+
+          // Name Input
           TextFormField(
             controller: _nameController,
-            decoration: const InputDecoration(labelText: 'Nama Lengkap'),
-            validator: (v) => (v?.isEmpty ?? true) ? 'Wajib diisi' : null,
+            decoration: InputDecoration(
+              labelText: 'Nama Lengkap',
+              hintText: 'Masukkan nama lengkap Anda',
+              prefixIcon: Icon(
+                Icons.person_rounded,
+                color: Colors.orange.shade600,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.orange.shade600, width: 2),
+              ),
+              filled: true,
+              fillColor: Colors.grey.shade50,
+            ),
+            validator: (v) =>
+                (v?.isEmpty ?? true) ? 'Nama lengkap wajib diisi' : null,
           ),
           const SizedBox(height: 16),
+
+          // Username Input
           TextFormField(
             controller: _usernameController,
-            decoration: const InputDecoration(labelText: 'Username'),
-            validator: (v) => (v?.isEmpty ?? true) ? 'Wajib diisi' : null,
+            decoration: InputDecoration(
+              labelText: 'Username',
+              hintText: 'Pilih username unik Anda',
+              prefixIcon: Icon(
+                Icons.alternate_email_rounded,
+                color: Colors.orange.shade600,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.orange.shade600, width: 2),
+              ),
+              filled: true,
+              fillColor: Colors.grey.shade50,
+            ),
+            validator: (v) =>
+                (v?.isEmpty ?? true) ? 'Username wajib diisi' : null,
           ),
           const SizedBox(height: 16),
+
+          // Email Input
           TextFormField(
             controller: _emailController,
-            decoration: const InputDecoration(labelText: 'Email'),
-            validator: (v) => (v?.isEmpty ?? true) ? 'Wajib diisi' : null,
+            decoration: InputDecoration(
+              labelText: 'Email',
+              hintText: 'nama@email.com',
+              prefixIcon: Icon(
+                Icons.email_rounded,
+                color: Colors.orange.shade600,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.orange.shade600, width: 2),
+              ),
+              filled: true,
+              fillColor: Colors.grey.shade50,
+            ),
+            keyboardType: TextInputType.emailAddress,
+            validator: (v) {
+              if (v?.isEmpty ?? true) return 'Email wajib diisi';
+              if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(v!)) {
+                return 'Format email tidak valid';
+              }
+              return null;
+            },
           ),
           const SizedBox(height: 16),
+
+          // Phone Input
           TextFormField(
             controller: _phoneController,
-            decoration: const InputDecoration(labelText: 'Nomor Telepon'),
-            validator: (v) => (v?.isEmpty ?? true) ? 'Wajib diisi' : null,
+            decoration: InputDecoration(
+              labelText: 'Nomor Telepon',
+              hintText: '08xxxxxxxxxx',
+              prefixIcon: Icon(
+                Icons.phone_rounded,
+                color: Colors.orange.shade600,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.orange.shade600, width: 2),
+              ),
+              filled: true,
+              fillColor: Colors.grey.shade50,
+            ),
+            keyboardType: TextInputType.phone,
+            validator: (v) =>
+                (v?.isEmpty ?? true) ? 'Nomor telepon wajib diisi' : null,
           ),
           const SizedBox(height: 16),
+
+          // Password Input
           TextFormField(
             controller: _passwordController,
             obscureText: _obscurePassword,
             decoration: InputDecoration(
               labelText: 'Password',
+              hintText: 'Minimal 6 karakter',
+              prefixIcon: Icon(
+                Icons.lock_rounded,
+                color: Colors.orange.shade600,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.orange.shade600, width: 2),
+              ),
+              filled: true,
+              fillColor: Colors.grey.shade50,
               suffixIcon: IconButton(
                 icon: Icon(
-                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                  _obscurePassword
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  color: Colors.grey.shade600,
                 ),
                 onPressed: () =>
                     setState(() => _obscurePassword = !_obscurePassword),
               ),
             ),
-            validator: (v) => (v?.isEmpty ?? true) ? 'Wajib diisi' : null,
+            validator: (v) {
+              if (v?.isEmpty ?? true) return 'Password wajib diisi';
+              if (v!.length < 6) return 'Password minimal 6 karakter';
+              return null;
+            },
           ),
           const SizedBox(height: 16),
+
+          // Confirm Password Input
           TextFormField(
             controller: _confirmPasswordController,
             obscureText: _obscureConfirmPassword,
             decoration: InputDecoration(
               labelText: 'Konfirmasi Password',
+              hintText: 'Masukkan password yang sama',
+              prefixIcon: Icon(
+                Icons.lock_outline_rounded,
+                color: Colors.orange.shade600,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.orange.shade600, width: 2),
+              ),
+              filled: true,
+              fillColor: Colors.grey.shade50,
               suffixIcon: IconButton(
                 icon: Icon(
                   _obscureConfirmPassword
-                      ? Icons.visibility_off
-                      : Icons.visibility,
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  color: Colors.grey.shade600,
                 ),
                 onPressed: () => setState(
                   () => _obscureConfirmPassword = !_obscureConfirmPassword,
@@ -191,58 +491,134 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
             ),
             validator: (v) {
+              if (v?.isEmpty ?? true) return 'Konfirmasi password wajib diisi';
               if (v != _passwordController.text) {
                 return 'Password tidak cocok';
               }
               return null;
             },
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Checkbox(
-                value: _agreeToTerms,
-                onChanged: (v) => setState(() => _agreeToTerms = v ?? false),
-              ),
-              const Expanded(
-                child: Text('Saya setuju dengan Syarat dan Ketentuan'),
-              ),
-            ],
+          const SizedBox(height: 20),
+
+          // Terms and Conditions Checkbox
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.orange.shade50.withOpacity(0.5),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.orange.shade200),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              children: [
+                Checkbox(
+                  value: _agreeToTerms,
+                  onChanged: (v) => setState(() => _agreeToTerms = v ?? false),
+                  activeColor: Colors.orange.shade600,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _agreeToTerms = !_agreeToTerms),
+                    child: Text.rich(
+                      TextSpan(
+                        text: 'Saya setuju dengan ',
+                        style: TextStyle(
+                          color: Colors.grey.shade700,
+                          fontSize: 14,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: 'Syarat dan Ketentuan',
+                            style: TextStyle(
+                              color: Colors.orange.shade600,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const TextSpan(text: ' yang berlaku'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 24),
 
-          // Tombol Register
+          // Register Button
           BlocBuilder<AuthBloc, AuthState>(
             builder: (context, state) {
               final isLoading = state is AuthLoading;
-              return ElevatedButton(
-                onPressed: isLoading ? null : _register,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+              return Container(
+                height: 56,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Colors.orange.shade400, Colors.orange.shade600],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.orange.shade300.withOpacity(0.5),
+                      blurRadius: 8,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-                child: isLoading
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
+                child: ElevatedButton(
+                  onPressed: isLoading ? null : _register,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    shadowColor: Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: isLoading
+                      ? const SizedBox(
+                          height: 24,
+                          width: 24,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.5,
+                          ),
+                        )
+                      : const Text(
+                          'Daftar Sekarang',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.5,
+                          ),
                         ),
-                      )
-                    : const Text('Daftar', style: TextStyle(fontSize: 16)),
+                ),
               );
             },
           ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(height: 24),
+
+          // Login Link
+          Wrap(
+            alignment: WrapAlignment.center,
             children: [
-              const Text('Sudah punya akun? '),
+              Text(
+                'Sudah punya akun? ',
+                style: TextStyle(color: Colors.grey.shade700),
+              ),
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Login'),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.orange.shade600,
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 0),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Login di sini',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
