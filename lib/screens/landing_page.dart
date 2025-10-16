@@ -4,9 +4,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:webview_flutter/webview_flutter.dart';
-import 'dart:io' show Platform;
-import 'dart:ui' as ui;
 import 'dart:ui_web' as ui_web;
+// ignore: deprecated_member_use, avoid_web_libraries_in_flutter
 import 'dart:html' as html;
 
 // Widget utama yang mengatur layout responsif
