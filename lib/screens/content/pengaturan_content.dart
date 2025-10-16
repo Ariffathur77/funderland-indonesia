@@ -5,8 +5,6 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart' as fbp;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:responsive_builder/responsive_builder.dart';
-import 'package:esc_pos_utils/esc_pos_utils.dart';
-import 'package:esc_pos_printer/esc_pos_printer.dart' as epp;
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -48,7 +46,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
   final String _baseUrl =
       'https://38c8aa621552.ngrok-free.app'; // Android emulator localhost
   List<Map<String, dynamic>> _backendPrinters = [];
-  bool _isLoadingPrinters = false;
   Map<String, dynamic>? _selectedPrinter;
   String? _selectedLocationId; // Add location selection
   String?
@@ -380,150 +377,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
     }
   }
 
-  Future<void> _scanDevices() async {
-    print('=== Starting Bluetooth Scan ===');
-    setState(() {
-      _isScanning = true;
-      _bluetoothDevices.clear();
-    });
-
-    try {
-      print('1. Checking platform support...');
-      // Check platform support before scanning
-      if (await fbp.FlutterBluePlus.isSupported == false) {
-        print('❌ Bluetooth not supported on this platform');
-        throw UnsupportedError('Bluetooth not supported on this platform');
-      }
-      print('✅ Bluetooth supported');
-
-      print('2. Requesting permissions...');
-      // Request permissions first
-      bool permissionsGranted = await _requestPermissions();
-      if (!permissionsGranted) {
-        print('❌ Permissions not granted');
-        setState(() {
-          _isScanning = false;
-        });
-        return;
-      }
-      print('✅ Permissions granted');
-
-      print('3. Checking Bluetooth adapter state...');
-      // Check if Bluetooth is on
-      final adapterState = await fbp.FlutterBluePlus.adapterState.first;
-      print('Adapter state: $adapterState');
-      if (adapterState != fbp.BluetoothAdapterState.on) {
-        print('❌ Bluetooth is not turned on');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: Colors.transparent,
-            content: AwesomeSnackbarContent(
-              title: 'Bluetooth Dimatikan',
-              message: 'Please turn on Bluetooth first',
-              contentType: ContentType.warning,
-            ),
-          ),
-        );
-        setState(() {
-          _isScanning = false;
-        });
-        return;
-      }
-      print('✅ Bluetooth is on');
-
-      print('4. Starting scan...');
-      // Start scanning for Bluetooth devices
-      await fbp.FlutterBluePlus.startScan(
-        timeout: const Duration(seconds: 8),
-        androidUsesFineLocation: true,
-      );
-      print('✅ Scan started');
-
-      // Listen to scan results
-      fbp.FlutterBluePlus.scanResults.listen((results) {
-        print('📡 Scan results received: ${results.length} devices found');
-        for (var result in results) {
-          print(
-            '   Device: ${result.device.platformName} - ${result.device.remoteId} - RSSI: ${result.rssi}',
-          );
-        }
-        setState(() {
-          _bluetoothDevices = results.map((r) => r.device).toList();
-        });
-      });
-
-      print('5. Waiting for scan to complete...');
-      // Wait for scan to complete
-      await Future.delayed(const Duration(seconds: 8));
-
-      print('6. Stopping scan...');
-      await fbp.FlutterBluePlus.stopScan();
-      print('✅ Scan stopped');
-
-      print('=== Scan Complete ===');
-      print('Total devices found: ${_bluetoothDevices.length}');
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.transparent,
-          content: AwesomeSnackbarContent(
-            title: 'Pemindaian Selesai',
-            message:
-                'Found ${_bluetoothDevices.length} Bluetooth devices. Check console for details.',
-            contentType: ContentType.success,
-          ),
-        ),
-      );
-    } catch (e) {
-      print('❌ Error scanning devices: $e');
-      print('Error type: ${e.runtimeType}');
-      print('Error details: $e');
-
-      // Special handling for permission errors
-      if (e.toString().contains('BLUETOOTH_SCAN')) {
-        print('🔧 BLUETOOTH_SCAN permission issue detected');
-        print(
-          '💡 This might require manual permission grant in Android settings',
-        );
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: Colors.transparent,
-            content: AwesomeSnackbarContent(
-              title: 'Izin Bluetooth Diperlukan',
-              message:
-                  'Buka Pengaturan > Aplikasi > Funderland > Izin > Aktifkan Bluetooth',
-              contentType: ContentType.warning,
-            ),
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: Colors.transparent,
-            content: AwesomeSnackbarContent(
-              title: 'Error Pemindaian',
-              message: 'Error scanning: ${e.toString()}',
-              contentType: ContentType.failure,
-            ),
-          ),
-        );
-      }
-    } finally {
-      setState(() {
-        _isScanning = false;
-      });
-      print('Scan process finished');
-    }
-  }
-
   Future<void> _connectToDevice(fbp.BluetoothDevice device) async {
     try {
       // Check platform support before connecting
@@ -591,116 +444,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
     }
   }
 
-  Future<void> _disconnectDevice() async {
-    if (_selectedBluetoothDevice != null) {
-      try {
-        // Disconnect from the Bluetooth device
-        await _selectedBluetoothDevice!.disconnect();
-        setState(() {
-          _isConnected = false;
-          _selectedBluetoothDevice = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: Colors.transparent,
-            content: AwesomeSnackbarContent(
-              title: 'Terputus',
-              message: 'Disconnected',
-              contentType: ContentType.help,
-            ),
-          ),
-        );
-      } catch (e) {
-        print('Error disconnecting: $e');
-        // Force disconnect in UI even if actual disconnect fails
-        setState(() {
-          _isConnected = false;
-          _selectedBluetoothDevice = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: Colors.transparent,
-            content: AwesomeSnackbarContent(
-              title: 'Terputus dari UI',
-              message: 'Disconnected from UI',
-              contentType: ContentType.warning,
-            ),
-          ),
-        );
-      }
-    }
-  }
-
   // Backend API methods
-  Future<void> _scanBackendPrinters() async {
-    setState(() {
-      _isLoadingPrinters = true;
-    });
-
-    try {
-      print('=== Scanning Backend Printers ===');
-      final queryParams = _selectedLocationId != null
-          ? '?location_id=$_selectedLocationId&type=printer'
-          : '?type=printer';
-      final response = await http.get(
-        Uri.parse('$_baseUrl/devices/scan/printers$queryParams'),
-        headers: _authToken != null
-            ? {'Authorization': 'Bearer $_authToken'}
-            : {},
-      );
-
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        setState(() {
-          _backendPrinters = List<Map<String, dynamic>>.from(
-            data['printers'] ?? [],
-          );
-        });
-
-        print('✅ Found ${_backendPrinters.length} printers from backend');
-        for (var printer in _backendPrinters) {
-          print('   Printer: ${printer['name']} (${printer['type']})');
-        }
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: Colors.transparent,
-            content: AwesomeSnackbarContent(
-              title: 'Printer Ditemukan',
-              message: 'Found ${_backendPrinters.length} printers from backend',
-              contentType: ContentType.success,
-            ),
-          ),
-        );
-      } else {
-        throw Exception('Failed to scan printers: ${response.statusCode}');
-      }
-    } catch (e) {
-      print('❌ Error scanning backend printers: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.transparent,
-          content: AwesomeSnackbarContent(
-            title: 'Error Scan Printer',
-            message: 'Failed to scan backend printers: ${e.toString()}',
-            contentType: ContentType.failure,
-          ),
-        ),
-      );
-    } finally {
-      setState(() {
-        _isLoadingPrinters = false;
-      });
-    }
-  }
 
   void _selectPrinter(Map<String, dynamic> printer) {
     setState(() {
@@ -762,101 +506,9 @@ class _PengaturanContentState extends State<PengaturanContent> {
     }
   }
 
-  Future<void> _registerPrinter(Map<String, dynamic> printerData) async {
-    try {
-      print('=== Registering Printer ===');
-      print('Printer data: $printerData');
-
-      // For USB printers, we need to check if the printer is actually accessible
-      // before registering it with the backend
-      if (printerData['type'] == 'usb') {
-        // First check if USB printer is accessible locally
-        bool isAccessible = await _checkUSBPrinterAccessibility(printerData);
-        if (!isAccessible) {
-          throw Exception('Printer is not accessible');
-        }
-      }
-
-      // Prepare printer data for backend
-      final backendPrinterData = {
-        'name': printerData['name'],
-        'type': printerData['type'],
-        'vendor_id': printerData['vendor_id']?.toString().replaceFirst(
-          '0x',
-          '',
-        ),
-        'product_id': printerData['product_id']?.toString().replaceFirst(
-          '0x',
-          '',
-        ),
-        'port': printerData['port'],
-        'status': 'active', // Backend expects 'active' instead of 'connected'
-        if (_selectedLocationId != null) 'location_id': _selectedLocationId,
-        'connection_details': printerData['connection_details'],
-      };
-
-      print('Sending to backend: $backendPrinterData');
-
-      final response = await http.post(
-        Uri.parse('$_baseUrl/devices/register/printer'),
-        headers: {
-          'Content-Type': 'application/json',
-          if (_authToken != null) 'Authorization': 'Bearer $_authToken',
-        },
-        body: json.encode(backendPrinterData),
-      );
-
-      if (response.statusCode == 201) {
-        final data = json.decode(response.body);
-        print('✅ Printer registered successfully: ${data['device_id']}');
-
-        // Auto-connect the printer after successful registration
-        if (printerData['type'] == 'usb') {
-          print('🔗 Auto-connecting USB printer after registration...');
-          await _autoConnectUSBPrinter(printerData);
-        }
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: Colors.transparent,
-            content: AwesomeSnackbarContent(
-              title: 'Printer Terdaftar & Terhubung',
-              message: 'Printer berhasil didaftarkan dan langsung terhubung',
-              contentType: ContentType.success,
-            ),
-          ),
-        );
-
-        // Refresh printer list
-        await _scanBackendPrinters();
-      } else {
-        throw Exception(
-          'Failed to register printer: ${response.statusCode} - ${response.body}',
-        );
-      }
-    } catch (e) {
-      print('❌ Error registering printer: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.transparent,
-          content: AwesomeSnackbarContent(
-            title: 'Gagal Mendaftar',
-            message: 'Failed to register printer: ${e.toString()}',
-            contentType: ContentType.failure,
-          ),
-        ),
-      );
-    }
-  }
-
   Future<void> _scanUSBPrintersDirectly() async {
     print('=== Scanning USB Printers Directly ===');
     setState(() {
-      _isLoadingPrinters = true;
       _backendPrinters.clear();
     });
 
@@ -951,9 +603,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
         ),
       );
     } finally {
-      setState(() {
-        _isLoadingPrinters = false;
-      });
+      setState(() {});
     }
   }
 
@@ -1075,208 +725,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
     }
   }
 
-  Future<bool> _checkUSBPrinterAccessibility(
-    Map<String, dynamic> printerData,
-  ) async {
-    try {
-      print('=== Checking USB Printer Accessibility ===');
-      // For USB printers, we can only do basic validation since we can't directly
-      // access USB ports from Flutter on mobile/desktop
-      // We'll assume the printer is accessible if it was found in our scan
-
-      final vendorId =
-          printerData['vendor_id']?.toString().replaceFirst('0x', '') ?? '';
-      final productId =
-          printerData['product_id']?.toString().replaceFirst('0x', '') ?? '';
-
-      // Basic validation - check if we have vendor/product IDs
-      if (vendorId.isEmpty || productId.isEmpty) {
-        print('❌ Missing vendor or product ID');
-        return false;
-      }
-
-      // For now, we'll assume USB printers found in scan are accessible
-      // In a real implementation, you might want to:
-      // 1. Use platform channels to check USB device status
-      // 2. Try to open a test connection
-      // 3. Check device permissions
-
-      print('✅ USB printer appears accessible (found in scan)');
-      return true;
-    } catch (e) {
-      print('❌ Error checking USB printer accessibility: $e');
-      return false;
-    }
-  }
-
-  Future<void> _autoConnectUSBPrinter(Map<String, dynamic> printerData) async {
-    try {
-      print('=== Auto-Connecting USB Printer ===');
-      print('Printer: ${printerData['name']}');
-
-      // Fill the form fields automatically
-      final vendorId =
-          printerData['vendor_id']?.toString().replaceFirst('0x', '') ?? '';
-      final productId =
-          printerData['product_id']?.toString().replaceFirst('0x', '') ?? '';
-
-      setState(() {
-        _vendorIdController.text = vendorId;
-        _productIdController.text = productId;
-        _selectedPrinter = printerData;
-        _usbStatus = 'Connected';
-      });
-
-      // Save the configuration
-      await _savePrinterConfig();
-
-      print('✅ USB printer auto-connected successfully');
-      print('Vendor ID: $vendorId, Product ID: $productId');
-
-      // Show success message
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.transparent,
-          content: AwesomeSnackbarContent(
-            title: 'Printer Terhubung',
-            message:
-                'Printer ${printerData['name']} berhasil terhubung dan siap digunakan',
-            contentType: ContentType.success,
-          ),
-        ),
-      );
-    } catch (e) {
-      print('❌ Error auto-connecting USB printer: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.transparent,
-          content: AwesomeSnackbarContent(
-            title: 'Gagal Terhubung',
-            message: 'Error connecting printer: ${e.toString()}',
-            contentType: ContentType.failure,
-          ),
-        ),
-      );
-    }
-  }
-
-  Future<void> _testSelectedPrinter() async {
-    if (_selectedPrinter == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.transparent,
-          content: AwesomeSnackbarContent(
-            title: 'Printer Belum Dipilih',
-            message: 'Pilih printer terlebih dahulu sebelum test',
-            contentType: ContentType.warning,
-          ),
-        ),
-      );
-      return;
-    }
-
-    try {
-      print('=== Testing Printer ===');
-      print('Testing printer: ${_selectedPrinter!['name']}');
-
-      // For USB printers, we can test locally since we know they're accessible
-      if (_selectedPrinter!['type'] == 'usb') {
-        print('✅ USB printer test successful (local test)');
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: Colors.transparent,
-            content: AwesomeSnackbarContent(
-              title: 'Test Berhasil',
-              message:
-                  'Printer USB ${_selectedPrinter!['name']} dapat diakses dan siap digunakan',
-              contentType: ContentType.success,
-            ),
-          ),
-        );
-        return;
-      }
-
-      // For backend printers, check registration and test via API
-      final checkResponse = await http.get(
-        Uri.parse(
-          '$_baseUrl/devices/?type=printer&name=${Uri.encodeComponent(_selectedPrinter!['name'])}',
-        ),
-        headers: _authToken != null
-            ? {'Authorization': 'Bearer $_authToken'}
-            : {},
-      );
-
-      if (checkResponse.statusCode == 200) {
-        final devices = json.decode(checkResponse.body);
-        final isRegistered = devices is List && devices.isNotEmpty;
-
-        if (!isRegistered) {
-          throw Exception(
-            'Printer belum terdaftar. Daftarkan printer terlebih dahulu.',
-          );
-        }
-
-        // If registered, perform actual test
-        final deviceId = devices[0]['id'];
-        final testResponse = await http.post(
-          Uri.parse('$_baseUrl/devices/test/$deviceId'),
-          headers: {
-            'Content-Type': 'application/json',
-            if (_authToken != null) 'Authorization': 'Bearer $_authToken',
-          },
-        );
-
-        if (testResponse.statusCode == 200) {
-          final data = json.decode(testResponse.body);
-          print('✅ Printer test successful: ${data['message']}');
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              elevation: 0,
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: Colors.transparent,
-              content: AwesomeSnackbarContent(
-                title: 'Test Berhasil',
-                message:
-                    'Printer ${_selectedPrinter!['name']} dapat diakses dan terdaftar',
-                contentType: ContentType.success,
-              ),
-            ),
-          );
-        } else {
-          throw Exception('Printer test failed: ${testResponse.statusCode}');
-        }
-      } else {
-        throw Exception(
-          'Printer belum terdaftar. Daftarkan printer terlebih dahulu.',
-        );
-      }
-    } catch (e) {
-      print('❌ Error testing printer: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          elevation: 0,
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.transparent,
-          content: AwesomeSnackbarContent(
-            title: 'Test Gagal',
-            message: 'Error testing printer: ${e.toString()}',
-            contentType: ContentType.failure,
-          ),
-        ),
-      );
-    }
-  }
-
   Future<void> _testPrint() async {
     if (_selectedPrinterType == PrinterType.bluetooth && !_isConnected) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1358,7 +806,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
       // In a real implementation, this would use platform channels to communicate with USB devices
 
       // Create ESC/POS commands for test print
-      final List<int> testData = _generateTestPrintData();
+      _generateTestPrintData();
 
       print('📤 Sending test print data to USB printer...');
 

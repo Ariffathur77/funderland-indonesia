@@ -1,6 +1,5 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_blue_plus/flutter_blue_plus.dart' as fbp;
 import 'package:funderland_indonesia/repositories/printer_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';

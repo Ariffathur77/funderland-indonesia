@@ -5,10 +5,9 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 
 class PrinterRepository {
-  final ApiClient _apiClient;
   final String _baseUrl = 'https://38c8aa621552.ngrok-free.app';
 
-  PrinterRepository({required ApiClient apiClient}) : _apiClient = apiClient;
+  PrinterRepository({required ApiClient apiClient});
 
   Future<List<Map<String, dynamic>>> scanUSBPrinters() async {
     print('=== Scanning USB Printers (Repository) ===');
