@@ -7,6 +7,7 @@ import 'package:funderland_indonesia/bloc/dashboard/dashboard_state.dart';
 import 'package:funderland_indonesia/models/dashboard.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:responsive_builder/responsive_builder.dart';
 
 class DashboardContent extends StatefulWidget {
   const DashboardContent({super.key});
@@ -24,6 +25,19 @@ class _DashboardContentState extends State<DashboardContent> {
 
   @override
   Widget build(BuildContext context) {
+    return ScreenTypeLayout.builder(
+      mobile: (context) => _buildDashboardContent(context, isMobile: true),
+      tablet: (context) => _buildDashboardContent(context, isTablet: true),
+      desktop: (context) => _buildDashboardContent(context, isDesktop: true),
+    );
+  }
+
+  Widget _buildDashboardContent(
+    BuildContext context, {
+    bool isMobile = false,
+    bool isTablet = false,
+    bool isDesktop = false,
+  }) {
     return BlocBuilder<DashboardBloc, DashboardState>(
       builder: (context, state) {
         if (state is DashboardLoading || state is DashboardInitial) {
@@ -35,14 +49,14 @@ class _DashboardContentState extends State<DashboardContent> {
                   valueColor: AlwaysStoppedAnimation<Color>(
                     Colors.orange.shade600,
                   ),
-                  strokeWidth: 3,
+                  strokeWidth: isMobile ? 2 : 3,
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: isMobile ? 12 : 16),
                 Text(
                   'Memuat dashboard...',
                   style: GoogleFonts.poppins(
                     color: Colors.grey.shade600,
-                    fontSize: 14,
+                    fontSize: isMobile ? 12 : 14,
                   ),
                 ),
               ],
@@ -105,26 +119,58 @@ class _DashboardContentState extends State<DashboardContent> {
                   ),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
+                  padding: EdgeInsets.fromLTRB(
+                    isMobile
+                        ? 16
+                        : isTablet
+                        ? 24
+                        : 32,
+                    isMobile ? 16 : 20,
+                    isMobile
+                        ? 16
+                        : isTablet
+                        ? 24
+                        : 32,
+                    isMobile ? 24 : 40,
+                  ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Welcome Header
-                      _buildWelcomeHeader(),
-                      const SizedBox(height: 24),
+                      _buildWelcomeHeader(
+                        isMobile: isMobile,
+                        isTablet: isTablet,
+                        isDesktop: isDesktop,
+                      ),
+                      SizedBox(height: isMobile ? 16 : 24),
 
                       // Summary Cards
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          bool isDesktop = constraints.maxWidth > 900;
+                          int crossAxisCount;
+                          double childAspectRatio;
+
+                          if (isMobile) {
+                            crossAxisCount = 2;
+                            childAspectRatio = 1.1;
+                          } else if (isTablet) {
+                            crossAxisCount = constraints.maxWidth > 600 ? 4 : 2;
+                            childAspectRatio = constraints.maxWidth > 600
+                                ? 1.3
+                                : 1.2;
+                          } else {
+                            crossAxisCount = 4;
+                            childAspectRatio = 1.4;
+                          }
+
                           return GridView.builder(
                             gridDelegate:
                                 SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: isDesktop ? 4 : 2,
-                                  crossAxisSpacing: 16,
-                                  mainAxisSpacing: 16,
-                                  childAspectRatio: isDesktop ? 1.4 : 1.2,
+                                  crossAxisCount: crossAxisCount,
+                                  crossAxisSpacing: isMobile ? 12 : 16,
+                                  mainAxisSpacing: isMobile ? 12 : 16,
+                                  childAspectRatio: childAspectRatio,
                                 ),
                             itemCount: cards.length,
                             shrinkWrap: true,
@@ -137,15 +183,17 @@ class _DashboardContentState extends State<DashboardContent> {
 
                       // Chart Section
                       Container(
-                        padding: const EdgeInsets.all(24),
+                        padding: EdgeInsets.all(isMobile ? 16 : 24),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(
+                            isMobile ? 16 : 20,
+                          ),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withOpacity(0.05),
-                              blurRadius: 20,
-                              offset: const Offset(0, 8),
+                              blurRadius: isMobile ? 12 : 20,
+                              offset: Offset(0, isMobile ? 4 : 8),
                             ),
                           ],
                         ),
@@ -155,7 +203,7 @@ class _DashboardContentState extends State<DashboardContent> {
                             Row(
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.all(8),
+                                  padding: EdgeInsets.all(isMobile ? 6 : 8),
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(
                                       colors: [
@@ -163,15 +211,17 @@ class _DashboardContentState extends State<DashboardContent> {
                                         Colors.orange.shade600,
                                       ],
                                     ),
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(
+                                      isMobile ? 8 : 10,
+                                    ),
                                   ),
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.bar_chart_rounded,
                                     color: Colors.white,
-                                    size: 20,
+                                    size: isMobile ? 16 : 20,
                                   ),
                                 ),
-                                const SizedBox(width: 12),
+                                SizedBox(width: isMobile ? 8 : 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -180,7 +230,7 @@ class _DashboardContentState extends State<DashboardContent> {
                                       Text(
                                         'Grafik Pendapatan Mingguan',
                                         style: GoogleFonts.poppins(
-                                          fontSize: 18,
+                                          fontSize: isMobile ? 14 : 18,
                                           fontWeight: FontWeight.bold,
                                           color: Colors.grey.shade800,
                                         ),
@@ -189,7 +239,7 @@ class _DashboardContentState extends State<DashboardContent> {
                                         Text(
                                           _getChartUnitLabel(grafikMingguan),
                                           style: GoogleFonts.poppins(
-                                            fontSize: 12,
+                                            fontSize: isMobile ? 10 : 12,
                                             color: Colors.grey.shade600,
                                           ),
                                         ),
@@ -198,11 +248,15 @@ class _DashboardContentState extends State<DashboardContent> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 24),
+                            SizedBox(height: isMobile ? 16 : 24),
 
                             grafikMingguan.isEmpty
-                                ? _buildEmptyChart()
-                                : _buildChart(grafikMingguan),
+                                ? _buildEmptyChart(isMobile: isMobile)
+                                : _buildChart(
+                                    grafikMingguan,
+                                    isMobile: isMobile,
+                                    isTablet: isTablet,
+                                  ),
                           ],
                         ),
                       ),
@@ -210,25 +264,27 @@ class _DashboardContentState extends State<DashboardContent> {
 
                       // Recent Transactions
                       Container(
-                        padding: const EdgeInsets.all(24),
+                        padding: EdgeInsets.all(isMobile ? 16 : 24),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(
+                            isMobile ? 16 : 20,
+                          ),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withOpacity(0.05),
-                              blurRadius: 20,
-                              offset: const Offset(0, 8),
+                              blurRadius: isMobile ? 12 : 20,
+                              offset: Offset(0, isMobile ? 4 : 8),
                             ),
                           ],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
+                            Wrap(
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.all(8),
+                                  padding: EdgeInsets.all(isMobile ? 6 : 8),
                                   decoration: BoxDecoration(
                                     gradient: LinearGradient(
                                       colors: [
@@ -236,26 +292,28 @@ class _DashboardContentState extends State<DashboardContent> {
                                         Colors.blue.shade600,
                                       ],
                                     ),
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(
+                                      isMobile ? 8 : 10,
+                                    ),
                                   ),
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.receipt_long_rounded,
                                     color: Colors.white,
-                                    size: 20,
+                                    size: isMobile ? 16 : 20,
                                   ),
                                 ),
-                                const SizedBox(width: 12),
+                                SizedBox(width: isMobile ? 8 : 12),
                                 Text(
                                   'Transaksi Terbaru',
                                   style: GoogleFonts.poppins(
-                                    fontSize: 18,
+                                    fontSize: isMobile ? 14 : 18,
                                     fontWeight: FontWeight.bold,
                                     color: Colors.grey.shade800,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 20),
+                            SizedBox(height: isMobile ? 12 : 20),
                             Builder(
                               builder: (context) {
                                 try {
@@ -274,6 +332,8 @@ class _DashboardContentState extends State<DashboardContent> {
                                     children: _buildLatestTransactions(
                                       summary.recentTransactions ?? [],
                                       currencyFormatter,
+                                      isMobile: isMobile,
+                                      isTablet: isTablet,
                                     ),
                                   );
                                 } catch (e) {
@@ -309,31 +369,31 @@ class _DashboardContentState extends State<DashboardContent> {
               children: [
                 Icon(
                   Icons.error_outline_rounded,
-                  size: 64,
+                  size: isMobile ? 48 : 64,
                   color: Colors.red.shade300,
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: isMobile ? 12 : 16),
                 Text(
                   'Gagal memuat data',
                   style: GoogleFonts.poppins(
-                    fontSize: 18,
+                    fontSize: isMobile ? 16 : 18,
                     fontWeight: FontWeight.w600,
                     color: Colors.grey.shade800,
                   ),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: isMobile ? 6 : 8),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  padding: EdgeInsets.symmetric(horizontal: isMobile ? 24 : 32),
                   child: Text(
                     state.error,
                     style: GoogleFonts.poppins(
                       color: Colors.grey.shade600,
-                      fontSize: 14,
+                      fontSize: isMobile ? 12 : 14,
                     ),
                     textAlign: TextAlign.center,
                   ),
                 ),
-                const SizedBox(height: 24),
+                SizedBox(height: isMobile ? 16 : 24),
                 ElevatedButton.icon(
                   onPressed: () {
                     context.read<DashboardBloc>().add(LoadDashboardData());
@@ -343,9 +403,9 @@ class _DashboardContentState extends State<DashboardContent> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.orange.shade600,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 12,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isMobile ? 16 : 24,
+                      vertical: isMobile ? 10 : 12,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -362,7 +422,11 @@ class _DashboardContentState extends State<DashboardContent> {
     );
   }
 
-  Widget _buildWelcomeHeader() {
+  Widget _buildWelcomeHeader({
+    bool isMobile = false,
+    bool isTablet = false,
+    bool isDesktop = false,
+  }) {
     final hour = DateTime.now().hour;
     String greeting = 'Selamat Pagi';
     IconData greetingIcon = Icons.wb_sunny_rounded;
@@ -379,31 +443,41 @@ class _DashboardContentState extends State<DashboardContent> {
     }
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(
+        isMobile
+            ? 16
+            : isTablet
+            ? 20
+            : 24,
+      ),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [Colors.orange.shade400, Colors.orange.shade600],
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(isMobile ? 16 : 20),
         boxShadow: [
           BoxShadow(
             color: Colors.orange.shade300.withOpacity(0.5),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
+            blurRadius: isMobile ? 10 : 15,
+            offset: Offset(0, isMobile ? 3 : 5),
           ),
         ],
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(isMobile ? 10 : 12),
             decoration: BoxDecoration(
               color: Colors.white.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(isMobile ? 10 : 12),
             ),
-            child: Icon(greetingIcon, color: Colors.white, size: 32),
+            child: Icon(
+              greetingIcon,
+              color: Colors.white,
+              size: isMobile ? 24 : 32,
+            ),
           ),
-          const SizedBox(width: 16),
+          SizedBox(width: isMobile ? 12 : 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -411,16 +485,20 @@ class _DashboardContentState extends State<DashboardContent> {
                 Text(
                   greeting,
                   style: GoogleFonts.poppins(
-                    fontSize: 16,
+                    fontSize: isMobile ? 14 : 16,
                     color: Colors.white.withOpacity(0.9),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 4),
+                SizedBox(height: isMobile ? 2 : 4),
                 Text(
                   'Dashboard',
                   style: GoogleFonts.poppins(
-                    fontSize: 22,
+                    fontSize: isMobile
+                        ? 18
+                        : isTablet
+                        ? 20
+                        : 22,
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
                   ),
@@ -468,55 +546,159 @@ class _DashboardContentState extends State<DashboardContent> {
             ),
           ),
 
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(colors: colors),
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.first.withOpacity(0.3),
-                        blurRadius: 8,
-                        offset: const Offset(0, 4),
+          ScreenTypeLayout.builder(
+            mobile: (context) => Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(colors: colors),
+                      borderRadius: BorderRadius.circular(8),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colors.first.withOpacity(0.3),
+                          blurRadius: 4,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Icon(icon, color: Colors.white, size: 18),
+                  ),
+
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.grey.shade600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        value,
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.grey.shade800,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
-                  child: Icon(icon, color: Colors.white, size: 24),
-                ),
+                ],
+              ),
+            ),
+            tablet: (context) => Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(colors: colors),
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colors.first.withOpacity(0.3),
+                          blurRadius: 6,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Icon(icon, color: Colors.white, size: 22),
+                  ),
 
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.grey.shade600,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.grey.shade600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      value,
-                      style: GoogleFonts.poppins(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.grey.shade800,
+                      const SizedBox(height: 3),
+                      Text(
+                        value,
+                        style: GoogleFonts.poppins(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.grey.shade800,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            desktop: (context) => Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(colors: colors),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: colors.first.withOpacity(0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ],
+                    child: Icon(icon, color: Colors.white, size: 24),
+                  ),
+
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.grey.shade600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        value,
+                        style: GoogleFonts.poppins(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.grey.shade800,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -524,23 +706,23 @@ class _DashboardContentState extends State<DashboardContent> {
     );
   }
 
-  Widget _buildEmptyChart() {
+  Widget _buildEmptyChart({bool isMobile = false}) {
     return Container(
-      height: 300,
+      height: isMobile ? 250 : 300,
       alignment: Alignment.center,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
             Icons.insert_chart_outlined_rounded,
-            size: 64,
+            size: isMobile ? 48 : 64,
             color: Colors.grey.shade300,
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: isMobile ? 12 : 16),
           Text(
             'Data grafik belum tersedia',
             style: GoogleFonts.poppins(
-              fontSize: 16,
+              fontSize: isMobile ? 14 : 16,
               color: Colors.grey.shade600,
             ),
           ),
@@ -549,9 +731,13 @@ class _DashboardContentState extends State<DashboardContent> {
     );
   }
 
-  Widget _buildChart(List grafikMingguan) {
+  Widget _buildChart(
+    List grafikMingguan, {
+    bool isMobile = false,
+    bool isTablet = false,
+  }) {
     return SizedBox(
-      height: 320,
+      height: isMobile ? 280 : 320,
       child: Builder(
         builder: (context) {
           try {
@@ -687,8 +873,10 @@ class _DashboardContentState extends State<DashboardContent> {
 
   List<Widget> _buildLatestTransactions(
     List<RecentTransaction> transactions,
-    NumberFormat currencyFormatter,
-  ) {
+    NumberFormat currencyFormatter, {
+    bool isMobile = false,
+    bool isTablet = false,
+  }) {
     if (transactions.isEmpty) {
       return [
         Center(
@@ -745,19 +933,19 @@ class _DashboardContentState extends State<DashboardContent> {
       }
 
       return Container(
-        margin: const EdgeInsets.only(bottom: 12),
+        margin: EdgeInsets.only(bottom: isMobile ? 8 : 12),
         decoration: BoxDecoration(
           color: Colors.grey.shade50,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(isMobile ? 12 : 16),
           border: Border.all(color: Colors.grey.shade200),
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(isMobile ? 12 : 16),
             onTap: () {},
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.all(isMobile ? 12 : 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -769,7 +957,11 @@ class _DashboardContentState extends State<DashboardContent> {
                           color: statusColor.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Icon(statusIcon, color: statusColor, size: 20),
+                        child: Icon(
+                          statusIcon,
+                          color: statusColor,
+                          size: isMobile ? 16 : 20,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -780,11 +972,11 @@ class _DashboardContentState extends State<DashboardContent> {
                               transaction.orderId ?? 'N/A',
                               style: GoogleFonts.poppins(
                                 fontWeight: FontWeight.w600,
-                                fontSize: 14,
+                                fontSize: isMobile ? 12 : 14,
                                 color: Colors.grey.shade800,
                               ),
                             ),
-                            const SizedBox(height: 2),
+                            SizedBox(height: isMobile ? 1 : 2),
                             if (transaction.createdAt != null)
                               Text(
                                 DateFormat(
@@ -792,7 +984,7 @@ class _DashboardContentState extends State<DashboardContent> {
                                   'id_ID',
                                 ).format(transaction.createdAt!.toLocal()),
                                 style: GoogleFonts.poppins(
-                                  fontSize: 11,
+                                  fontSize: isMobile ? 10 : 11,
                                   color: Colors.grey.shade600,
                                 ),
                               ),
@@ -800,9 +992,9 @@ class _DashboardContentState extends State<DashboardContent> {
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isMobile ? 8 : 12,
+                          vertical: isMobile ? 4 : 6,
                         ),
                         decoration: BoxDecoration(
                           color: statusColor.withOpacity(0.1),
@@ -811,7 +1003,7 @@ class _DashboardContentState extends State<DashboardContent> {
                         child: Text(
                           _getStatusText(transaction.status),
                           style: GoogleFonts.poppins(
-                            fontSize: 11,
+                            fontSize: isMobile ? 10 : 11,
                             color: statusColor,
                             fontWeight: FontWeight.w600,
                           ),
@@ -822,12 +1014,12 @@ class _DashboardContentState extends State<DashboardContent> {
 
                   if (transaction.event?.name != null ||
                       transaction.location != null) ...[
-                    const SizedBox(height: 12),
+                    SizedBox(height: isMobile ? 8 : 12),
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: EdgeInsets.all(isMobile ? 8 : 12),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(isMobile ? 8 : 10),
                       ),
                       child: Column(
                         children: [
@@ -836,15 +1028,15 @@ class _DashboardContentState extends State<DashboardContent> {
                               children: [
                                 Icon(
                                   Icons.event_rounded,
-                                  size: 16,
+                                  size: isMobile ? 14 : 16,
                                   color: Colors.orange.shade600,
                                 ),
-                                const SizedBox(width: 8),
+                                SizedBox(width: isMobile ? 6 : 8),
                                 Expanded(
                                   child: Text(
                                     transaction.event!.name!,
                                     style: GoogleFonts.poppins(
-                                      fontSize: 12,
+                                      fontSize: isMobile ? 11 : 12,
                                       color: Colors.grey.shade700,
                                     ),
                                     maxLines: 1,
@@ -855,21 +1047,21 @@ class _DashboardContentState extends State<DashboardContent> {
                             ),
                           if (transaction.event?.name != null &&
                               transaction.location != null)
-                            const SizedBox(height: 8),
+                            SizedBox(height: isMobile ? 6 : 8),
                           if (transaction.location != null)
                             Row(
                               children: [
                                 Icon(
                                   Icons.location_on_rounded,
-                                  size: 16,
+                                  size: isMobile ? 14 : 16,
                                   color: Colors.red.shade400,
                                 ),
-                                const SizedBox(width: 8),
+                                SizedBox(width: isMobile ? 6 : 8),
                                 Expanded(
                                   child: Text(
                                     transaction.location!,
                                     style: GoogleFonts.poppins(
-                                      fontSize: 12,
+                                      fontSize: isMobile ? 11 : 12,
                                       color: Colors.grey.shade700,
                                     ),
                                     maxLines: 1,
@@ -883,47 +1075,62 @@ class _DashboardContentState extends State<DashboardContent> {
                     ),
                   ],
 
-                  const SizedBox(height: 12),
+                  SizedBox(height: isMobile ? 8 : 12),
 
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.confirmation_number_rounded,
-                              size: 16,
-                              color: Colors.blue.shade700,
+                      Flexible(
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isMobile ? 8 : 12,
+                            vertical: isMobile ? 4 : 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.blue.shade50,
+                            borderRadius: BorderRadius.circular(
+                              isMobile ? 6 : 8,
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '${transaction.ticketQuantity ?? 0} Tiket${transaction.companionQuantity != null && transaction.companionQuantity! > 0 ? ' +${transaction.companionQuantity}' : ''}',
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.confirmation_number_rounded,
+                                size: isMobile ? 14 : 16,
                                 color: Colors.blue.shade700,
-                                fontWeight: FontWeight.w600,
                               ),
-                            ),
-                          ],
+                              SizedBox(width: isMobile ? 4 : 6),
+                              Flexible(
+                                child: Text(
+                                  '${transaction.ticketQuantity ?? 0} Tiket${transaction.companionQuantity != null && transaction.companionQuantity! > 0 ? ' +${transaction.companionQuantity}' : ''}',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: isMobile ? 11 : 12,
+                                    color: Colors.blue.shade700,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      Text(
-                        transaction.totalAmount != null
-                            ? currencyFormatter.format(transaction.totalAmount)
-                            : 'N/A',
-                        style: GoogleFonts.poppins(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: Colors.green.shade700,
+                      SizedBox(width: isMobile ? 6 : 8),
+                      Flexible(
+                        child: Text(
+                          transaction.totalAmount != null
+                              ? currencyFormatter.format(
+                                  transaction.totalAmount,
+                                )
+                              : 'N/A',
+                          style: GoogleFonts.poppins(
+                            fontWeight: FontWeight.bold,
+                            fontSize: isMobile ? 14 : 16,
+                            color: Colors.green.shade700,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
                         ),
                       ),
                     ],

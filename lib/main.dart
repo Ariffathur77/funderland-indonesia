@@ -24,17 +24,18 @@ import 'package:funderland_indonesia/repositories/event_location_repository.dart
 import 'package:funderland_indonesia/repositories/event_management_repository.dart';
 import 'package:funderland_indonesia/repositories/role_repository.dart';
 import 'package:funderland_indonesia/repositories/user_repository.dart';
-import 'package:funderland_indonesia/screens/auth/login.dart';
+import 'package:funderland_indonesia/repositories/printer_repository.dart';
+import 'package:funderland_indonesia/bloc/printer/printer_bloc.dart';
 import 'package:funderland_indonesia/screens/home/home_page.dart';
+import 'package:funderland_indonesia/screens/landing_page.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+// ignore: non_constant_identifier_names
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Configure Google Fonts for web compatibility
-  if (kIsWeb) {
-    GoogleFonts.config.allowRuntimeFetching = false;
-  }
+  GoogleFonts.config.allowRuntimeFetching = true;
 
   await initializeDateFormatting('id_ID', null);
 
@@ -82,6 +83,10 @@ Future<void> main() async {
           RepositoryProvider(
             create: (context) =>
                 UserRepository(apiClient: context.read<ApiClient>()),
+          ),
+          RepositoryProvider(
+            create: (context) =>
+                PrinterRepository(apiClient: context.read<ApiClient>()),
           ),
         ],
         child: MultiBlocProvider(
@@ -141,6 +146,10 @@ Future<void> main() async {
                 bookingRepository: context.read<BookingRepository>(),
               ),
             ),
+            BlocProvider(
+              create: (context) =>
+                  PrinterBloc(repository: context.read<PrinterRepository>()),
+            ),
 
             // Tambahkan BlocProvider lain di sini
           ],
@@ -159,7 +168,25 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Funderland Indonesia',
-      theme: ThemeData(/* ... Tema Anda sudah bagus ... */),
+      theme: ThemeData(
+        primarySwatch: Colors.orange,
+        fontFamily: GoogleFonts.poppins().fontFamily,
+        textTheme: GoogleFonts.poppinsTextTheme(),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Colors.white,
+          foregroundColor: Colors.black,
+          elevation: 0,
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.orange.shade600,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+      ),
       home: BlocBuilder<AuthBloc, AuthState>(
         builder: (context, state) {
           if (state is AuthAuthenticated ||
@@ -167,8 +194,8 @@ class MyApp extends StatelessWidget {
               state is AuthPasswordChangeFailure) {
             return const HomePage();
           }
-          // For all other states, go directly to login page
-          return const LoginPage();
+          // For all other states, show landing page first
+          return const LandingPage();
         },
       ),
     );

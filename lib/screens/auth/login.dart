@@ -1,7 +1,7 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/assets/images/gambar.dart';
+import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';

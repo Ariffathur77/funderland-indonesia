@@ -16,7 +16,7 @@ class ApiException implements Exception {
 
 class ApiClient {
   final String baseUrl =
-      "https://545cd93ef410.ngrok-free.app"; // Update dengan URL backend Anda yang aktif
+      "https://f253b8b41656.ngrok-free.app"; // Update dengan URL backend Anda yang aktif
   final Duration timeout = const Duration(seconds: 30);
   final _storage = const FlutterSecureStorage();
 

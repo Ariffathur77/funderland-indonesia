@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/assets/images/gambar.dart';
+import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
@@ -151,7 +151,7 @@ class _HomePageState extends State<HomePage> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Image.network(
-                    Gambar.background,
+                    Gambar.bg,
                     height: 40,
                     errorBuilder: (c, e, s) => const Icon(
                       Icons.celebration,
@@ -162,7 +162,7 @@ class _HomePageState extends State<HomePage> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  user.name ?? 'User',
+                  user.name,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 18,
@@ -171,7 +171,7 @@ class _HomePageState extends State<HomePage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  user.email ?? '',
+                  user.email,
                   style: TextStyle(
                     color: Colors.white.withOpacity(0.9),
                     fontSize: 14,
@@ -315,7 +315,7 @@ class _HomePageState extends State<HomePage> {
                 borderRadius: BorderRadius.circular(isMobile ? 8 : 12),
               ),
               child: Image.network(
-                Gambar.background,
+                Gambar.bg,
                 height: isMobile ? 20 : 24,
                 errorBuilder: (c, e, s) => Icon(
                   Icons.celebration,
