@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:funderland_indonesia/api/api_client.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
+// Blocs
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
@@ -14,6 +17,10 @@ import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dar
 import 'package:funderland_indonesia/bloc/event_management/event_management_bloc.dart';
 import 'package:funderland_indonesia/bloc/roles/role_management_bloc.dart';
 import 'package:funderland_indonesia/bloc/user_management/user_management_bloc.dart';
+import 'package:funderland_indonesia/bloc/printer/printer_bloc.dart';
+
+// Repositories
+import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/repositories/auth_repository.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/repositories/dashboard_repository.dart';
@@ -24,27 +31,26 @@ import 'package:funderland_indonesia/repositories/event_management_repository.da
 import 'package:funderland_indonesia/repositories/role_repository.dart';
 import 'package:funderland_indonesia/repositories/user_repository.dart';
 import 'package:funderland_indonesia/repositories/printer_repository.dart';
-import 'package:funderland_indonesia/bloc/printer/printer_bloc.dart';
+
+// Screens
 import 'package:funderland_indonesia/screens/home/home_page.dart';
 import 'package:funderland_indonesia/screens/landing_page.dart';
-import 'package:intl/date_symbol_data_local.dart';
 
-// ignore: non_constant_identifier_names
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Configure Google Fonts for web compatibility
+  // 🔤 Google Fonts runtime fetch (biar gak error di web)
   GoogleFonts.config.allowRuntimeFetching = true;
 
+  // 🌏 Lokal Indonesia
   await initializeDateFormatting('id_ID', null);
 
+  // 🚀 Jalankan aplikasi
   runApp(
-    // 1. Sediakan ApiClient di level paling atas
     RepositoryProvider(
       create: (context) => ApiClient(),
       child: MultiRepositoryProvider(
         providers: [
-          // 2. Buat repository yang bergantung pada ApiClient
           RepositoryProvider(
             create: (context) =>
                 AuthRepository(apiClient: context.read<ApiClient>()),
@@ -90,11 +96,10 @@ Future<void> main() async {
         ],
         child: MultiBlocProvider(
           providers: [
-            // 3. Buat BLoC yang bergantung pada repository
             BlocProvider(
               create: (context) =>
                   AuthBloc(authRepository: context.read<AuthRepository>())
-                    ..add(AuthAppStarted()), // Panggil event auto-login
+                    ..add(AuthAppStarted()),
             ),
             BlocProvider(
               create: (context) => RoleManagementBloc(
@@ -131,11 +136,6 @@ Future<void> main() async {
               ),
             ),
             BlocProvider(
-              create: (context) => RoleManagementBloc(
-                roleRepository: context.read<RoleRepository>(),
-              ),
-            ),
-            BlocProvider(
               create: (context) => UserManagementBloc(
                 userRepository: context.read<UserRepository>(),
               ),
@@ -149,8 +149,6 @@ Future<void> main() async {
               create: (context) =>
                   PrinterBloc(repository: context.read<PrinterRepository>()),
             ),
-
-            // Tambahkan BlocProvider lain di sini
           ],
           child: const MyApp(),
         ),
@@ -178,10 +176,10 @@ class MyApp extends StatelessWidget {
         ),
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.orange.shade600,
+            backgroundColor: Colors.orangeAccent,
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.all(Radius.circular(8)),
             ),
           ),
         ),
@@ -192,9 +190,9 @@ class MyApp extends StatelessWidget {
               state is AuthPasswordChangeSuccess ||
               state is AuthPasswordChangeFailure) {
             return const HomePage();
+          } else {
+            return const LandingPage();
           }
-          // For all other states, show landing page first
-          return const LandingPage();
         },
       ),
     );

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // Custom Exception untuk error API
 class ApiException implements Exception {
@@ -18,11 +18,12 @@ class ApiClient {
   final String baseUrl =
       "https://f253b8b41656.ngrok-free.app"; // Update dengan URL backend Anda yang aktif
   final Duration timeout = const Duration(seconds: 30);
-  final _storage = const FlutterSecureStorage();
+  // final _storage = const FlutterSecureStorage();
 
   Future<Map<String, String>> _getHeaders() async {
     // PERBAIKAN: Gunakan kunci 'auth_token' agar sama dengan di repository
-    final token = await _storage.read(key: 'auth_token');
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token');
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',

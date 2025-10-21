@@ -1,50 +1,90 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:webview_flutter/webview_flutter.dart';
-import 'dart:ui_web' as ui_web;
-// ignore: deprecated_member_use, avoid_web_libraries_in_flutter
-import 'dart:html' as html;
+import 'map_iframe_stub.dart' if (dart.library.html) 'map_iframe_web.dart';
 
 // Widget utama yang mengatur layout responsif
-class LandingPage extends StatelessWidget {
+class LandingPage extends StatefulWidget {
   const LandingPage({super.key});
 
   @override
+  State<LandingPage> createState() => _LandingPageState();
+}
+
+class _LandingPageState extends State<LandingPage> {
+  @override
   Widget build(BuildContext context) {
+    final GlobalKey homeKey = GlobalKey();
+    final GlobalKey siapaKamiKey = GlobalKey();
+    final GlobalKey pelayananKey = GlobalKey();
+    final GlobalKey portfolioKey = GlobalKey();
+    final GlobalKey persebaranKey = GlobalKey();
+    final GlobalKey kontakKey = GlobalKey();
+
+    void scrollToSection(GlobalKey key) {
+      final context = key.currentContext;
+      if (context != null) {
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(seconds: 1), // Durasi animasi scroll
+          curve: Curves.easeInOut,
+          alignment: 0.0, // Align to top of viewport
+        );
+      }
+    }
+
     return Scaffold(
-      // AppBar yang juga responsif
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(60.0),
-        child: CustomAppBar(),
+        // 3. Kirim fungsi dan keys ke AppBar
+        child: CustomAppBar(
+          onHomeTap: () => scrollToSection(homeKey),
+          onAboutTap: () => scrollToSection(siapaKamiKey),
+          onServicesTap: () => scrollToSection(pelayananKey),
+          onPortofolio: () => scrollToSection(portfolioKey),
+          onPersebaran: () => scrollToSection(persebaranKey),
+          onContactTap: () => scrollToSection(kontakKey),
+        ),
       ),
-      // Drawer untuk menu di mobile
       drawer: MediaQuery.of(context).size.width < 800
-          ? const DrawerMenu()
+          // 4. Kirim fungsi dan keys ke Drawer
+          ? DrawerMenu(
+              onHomeTap: () => scrollToSection(homeKey),
+              onAboutTap: () => scrollToSection(siapaKamiKey),
+              onServicesTap: () => scrollToSection(pelayananKey),
+              onPortofolio: () => scrollToSection(portfolioKey),
+              onPersebaran: () => scrollToSection(persebaranKey),
+              onContactTap: () => scrollToSection(kontakKey),
+            )
           : null,
       body: SingleChildScrollView(
         child: Column(
-          children: const [
-            Home(),
-            SizedBox(height: 40),
-            SiapaKami(),
-            SizedBox(height: 40),
-            Pelayanan(),
-            SizedBox(height: 40),
-            PortfolioSectionDinoLand(),
-            PortfolioSectionHelloFarm(),
-            PortfolioSectionSnowLand(),
-            PortfolioSectionTropicalZoo(),
-            PortfolioSectionJungleZoo(),
-            PortfolioSectionTropicalLand(),
-            PortfolioSectionDinoFriends(),
-            SizedBox(height: 40),
-            PersebaranSection(),
-            SizedBox(height: 40),
-            ContactSection(),
-            FinalFooterSection(),
+          children: [
+            // 5. Pasang Key pada setiap widget section
+            Home(key: homeKey),
+            const SizedBox(height: 40),
+            SiapaKami(key: siapaKamiKey),
+            const SizedBox(height: 40),
+            Pelayanan(key: pelayananKey),
+            const SizedBox(height: 40),
+            // Portfolio bisa dianggap satu section besar
+            PortfolioSectionDinoLand(key: portfolioKey),
+            const PortfolioSectionHelloFarm(),
+            const PortfolioSectionSnowLand(),
+            const PortfolioSectionTropicalZoo(),
+            const PortfolioSectionJungleZoo(),
+            const PortfolioSectionTropicalLand(),
+            const PortfolioSectionDinoFriends(),
+            const SizedBox(height: 40),
+            PersebaranSection(key: persebaranKey),
+            const SizedBox(height: 40),
+            ContactSection(key: kontakKey),
+            const FinalFooterSection(),
           ],
         ),
       ),
@@ -54,7 +94,22 @@ class LandingPage extends StatelessWidget {
 
 // 1. AppBar (Navigation Bar)
 class CustomAppBar extends StatelessWidget {
-  const CustomAppBar({super.key});
+  final VoidCallback onHomeTap;
+  final VoidCallback onAboutTap;
+  final VoidCallback onServicesTap;
+  final VoidCallback onPortofolio;
+  final VoidCallback onPersebaran;
+  final VoidCallback onContactTap;
+
+  const CustomAppBar({
+    super.key,
+    required this.onHomeTap,
+    required this.onAboutTap,
+    required this.onServicesTap,
+    required this.onPortofolio,
+    required this.onPersebaran,
+    required this.onContactTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -63,38 +118,42 @@ class CustomAppBar extends StatelessWidget {
     return AppBar(
       backgroundColor: Colors.white,
       elevation: 1,
-      automaticallyImplyLeading:
-          screenWidth < 800, // Tampilkan hamburger icon di mobile
+      automaticallyImplyLeading: screenWidth < 800,
       iconTheme: const IconThemeData(color: Colors.black),
-      title: Image.asset(Gambar.bg, height: 30),
+      titleSpacing: 0, // biar padding lebih presisi
+      title: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 8.0),
+        child: Image.asset(Gambar.bg, height: 30),
+      ),
+      centerTitle: screenWidth < 800 ? true : false,
       actions: screenWidth >= 800
           ? [
-              // Menu untuk Desktop & Tablet
-              _navButton('Home'),
-              _navButton('About'),
-              _navButton('Services'),
-              _navButton('Contact'),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                child: ElevatedButton(
-                  onPressed: () {},
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.deepPurple,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                  ),
-                  child: const Text('Get Started'),
+                padding: const EdgeInsets.only(
+                  right: 24.0,
+                ), // jarak dari tepi kanan
+                child: Row(
+                  children: [
+                    _navButton('Home', onPressed: onHomeTap),
+                    _navButton('About', onPressed: onAboutTap),
+                    _navButton('Services', onPressed: onServicesTap),
+                    _navButton('Portofolio', onPressed: onPortofolio),
+                    _navButton('Persebaran', onPressed: onPersebaran),
+                    _navButton('Contact', onPressed: onContactTap),
+                    _navButton('Jual Tiket', onPressed: () {}),
+                    _navButton('Beli Tiket', onPressed: () {}),
+                  ],
                 ),
               ),
             ]
-          : [], // Kosongkan di mobile karena menu ada di drawer
+          : [],
     );
   }
 
-  Widget _navButton(String text) {
+  // Modifikasi _navButton untuk menerima onPressed
+  Widget _navButton(String text, {required VoidCallback onPressed}) {
     return TextButton(
-      onPressed: () {},
+      onPressed: onPressed, // Gunakan fungsi yang dikirim
       child: Text(
         text,
         style: const TextStyle(color: Colors.black, fontSize: 16),
@@ -105,7 +164,22 @@ class CustomAppBar extends StatelessWidget {
 
 // Menu di dalam Drawer untuk tampilan mobile
 class DrawerMenu extends StatelessWidget {
-  const DrawerMenu({super.key});
+  final VoidCallback onHomeTap;
+  final VoidCallback onAboutTap;
+  final VoidCallback onServicesTap;
+  final VoidCallback onPortofolio;
+  final VoidCallback onPersebaran;
+  final VoidCallback onContactTap;
+
+  const DrawerMenu({
+    super.key,
+    required this.onHomeTap,
+    required this.onAboutTap,
+    required this.onServicesTap,
+    required this.onPortofolio,
+    required this.onPersebaran,
+    required this.onContactTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -113,30 +187,66 @@ class DrawerMenu extends StatelessWidget {
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
-          const DrawerHeader(
-            decoration: BoxDecoration(color: Colors.deepPurple),
-            child: Text(
-              'FUNDERLAND',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+          DrawerHeader(
+            decoration: BoxDecoration(color: Colors.white),
+            child: Image.asset(Gambar.bg),
           ),
-          ListTile(title: const Text('Home'), onTap: () {}),
-          ListTile(title: const Text('About'), onTap: () {}),
-          ListTile(title: const Text('Services'), onTap: () {}),
-          ListTile(title: const Text('Contact'), onTap: () {}),
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: ElevatedButton(
-              onPressed: () {},
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.deepPurple,
-              ),
-              child: const Text('Get Started'),
-            ),
+          // Hubungkan setiap ListTile dengan fungsi onTap yang sesuai
+          ListTile(
+            title: const Text('Home'),
+            onTap: () {
+              onHomeTap();
+              Navigator.of(context).pop();
+            },
+          ),
+          ListTile(
+            title: const Text('About'),
+            onTap: () {
+              onAboutTap();
+              Navigator.of(context).pop();
+            },
+          ),
+          ListTile(
+            title: const Text('Services'),
+            onTap: () {
+              onServicesTap();
+              Navigator.of(context).pop();
+            },
+          ),
+          ListTile(
+            title: const Text('Portofolio'),
+            onTap: () {
+              onPortofolio();
+              Navigator.of(context).pop();
+            },
+          ),
+          ListTile(
+            title: const Text('Persebaran'),
+            onTap: () {
+              onPersebaran();
+              Navigator.of(context).pop();
+            },
+          ),
+          ListTile(
+            title: const Text('Contact'),
+            onTap: () {
+              onContactTap();
+              Navigator.of(context).pop();
+            },
+          ),
+          ListTile(
+            title: const Text('Jual Tiket'),
+            onTap: () {
+              // Route for Jual Tiket
+              Navigator.of(context).pop();
+            },
+          ),
+          ListTile(
+            title: const Text('Beli Tiket'),
+            onTap: () {
+              // Route for Beli Tiket
+              Navigator.of(context).pop();
+            },
           ),
         ],
       ),
@@ -452,15 +562,14 @@ class ServiceCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          Expanded(
-            child: Text(
-              description,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.openSans(
-                fontSize: 14,
-                color: Colors.white,
-                height: 1.4, // Jarak antar baris
-              ),
+          // WIDGET EXPANDED SUDAH DIHAPUS DARI SINI
+          Text(
+            description,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.openSans(
+              fontSize: 14,
+              color: Colors.white,
+              height: 1.4, // Jarak antar baris
             ),
           ),
         ],
@@ -1449,32 +1558,25 @@ class ContactSection extends StatefulWidget {
 }
 
 class _ContactSectionState extends State<ContactSection> {
-  final String googleMapsEmbedUrl =
-      "https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d31738.633196269766!2d106.734474!3d-6.086281!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2e6a1ce0d0e5c85f%3A0xc60c3b36a3d513af!2sRukan%20Golf%20Island%2C%20Jl.%20Pulau%20Maju%20Bersama%20No.10%2C%20Kecamatan%20Penjaringan%2C%20Daerah%20Khusus%20Ibukota%20Jakarta%2014470%2C%20Indonesia!5e0!3m2!1sid!2sus!4v1760572425993!5m2!1sid!2sus";
+  late final WebViewController _controller;
+
+  final String _mapUrl =
+      'https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d63476.52001161643!2d106.74951400000002!3d-6.092596!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2e6a1ce0d0e5c85f%3A0xc60c3b36a3d513af!2sRukan%20Golf%20Island%2C%20Jl.%20Pulau%20Maju%20Bersama%20No.10%2C%20Kecamatan%20Penjaringan%2C%20Daerah%20Khusus%20Ibukota%20Jakarta%2014470%2C%20Indonesia!5e0!3m2!1sid!2sus!4v1760903326541!5m2!1sid!2sus';
 
   @override
   void initState() {
     super.initState();
-    if (kIsWeb) {
-      // Register the view factory for Google Maps iframe
-      ui_web.platformViewRegistry.registerViewFactory('google-maps-iframe', (
-        int viewId,
-      ) {
-        final iframe = html.IFrameElement()
-          ..src = googleMapsEmbedUrl
-          ..style.border = 'none'
-          ..style.width = '100%'
-          ..style.height = '100%'
-          ..allowFullscreen = true
-          ..setAttribute('loading', 'lazy')
-          ..setAttribute('referrerpolicy', 'no-referrer-when-downgrade');
-        return iframe;
-      });
-    }
+
+    // WebView initialization is handled automatically by the plugin
+
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..loadRequest(Uri.parse(_mapUrl));
   }
 
+  // 🔹 Fungsi buka WhatsApp
   Future<void> _launchWhatsApp(BuildContext context) async {
-    final url = Uri.parse('https://wa.me/+6281234567890');
+    final url = Uri.parse('https://wa.me/6282181385877');
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1484,10 +1586,9 @@ class _ContactSectionState extends State<ContactSection> {
     }
   }
 
+  // 🔹 Fungsi buka Google Maps
   Future<void> _launchGoogleMaps(BuildContext context) async {
-    final url = Uri.parse(
-      "https://www.google.com/maps/place/Rukan+Golf+Island,+Jl.+Pulau+Maju+Bersama+No.10,+Kecamatan+Penjaringan,+DKI+Jakarta+14470",
-    );
+    final url = Uri.parse("https://maps.app.goo.gl/6oFZs1e3eCVUA2Gz7");
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1497,17 +1598,53 @@ class _ContactSectionState extends State<ContactSection> {
     }
   }
 
+  // 🔹 Widget map adaptif berdasarkan platform
   Widget _buildMapWidget() {
     if (kIsWeb) {
-      // 🌐 Tampilkan iframe di Web menggunakan HtmlElementView
-      const String viewType = 'google-maps-iframe';
-      return const HtmlElementView(viewType: viewType);
+      return MapIframe(mapUrl: _mapUrl);
+    } else if (Platform.isIOS || Platform.isWindows) {
+      return WebViewWidget(controller: _controller);
+    } else if (Platform.isAndroid) {
+      // For Android, show a static map image instead of WebView
+      // since Google Maps embed requires iframe which WebView doesn't support well
+      return Container(
+        color: Colors.grey[200],
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.map, size: 48, color: Colors.grey[600]),
+            const SizedBox(height: 16),
+            Text(
+              'Peta Lokasi',
+              style: GoogleFonts.openSans(
+                fontSize: 16,
+                fontWeight: FontWeight.w500,
+                color: Colors.grey[700],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.openSans(
+                fontSize: 14,
+                color: Colors.grey[600],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Gunakan tombol "Lihat peta lebih besar" untuk membuka di Google Maps',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.openSans(
+                fontSize: 12,
+                color: Colors.grey[500],
+              ),
+            ),
+          ],
+        ),
+      );
     } else {
-      // 📱 Gunakan WebView di mobile/desktop
-      final controller = WebViewController()
-        ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..loadRequest(Uri.parse(googleMapsEmbedUrl));
-      return WebViewWidget(controller: controller);
+      return const Center(child: Text('Platform tidak didukung'));
     }
   }
 
@@ -1533,7 +1670,7 @@ class _ContactSectionState extends State<ContactSection> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // 🌈 Judul
+                  // Judul
                   RichText(
                     textAlign: TextAlign.center,
                     text: TextSpan(
@@ -1555,7 +1692,7 @@ class _ContactSectionState extends State<ContactSection> {
                   ),
                   const SizedBox(height: 24),
 
-                  // 📝 Deskripsi
+                  // Deskripsi
                   Text(
                     'Tertarik untuk bekerja sama dengan Kami? Anda bisa menghubungi kami\nmelalui tombol di bawah ini.',
                     textAlign: TextAlign.center,
@@ -1567,49 +1704,67 @@ class _ContactSectionState extends State<ContactSection> {
                   ),
                   const SizedBox(height: 32),
 
-                  // 💬 Tombol WhatsApp
+                  // Tombol WhatsApp
                   ElevatedButton(
                     onPressed: () => _launchWhatsApp(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF000887),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 40,
-                        vertical: 20,
+                    style: ButtonStyle(
+                      backgroundColor: WidgetStateProperty.resolveWith<Color>(
+                        (Set<WidgetState> states) =>
+                            states.contains(WidgetState.hovered)
+                            ? const Color(0xFFED51C2)
+                            : const Color(0xFF000887),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
+                      foregroundColor: WidgetStateProperty.all(Colors.white),
+                      padding: WidgetStateProperty.all(
+                        const EdgeInsets.symmetric(
+                          horizontal: 40,
+                          vertical: 20,
+                        ),
+                      ),
+                      shape: WidgetStateProperty.all(
+                        RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(30),
+                        ),
+                      ),
+                      elevation: WidgetStateProperty.resolveWith<double>(
+                        (Set<WidgetState> states) =>
+                            states.contains(WidgetState.hovered) ? 10 : 4,
                       ),
                     ),
                     child: const Text(
                       'Hubungi via WhatsApp',
-                      style: TextStyle(fontSize: 18, color: Colors.white),
+                      style: TextStyle(
+                        fontSize: 18,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 32),
 
-                  // 📍 Alamat kantor
+                  // Alamat kantor
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16.0),
                     child: RichText(
                       textAlign: TextAlign.center,
                       text: TextSpan(
+                        style: const TextStyle(
+                          color: Colors.black,
+                          fontSize: 16,
+                          height: 1.5,
+                        ),
                         children: [
                           const TextSpan(
                             text:
                                 'Atau bisa datang ke Marketing Office kami pada alamat\n',
-                            style: TextStyle(
-                              color: Colors.black,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                            ),
+                            style: TextStyle(fontWeight: FontWeight.w500),
                           ),
                           TextSpan(
                             text:
-                                'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI\nJakarta 14470',
+                                'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470',
                             style: GoogleFonts.openSans(
-                              fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFF000887),
+                              color: const Color(0xFF000887),
                             ),
                           ),
                         ],
@@ -1618,7 +1773,7 @@ class _ContactSectionState extends State<ContactSection> {
                   ),
                   const SizedBox(height: 50),
 
-                  // 🗺️ Peta
+                  // Peta
                   Container(
                     height: 400,
                     width: double.infinity,
@@ -1632,17 +1787,41 @@ class _ContactSectionState extends State<ContactSection> {
                     ),
                   ),
 
-                  // 🔗 Link buka Google Maps
+                  // Tombol buka peta
                   Padding(
                     padding: const EdgeInsets.only(top: 16.0),
-                    child: TextButton(
+                    child: ElevatedButton(
                       onPressed: () => _launchGoogleMaps(context),
+                      style: ButtonStyle(
+                        backgroundColor: WidgetStateProperty.resolveWith<Color>(
+                          (Set<WidgetState> states) =>
+                              states.contains(WidgetState.hovered)
+                              ? const Color(0xFFED51C2)
+                              : const Color(0xFF000887),
+                        ),
+                        foregroundColor: WidgetStateProperty.all(Colors.white),
+                        padding: WidgetStateProperty.all(
+                          const EdgeInsets.symmetric(
+                            horizontal: 40,
+                            vertical: 20,
+                          ),
+                        ),
+                        shape: WidgetStateProperty.all(
+                          RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                        ),
+                        elevation: WidgetStateProperty.resolveWith<double>(
+                          (Set<WidgetState> states) =>
+                              states.contains(WidgetState.hovered) ? 10 : 4,
+                        ),
+                      ),
                       child: Text(
                         'Lihat peta lebih besar',
                         style: GoogleFonts.openSans(
                           fontSize: 14,
-                          color: Colors.blueAccent,
-                          decoration: TextDecoration.underline,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -1726,7 +1905,7 @@ class FinalFooterSection extends StatelessWidget {
         Image.asset(Gambar.bg, height: 45),
         const SizedBox(width: 80),
 
-        // Kolom Tengah: Marketing Office (diperbaiki)
+        // Kolom Tengah: Marketing Office
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1736,13 +1915,12 @@ class FinalFooterSection extends StatelessWidget {
                 style: GoogleFonts.openSans(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
-                  color: const Color(0xFFED51C2), // ❗ FIX: Warna diubah ke pink
+                  color: const Color(0xFFED51C2),
                 ),
               ),
               const SizedBox(height: 20),
-              // Menggunakan widget helper baru
               _buildContactInfoRow(
-                Icons.location_on, // ❗ FIX: Ikon lokasi ditambahkan
+                Icons.location_on,
                 'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470',
               ),
               _buildContactInfoRow(Icons.phone, '+62 821-8138-5877'),
@@ -1755,29 +1933,17 @@ class FinalFooterSection extends StatelessWidget {
         // Kolom Kanan: Ikon Media Sosial
         Row(
           children: [
-            IconButton(
+            HoverIconButton(
               onPressed: () => _launchUrl('https://www.facebook.com/yourpage'),
-              icon: const Icon(
-                Icons.facebook,
-                color: Color(0xFF000887),
-                size: 30,
-              ),
+              icon: const Icon(Icons.facebook, size: 30),
             ),
-            IconButton(
+            HoverIconButton(
               onPressed: () => _launchUrl('https://www.instagram.com/yourpage'),
-              icon: const Icon(
-                Icons.camera_alt_outlined,
-                color: Color(0xFF000887),
-                size: 30,
-              ),
-            ), // Ganti dengan ikon IG
-            IconButton(
+              icon: const Icon(Icons.camera_alt_outlined, size: 30),
+            ),
+            HoverIconButton(
               onPressed: () => _launchUrl('https://www.tiktok.com/@yourpage'),
-              icon: Image.asset(
-                Gambar.tiktok,
-                height: 26,
-                color: Color(0xFF000887),
-              ),
+              icon: Image.asset(Gambar.tiktok, height: 26),
             ),
           ],
         ),
@@ -1798,16 +1964,14 @@ class FinalFooterSection extends StatelessWidget {
           style: GoogleFonts.openSans(
             fontSize: 20,
             fontWeight: FontWeight.bold,
-            color: const Color(0xFFED51C2), // ❗ FIX: Warna diubah ke pink
+            color: const Color(0xFFED51C2),
           ),
         ),
         const SizedBox(height: 20),
-
-        // Menggunakan widget helper baru
         _buildContactInfoRow(
-          Icons.location_on, // ❗ FIX: Ikon lokasi ditambahkan
+          Icons.location_on,
           'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470',
-          fontSize: 14, // Ukuran font lebih kecil untuk mobile
+          fontSize: 14,
         ),
         _buildContactInfoRow(Icons.phone, '+62 821-8138-5877', fontSize: 14),
         _buildContactInfoRow(
@@ -1817,25 +1981,24 @@ class FinalFooterSection extends StatelessWidget {
         ),
         const SizedBox(height: 20),
 
-        // Ikon Media Sosial
+        // Ikon Media Sosial (BAGIAN YANG DIPERBAIKI)
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            IconButton(
+            HoverIconButton(
               onPressed: () => _launchUrl('https://www.facebook.com/yourpage'),
-              icon: const Icon(Icons.facebook, color: Colors.white, size: 28),
+              icon: const Icon(Icons.facebook, size: 28),
+              // Properti defaultColor dan hoverColor dihapus
             ),
-            IconButton(
+            HoverIconButton(
               onPressed: () => _launchUrl('https://www.instagram.com/yourpage'),
-              icon: const Icon(
-                Icons.camera_alt_outlined,
-                color: Colors.white,
-                size: 28,
-              ),
+              icon: const Icon(Icons.camera_alt_outlined, size: 28),
+              // Properti defaultColor dan hoverColor dihapus
             ),
-            IconButton(
+            HoverIconButton(
               onPressed: () => _launchUrl('https://www.tiktok.com/@yourpage'),
-              icon: Image.asset(Gambar.tiktok, height: 24, color: Colors.white),
+              icon: Image.asset(Gambar.tiktok, height: 24),
+              // Properti defaultColor dan hoverColor dihapus
             ),
           ],
         ),
@@ -1845,95 +2008,54 @@ class FinalFooterSection extends StatelessWidget {
 }
 
 // Kartu untuk setiap fitur
-class FeatureCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  const FeatureCard({Key? key, required this.icon, required this.title})
-    : super(key: key);
+class HoverIconButton extends StatefulWidget {
+  final VoidCallback onPressed;
+  final Widget icon;
+  final double hoverScale;
+  final Color defaultColor;
+  final Color hoverColor;
+
+  const HoverIconButton({
+    super.key,
+    required this.onPressed,
+    required this.icon,
+    this.hoverScale = 1.1,
+    this.defaultColor = const Color(0xFF000887), // biru tua
+    this.hoverColor = const Color(0xFFED51C2), // pink
+  });
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 300,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.1),
-            spreadRadius: 5,
-            blurRadius: 10,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Icon(icon, size: 50, color: Colors.deepPurple),
-          const SizedBox(height: 20),
-          Text(
-            title,
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'Lorem ipsum dolor sit amet, consectetur adipiscing elit.',
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
+  State<HoverIconButton> createState() => _HoverIconButtonState();
 }
 
-// 4. Footer
-class Footer extends StatelessWidget {
-  const Footer({Key? key}) : super(key: key);
+class _HoverIconButtonState extends State<HoverIconButton> {
+  bool _isHovered = false;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-      color: Colors.black,
-      child: Center(
-        child: Column(
-          children: [
-            const Text(
-              'FUNDERLAND',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: AnimatedScale(
+        scale: _isHovered ? widget.hoverScale : 1.0,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        child: IconButton(
+          onPressed: widget.onPressed,
+          icon: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: ColorFiltered(
+              key: ValueKey(_isHovered),
+              colorFilter: ColorFilter.mode(
+                _isHovered ? widget.hoverColor : widget.defaultColor,
+                BlendMode.srcIn,
               ),
+              child: widget.icon,
             ),
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                _socialIcon(Icons.facebook),
-                _socialIcon(Icons.g_mobiledata), // Placeholder for Google
-                _socialIcon(
-                  Icons.camera_alt_outlined,
-                ), // Placeholder for Instagram
-              ],
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              '© 2025 Funderland. All rights reserved.',
-              style: TextStyle(color: Colors.grey),
-            ),
-          ],
+          ),
         ),
       ),
-    );
-  }
-
-  Widget _socialIcon(IconData icon) {
-    return IconButton(
-      icon: Icon(icon, color: Colors.white),
-      onPressed: () {},
-      splashRadius: 20,
     );
   }
 }

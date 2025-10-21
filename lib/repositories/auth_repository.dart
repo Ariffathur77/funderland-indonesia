@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
 
 class AuthRepository {
   final ApiClient _apiClient;
-  final _storage = const FlutterSecureStorage();
+  // final _storage = const FlutterSecureStorage();
   static const String _tokenKey = 'auth_token';
   static const String _userDataKey = 'user_data';
 
@@ -49,7 +49,8 @@ class AuthRepository {
   }
 
   Future<User?> tryAutoLogin() async {
-    final token = await _storage.read(key: _tokenKey);
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_tokenKey);
     if (token == null) return null;
     try {
       // Add timeout to prevent hanging
@@ -66,7 +67,7 @@ class AuthRepository {
           response is Map<String, dynamic> && response.containsKey('data')
           ? User.fromJson(response['data'])
           : User.fromJson(response);
-      await _storage.write(key: _userDataKey, value: jsonEncode(user.toJson()));
+      await prefs.setString(_userDataKey, jsonEncode(user.toJson()));
       return user;
     } catch (e) {
       print("Auto-login failed: $e");
@@ -90,20 +91,23 @@ class AuthRepository {
   }
 
   Future<void> _saveSession(LoginResponse loginResponse) async {
-    await _storage.write(key: _tokenKey, value: loginResponse.token);
-    await _storage.write(
-      key: _userDataKey,
-      value: jsonEncode(loginResponse.user.toJson()),
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tokenKey, loginResponse.token);
+    await prefs.setString(
+      _userDataKey,
+      jsonEncode(loginResponse.user.toJson()),
     );
   }
 
   Future<void> _clearSession() async {
-    await _storage.delete(key: _tokenKey);
-    await _storage.delete(key: _userDataKey);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokenKey);
+    await prefs.remove(_userDataKey);
   }
 
   Future<User?> getCurrentUser() async {
-    final userData = await _storage.read(key: _userDataKey);
+    final prefs = await SharedPreferences.getInstance();
+    final userData = prefs.getString(_userDataKey);
     if (userData == null) return null;
 
     try {

@@ -162,7 +162,7 @@ class _LoginPageState extends State<LoginPage> {
           child: Column(
             children: [
               // Logo/Icon
-              Image.network(Gambar.logo),
+              Image.asset(Gambar.logo, height: 80),
               const SizedBox(height: 24),
               _buildLoginForm(),
             ],

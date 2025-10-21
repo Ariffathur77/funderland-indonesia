@@ -7,7 +7,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:responsive_builder/responsive_builder.dart';
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:http/http.dart' as http;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:funderland_indonesia/bloc/printer/printer_bloc.dart';
 import 'package:funderland_indonesia/repositories/printer_repository.dart';
@@ -156,9 +155,9 @@ class _PengaturanContentState extends State<PengaturanContent> {
   Future<void> _loadAuthToken() async {
     try {
       print('=== Loading Auth Token ===');
-      // Load token from flutter_secure_storage
-      const FlutterSecureStorage storage = FlutterSecureStorage();
-      final token = await storage.read(key: 'auth_token');
+      // Load token from shared_preferences
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('auth_token');
 
       if (token != null && token.isNotEmpty) {
         setState(() {
