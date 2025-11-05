@@ -10,18 +10,12 @@ class PrinterRepository {
   PrinterRepository({required ApiClient apiClient});
 
   Future<List<Map<String, dynamic>>> scanUSBPrinters() async {
-    print('=== Scanning USB Printers (Repository) ===');
-
     // Check if we're on desktop platform
     final isRunningOnDesktop =
         Platform.isWindows || Platform.isLinux || Platform.isMacOS;
     if (!isRunningOnDesktop) {
       throw Exception('USB scanning is only available on desktop platforms');
     }
-
-    // For demonstration, we'll simulate finding USB printers
-    // In a real implementation, this would use platform-specific USB detection
-    print('🔍 Scanning for USB printers...');
 
     // Simulate finding some USB printers (replace with actual USB scanning logic)
     List<Map<String, dynamic>> mockUSBPrinters = [
@@ -72,15 +66,12 @@ class PrinterRepository {
     // Simulate scanning delay
     await Future.delayed(const Duration(seconds: 2));
 
-    print('✅ Found ${mockUSBPrinters.length} USB printers');
     return mockUSBPrinters;
   }
 
   Future<List<Map<String, dynamic>>> scanBackendPrinters(
     String? locationId,
   ) async {
-    print('=== Scanning Backend Printers (Repository) ===');
-
     final queryParams = locationId != null
         ? '?location_id=$locationId&type=printer'
         : '?type=printer';
@@ -93,7 +84,6 @@ class PrinterRepository {
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
       final printers = List<Map<String, dynamic>>.from(data['printers'] ?? []);
-      print('✅ Found ${printers.length} printers from backend');
       return printers;
     } else {
       throw Exception('Failed to scan printers: ${response.statusCode}');
@@ -103,9 +93,6 @@ class PrinterRepository {
   Future<Map<String, dynamic>> registerPrinter(
     Map<String, dynamic> printerData,
   ) async {
-    print('=== Registering Printer (Repository) ===');
-    print('Printer data: $printerData');
-
     // For USB printers, check accessibility before registering
     if (printerData['type'] == 'usb') {
       final isAccessible = await _checkUSBPrinterAccessibility(printerData);
@@ -130,8 +117,6 @@ class PrinterRepository {
       'connection_details': printerData['connection_details'],
     };
 
-    print('Sending to backend: $backendPrinterData');
-
     final response = await http.post(
       Uri.parse('$_baseUrl/devices/register/printer'),
       headers: {
@@ -143,7 +128,6 @@ class PrinterRepository {
 
     if (response.statusCode == 201) {
       final data = json.decode(response.body);
-      print('✅ Printer registered successfully: ${data['device_id']}');
       return data;
     } else {
       throw Exception(
@@ -153,12 +137,8 @@ class PrinterRepository {
   }
 
   Future<Map<String, dynamic>> testPrinter(Map<String, dynamic> printer) async {
-    print('=== Testing Printer (Repository) ===');
-    print('Testing printer: ${printer['name']}');
-
     // For USB printers, we can test locally
     if (printer['type'] == 'usb') {
-      print('✅ USB printer test successful (local test)');
       return {
         'success': true,
         'message':
@@ -193,7 +173,6 @@ class PrinterRepository {
 
       if (testResponse.statusCode == 200) {
         final data = json.decode(testResponse.body);
-        print('✅ Printer test successful: ${data['message']}');
         return data;
       } else {
         throw Exception('Printer test failed: ${testResponse.statusCode}');
@@ -206,8 +185,6 @@ class PrinterRepository {
   }
 
   Future<List<dynamic>> scanBluetoothDevices() async {
-    print('=== Scanning Bluetooth Devices (Repository) ===');
-
     // Check if we're on mobile platform
     final isRunningOnMobile = Platform.isAndroid || Platform.isIOS;
     if (!isRunningOnMobile) {
@@ -237,13 +214,10 @@ class PrinterRepository {
     // Stop scanning
     await fbp.FlutterBluePlus.stopScan();
 
-    print('✅ Found ${devices.length} Bluetooth devices');
     return devices;
   }
 
   Future<void> connectBluetoothDevice(dynamic device) async {
-    print('=== Connecting Bluetooth Device (Repository) ===');
-
     // Check platform support
     if (await fbp.FlutterBluePlus.isSupported == false) {
       throw UnsupportedError('Bluetooth not supported on this platform');
@@ -257,22 +231,17 @@ class PrinterRepository {
 
     // Connect to device
     await device.connect(timeout: const Duration(seconds: 10));
-    print('✅ Connected to ${device.platformName}');
   }
 
   Future<void> disconnectBluetoothDevice() async {
-    print('=== Disconnecting Bluetooth Device (Repository) ===');
     // Note: This would need to track the connected device
     // For now, we'll just log the action
-    print('✅ Bluetooth device disconnected');
   }
 
   Future<bool> _checkUSBPrinterAccessibility(
     Map<String, dynamic> printerData,
   ) async {
     try {
-      print('=== Checking USB Printer Accessibility ===');
-
       final vendorId =
           printerData['vendor_id']?.toString().replaceFirst('0x', '') ?? '';
       final productId =
@@ -280,15 +249,12 @@ class PrinterRepository {
 
       // Basic validation
       if (vendorId.isEmpty || productId.isEmpty) {
-        print('❌ Missing vendor or product ID');
         return false;
       }
 
       // For now, assume USB printers found in scan are accessible
-      print('✅ USB printer appears accessible');
       return true;
     } catch (e) {
-      print('❌ Error checking USB printer accessibility: $e');
       return false;
     }
   }

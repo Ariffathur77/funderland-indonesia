@@ -14,7 +14,9 @@ class DeviceTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         color: isSelected ? Colors.orange.shade100 : Colors.white,
         boxShadow: isSelected
+            // ignore: deprecated_member_use
             ? [BoxShadow(color: Colors.orange.withOpacity(0.3), blurRadius: 8)]
+            // ignore: deprecated_member_use
             : [BoxShadow(color: Colors.grey.withOpacity(0.1), blurRadius: 4)],
       ),
       child: ListTile(
@@ -38,9 +40,7 @@ class DeviceTile extends StatelessWidget {
         selectedColor: Colors.white,
         selectedTileColor: Colors.transparent,
         onTap: onTap,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }

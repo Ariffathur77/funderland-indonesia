@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -79,7 +80,7 @@ class _EventFormState extends State<EventForm> {
     super.dispose();
   }
 
-  void _submitForm() {
+  void _submitForm() async {
     if (!_formKey.currentState!.validate()) return;
 
     final categoryState = context.read<CategoryBloc>().state;
@@ -112,6 +113,15 @@ class _EventFormState extends State<EventForm> {
       );
       return;
     }
+    if (_bannerImageFile != null) {
+      if (kIsWeb) {
+        // On web, we can't check file existence directly
+      } else {
+        // On mobile, check file existence
+        final exists = await _bannerImageFile!.exists();
+        if (exists) {}
+      }
+    } else {}
 
     final eventToSubmit = EventManagement(
       id: widget.event?.id ?? 0,
@@ -139,16 +149,43 @@ class _EventFormState extends State<EventForm> {
       devices: selectedDevices,
     );
 
+    // ignore: use_build_context_synchronously
     Navigator.of(context).pop(eventToSubmit);
   }
 
   Future<void> _pickImage() async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
-    if (pickedFile != null) {
-      setState(() {
-        _bannerImageFile = File(pickedFile.path);
-      });
+    try {
+      final picker = ImagePicker();
+      final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+
+      if (pickedFile != null) {
+        if (kIsWeb) {
+          // For web, we can't use File() directly
+          setState(() {
+            _bannerImageFile = File(pickedFile.path); // This will be a blob URL
+          });
+        } else {
+          // For mobile, check file exists
+          final file = File(pickedFile.path);
+          final exists = await file.exists();
+          if (exists) {
+            await file.length();
+            setState(() {
+              _bannerImageFile = file;
+            });
+          } else {
+            // ignore: use_build_context_synchronously
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('File gambar tidak ditemukan')),
+            );
+          }
+        }
+      } else {}
+    } catch (e) {
+      ScaffoldMessenger.of(
+        // ignore: use_build_context_synchronously
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error memilih gambar: $e')));
     }
   }
 
@@ -167,6 +204,62 @@ class _EventFormState extends State<EventForm> {
           _endDate = picked;
         }
       });
+
+      // Auto-adjust prices based on selected dates
+      _updatePricesBasedOnDates();
+    }
+  }
+
+  void _updatePricesBasedOnDates() {
+    if (_startDate != null && _endDate != null) {
+      // Check if event spans weekend days (Saturday or Sunday)
+      bool hasWeekendDays = false;
+      DateTime current = _startDate!;
+      while (current.isBefore(_endDate!.add(const Duration(days: 1)))) {
+        // Saturday = 6, Sunday = 7 in Dart DateTime.weekday
+        if (current.weekday == 6 || current.weekday == 7) {
+          hasWeekendDays = true;
+          break;
+        }
+        current = current.add(const Duration(days: 1));
+      }
+
+      // If event includes weekend days, set weekend prices as default
+      if (hasWeekendDays && !_isEditMode) {
+        _ticketPriceController.text = '500000'; // Weekend price
+        _weekendPriceController.text = '500000'; // Same for weekend field
+        _companionPriceController.text = '250000'; // Weekend companion
+        _companionWeekendPriceController.text =
+            '250000'; // Same for weekend companion
+      } else if (!_isEditMode) {
+        // Default to weekday prices
+        _ticketPriceController.text = '300000'; // Weekday price
+        _weekendPriceController.text = '500000'; // Weekend price
+        _companionPriceController.text = '150000'; // Weekday companion
+        _companionWeekendPriceController.text = '250000'; // Weekend companion
+      }
+    }
+  }
+
+  String _getPriceInfoText() {
+    if (_startDate == null || _endDate == null) return '';
+
+    // Check if event spans weekend days
+    bool hasWeekendDays = false;
+    DateTime current = _startDate!;
+    while (current.isBefore(_endDate!.add(const Duration(days: 1)))) {
+      if (current.weekday == 6 || current.weekday == 7) {
+        // Saturday = 6, Sunday = 7
+        hasWeekendDays = true;
+        break;
+      }
+      current = current.add(const Duration(days: 1));
+    }
+
+    if (hasWeekendDays) {
+      return 'Event ini mencakup hari weekend (Sabtu/Minggu). Harga otomatis disesuaikan ke tarif weekend.';
+    } else {
+      return 'Event ini hanya di hari kerja (Senin-Jumat). Harga menggunakan tarif weekday.';
     }
   }
 
@@ -273,6 +366,36 @@ class _EventFormState extends State<EventForm> {
                     _endDate,
                     () => _pickDate(false),
                   ),
+                  if (_startDate != null && _endDate != null)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.blue.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.blue.shade200),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            color: Colors.blue.shade600,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _getPriceInfoText(),
+                              style: TextStyle(
+                                color: Colors.blue.shade800,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   const SizedBox(height: 8),
 
                   _buildCategoryDropdown(),
@@ -296,12 +419,19 @@ class _EventFormState extends State<EventForm> {
                   if (_bannerImageFile != null)
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.file(
-                        _bannerImageFile!,
-                        height: 120,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                      ),
+                      child: kIsWeb
+                          ? Image.network(
+                              _bannerImageFile!.path,
+                              height: 120,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                            )
+                          : Image.file(
+                              _bannerImageFile!,
+                              height: 120,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                            ),
                     ),
 
                   OutlinedButton.icon(

@@ -146,23 +146,12 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Image.network(
-                    Gambar.bg,
-                    height: 40,
-                    errorBuilder: (c, e, s) => const Icon(
-                      Icons.celebration,
-                      color: Colors.orange,
-                      size: 40,
-                    ),
-                  ),
+
+                  child: Image.asset(Gambar.bg, height: 40),
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  user.name,
+                  user.role.name == 'Super Admin' ? 'Super Admin' : user.name,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 18,
@@ -173,6 +162,7 @@ class _HomePageState extends State<HomePage> {
                 Text(
                   user.email,
                   style: TextStyle(
+                    // ignore: deprecated_member_use
                     color: Colors.white.withOpacity(0.9),
                     fontSize: 14,
                   ),
@@ -187,40 +177,49 @@ class _HomePageState extends State<HomePage> {
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
-              if (user.hasPermission('dashboard:view'))
-                DashboardTile(
-                  isSelected: selectedMenu == "Dashboard",
-                  onTap: () => changeMenu("Dashboard"),
-                ),
-              if (user.hasPermission('event:manage') ||
-                  user.hasPermission('event_category:manage') ||
-                  user.hasPermission('event_location:manage'))
-                EventTile(
-                  selectedMenu: selectedMenu,
-                  onSelect: (menu) => changeMenu(menu),
-                ),
-              if (user.hasPermission('transaction:create') ||
-                  user.hasPermission('transaction:read'))
+              // For cashier role, only show transaction menu
+              if (user.role.name.toLowerCase() == 'kasir')
                 TransaksiTile(
                   selectedMenu: selectedMenu,
                   onSelect: (menu) => changeMenu(menu),
-                ),
-              if (user.hasPermission('report:view'))
-                LaporanTile(
-                  selectedMenu: selectedMenu,
-                  onSelect: (menu) => changeMenu(menu),
-                ),
-              if (user.hasPermission('user:manage') ||
-                  user.hasPermission('role:manage'))
-                PenggunaTile(
-                  selectedMenu: selectedMenu,
-                  onSelect: (menu) => changeMenu(menu),
-                ),
-              if (user.hasPermission('device:manage'))
-                DeviceTile(
-                  isSelected: selectedMenu == "Device",
-                  onTap: () => changeMenu("Device"),
-                ),
+                )
+              else ...[
+                // For other roles, show all menus based on permissions
+                if (user.hasPermission('dashboard:view'))
+                  DashboardTile(
+                    isSelected: selectedMenu == "Dashboard",
+                    onTap: () => changeMenu("Dashboard"),
+                  ),
+                if (user.hasPermission('event:manage') ||
+                    user.hasPermission('event_category:manage') ||
+                    user.hasPermission('event_location:manage'))
+                  EventTile(
+                    selectedMenu: selectedMenu,
+                    onSelect: (menu) => changeMenu(menu),
+                  ),
+                if (user.hasPermission('transaction:create') ||
+                    user.hasPermission('transaction:read'))
+                  TransaksiTile(
+                    selectedMenu: selectedMenu,
+                    onSelect: (menu) => changeMenu(menu),
+                  ),
+                if (user.hasPermission('report:view'))
+                  LaporanTile(
+                    selectedMenu: selectedMenu,
+                    onSelect: (menu) => changeMenu(menu),
+                  ),
+                if (user.hasPermission('user:manage') ||
+                    user.hasPermission('role:manage'))
+                  PenggunaTile(
+                    selectedMenu: selectedMenu,
+                    onSelect: (menu) => changeMenu(menu),
+                  ),
+                if (user.hasPermission('device:manage'))
+                  DeviceTile(
+                    isSelected: selectedMenu == "Device",
+                    onTap: () => changeMenu("Device"),
+                  ),
+              ],
               const Divider(height: 24, thickness: 1),
               PengaturanTile(
                 isSelected: selectedMenu == "Pengaturan",
@@ -276,24 +275,30 @@ class _HomePageState extends State<HomePage> {
 
     // Set default menu
     if (selectedMenu.isEmpty) {
-      if (user.hasPermission('dashboard:view')) {
-        selectedMenu = "Dashboard";
-      } else if (user.hasPermission('report:view')) {
-        selectedMenu = "Laporan Penjualan";
-      } else if (user.hasPermission('transaction:create') ||
-          user.hasPermission('transaction:read')) {
+      // For cashier role, always start with transaction menu
+      if (user.role.name.toLowerCase() == 'kasir') {
         selectedMenu = "Penjualan Tiket";
-      } else if (user.hasPermission('event:manage') ||
-          user.hasPermission('event_category:manage') ||
-          user.hasPermission('event_location:manage')) {
-        selectedMenu = "Management Event";
-      } else if (user.hasPermission('user:manage') ||
-          user.hasPermission('role:manage')) {
-        selectedMenu = "Hak Akses";
-      } else if (user.hasPermission('device:manage')) {
-        selectedMenu = "Device";
       } else {
-        selectedMenu = "Dashboard";
+        // For other roles, use permission-based default
+        if (user.hasPermission('dashboard:view')) {
+          selectedMenu = "Dashboard";
+        } else if (user.hasPermission('report:view')) {
+          selectedMenu = "Laporan Penjualan";
+        } else if (user.hasPermission('transaction:create') ||
+            user.hasPermission('transaction:read')) {
+          selectedMenu = "Penjualan Tiket";
+        } else if (user.hasPermission('event:manage') ||
+            user.hasPermission('event_category:manage') ||
+            user.hasPermission('event_location:manage')) {
+          selectedMenu = "Management Event";
+        } else if (user.hasPermission('user:manage') ||
+            user.hasPermission('role:manage')) {
+          selectedMenu = "Hak Akses";
+        } else if (user.hasPermission('device:manage')) {
+          selectedMenu = "Device";
+        } else {
+          selectedMenu = "Dashboard";
+        }
       }
     }
 
@@ -301,8 +306,10 @@ class _HomePageState extends State<HomePage> {
       key: _scaffoldKey,
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
+        automaticallyImplyLeading: isMobile ? true : false,
         backgroundColor: Colors.white,
         elevation: isMobile ? 1 : 2,
+        // ignore: deprecated_member_use
         shadowColor: Colors.grey.withOpacity(0.3),
         centerTitle: isMobile,
         title: Row(
@@ -310,26 +317,14 @@ class _HomePageState extends State<HomePage> {
           children: [
             Container(
               padding: EdgeInsets.all(isMobile ? 6 : 8),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(isMobile ? 8 : 12),
-              ),
-              child: Image.network(
-                Gambar.bg,
-                height: isMobile ? 20 : 24,
-                errorBuilder: (c, e, s) => Icon(
-                  Icons.celebration,
-                  color: Colors.orange,
-                  size: isMobile ? 20 : 24,
-                ),
-              ),
+              child: Image.asset(Gambar.bg, height: isMobile ? 32 : 40),
             ),
             SizedBox(width: isMobile ? 8 : 12),
           ],
         ),
         actions: isDesktop
             ? [
-                // Wrap HoverMenu dalam Expanded atau Flexible untuk menghindari overflow
+                // For cashier role, show only transaction menu
                 Flexible(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -339,6 +334,7 @@ class _HomePageState extends State<HomePage> {
                         HoverMenu(
                           selectedMenu: selectedMenu,
                           onMenuSelected: changeMenu,
+                          userRole: user.role.name,
                         ),
                       ],
                     ),

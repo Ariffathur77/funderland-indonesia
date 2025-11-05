@@ -1,17 +1,61 @@
+// ignore_for_file: file_names
+
 import 'package:flutter/material.dart';
 
 class HoverMenu extends StatelessWidget {
   final String selectedMenu;
   final Function(String) onMenuSelected;
+  final String? userRole; // Add user role parameter
 
   const HoverMenu({
     super.key,
     required this.selectedMenu,
     required this.onMenuSelected,
+    this.userRole,
   });
 
   @override
   Widget build(BuildContext context) {
+    // For cashier role, show transaction submenu and settings menus
+    if (userRole?.toLowerCase() == 'kasir') {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              // ignore: deprecated_member_use
+              color: Colors.grey.withOpacity(0.2),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _HoverMenuItem(
+              title: "Transaksi",
+              icon: Icons.payment,
+              submenu: ["Penjualan Tiket", "Riwayat Penjualan"],
+              selectedMenu: selectedMenu,
+              onSelected: onMenuSelected,
+            ),
+            const SizedBox(width: 12),
+            _HoverMenuItem(
+              title: "Pengaturan",
+              icon: Icons.settings,
+              submenu: ["Pengaturan", "Ganti password", "Term & Condition"],
+              selectedMenu: selectedMenu,
+              onSelected: onMenuSelected,
+            ),
+          ],
+        ),
+      );
+    }
+
+    // For other roles, show all menus
     final menus = [
       {"title": "Dashboard", "icon": Icons.home},
       {
@@ -51,6 +95,7 @@ class HoverMenu extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
+            // ignore: deprecated_member_use
             color: Colors.grey.withOpacity(0.2),
             blurRadius: 8,
             offset: const Offset(0, 2),
@@ -195,6 +240,7 @@ class _HoverMenuItemState extends State<_HoverMenuItem> {
                 const SizedBox(width: 4),
                 Icon(
                   Icons.arrow_drop_down,
+                  // ignore: deprecated_member_use
                   color: activeColor.withOpacity(0.7),
                   size: 20,
                 ),

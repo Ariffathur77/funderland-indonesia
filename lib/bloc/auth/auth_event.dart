@@ -11,9 +11,9 @@ class AuthAppStarted extends AuthEvent {}
 class LogoutRequested extends AuthEvent {}
 
 class AuthLoginRequested extends AuthEvent {
-  final String phone;
+  final String username;
   final String password;
-  const AuthLoginRequested({required this.phone, required this.password});
+  const AuthLoginRequested({required this.username, required this.password});
 }
 
 class AuthRegisterRequested extends AuthEvent {

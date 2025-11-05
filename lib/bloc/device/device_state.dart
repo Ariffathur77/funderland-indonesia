@@ -37,3 +37,12 @@ class DeviceOperationSuccess extends DeviceState {
   @override
   List<Object?> get props => [message];
 }
+
+class DevicePrintersScanned extends DeviceState {
+  final List<Map<String, dynamic>> printers;
+
+  const DevicePrintersScanned({required this.printers});
+
+  @override
+  List<Object?> get props => [printers];
+}

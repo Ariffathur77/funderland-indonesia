@@ -16,13 +16,13 @@ class EventManagement extends Equatable {
 
   // Mapping snake_case dari JSON ke camelCase di Dart
   @JsonKey(name: 'ticket_price')
-  final int ticketPrice;
+  final int? ticketPrice;
 
   @JsonKey(name: 'weekend_price')
   final int? weekendPrice;
 
   @JsonKey(name: 'companion_ticket_price')
-  final int companionTicketPrice;
+  final int? companionTicketPrice;
 
   @JsonKey(name: 'companion_weekend_price')
   final int? companionWeekendPrice;

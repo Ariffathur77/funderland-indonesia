@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:timezone/data/latest.dart' as tz;
 
 // Blocs
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
-import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/bloc/booking/booking_bloc.dart';
 import 'package:funderland_indonesia/bloc/dashboard/dashboard_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
@@ -22,6 +24,7 @@ import 'package:funderland_indonesia/bloc/printer/printer_bloc.dart';
 // Repositories
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/repositories/auth_repository.dart';
+import 'package:funderland_indonesia/repositories/customer_auth_repository.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/repositories/dashboard_repository.dart';
 import 'package:funderland_indonesia/repositories/device_repository.dart';
@@ -33,7 +36,6 @@ import 'package:funderland_indonesia/repositories/user_repository.dart';
 import 'package:funderland_indonesia/repositories/printer_repository.dart';
 
 // Screens
-import 'package:funderland_indonesia/screens/home/home_page.dart';
 import 'package:funderland_indonesia/screens/landing_page.dart';
 
 Future<void> main() async {
@@ -45,6 +47,9 @@ Future<void> main() async {
   // 🌏 Lokal Indonesia
   await initializeDateFormatting('id_ID', null);
 
+  // 🕐 Initialize timezone database
+  tz.initializeTimeZones();
+
   // 🚀 Jalankan aplikasi
   runApp(
     RepositoryProvider(
@@ -54,6 +59,10 @@ Future<void> main() async {
           RepositoryProvider(
             create: (context) =>
                 AuthRepository(apiClient: context.read<ApiClient>()),
+          ),
+          RepositoryProvider(
+            create: (context) =>
+                CustomerAuthRepository(apiClient: context.read<ApiClient>()),
           ),
           RepositoryProvider(
             create: (context) =>
@@ -100,6 +109,16 @@ Future<void> main() async {
               create: (context) =>
                   AuthBloc(authRepository: context.read<AuthRepository>())
                     ..add(AuthAppStarted()),
+            ),
+            BlocProvider(
+              create: (context) => CustomerAuthBloc(
+                customerAuthRepository: context.read<CustomerAuthRepository>(),
+              ),
+            ),
+            BlocProvider(
+              create: (context) => CustomerSalesHistoryBloc(
+                customerAuthRepository: context.read<CustomerAuthRepository>(),
+              ),
             ),
             BlocProvider(
               create: (context) => RoleManagementBloc(
@@ -184,17 +203,7 @@ class MyApp extends StatelessWidget {
           ),
         ),
       ),
-      home: BlocBuilder<AuthBloc, AuthState>(
-        builder: (context, state) {
-          if (state is AuthAuthenticated ||
-              state is AuthPasswordChangeSuccess ||
-              state is AuthPasswordChangeFailure) {
-            return const HomePage();
-          } else {
-            return const LandingPage();
-          }
-        },
-      ),
+      home: const LandingPage(),
     );
   }
 }

@@ -17,17 +17,28 @@ class ManagementEventContent extends StatefulWidget {
   State<ManagementEventContent> createState() => _ManagementEventContentState();
 }
 
-class _ManagementEventContentState extends State<ManagementEventContent> {
+class _ManagementEventContentState extends State<ManagementEventContent>
+    with TickerProviderStateMixin {
   final _searchController = TextEditingController();
   Timer? _debounce;
   bool _isSearching = false;
   bool _isSearchLoading = false;
   int? _selectedLocationId;
   String? _selectedSortBy;
+  late AnimationController _fadeController;
+  late Animation<double> _fadeAnimation;
 
   @override
   void initState() {
     super.initState();
+    _fadeController = AnimationController(
+      duration: const Duration(milliseconds: 800),
+      vsync: this,
+    );
+    _fadeAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _fadeController, curve: Curves.easeOut));
     context.read<EventManagementBloc>().add(const LoadEvents());
     context.read<CategoryBloc>().add(FetchCategories());
     context.read<EventLocationBloc>().add(FetchLocations());
@@ -36,6 +47,7 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
 
   @override
   void dispose() {
+    _fadeController.dispose();
     _searchController.dispose();
     _debounce?.cancel();
     super.dispose();
@@ -91,11 +103,13 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
 
     if (result != null && mounted) {
       if (event != null) {
+        // ignore: use_build_context_synchronously
         context.read<EventManagementBloc>().add(
           UpdateEvent(id: event.id, event: result),
         );
         _showSuccessSnackbar('Berhasil!', 'Event telah berhasil diperbarui.');
       } else {
+        // ignore: use_build_context_synchronously
         context.read<EventManagementBloc>().add(CreateEvent(event: result));
         _showSuccessSnackbar(
           'Luar Biasa!',
@@ -157,69 +171,82 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
               setState(() {
                 _isSearchLoading = false;
               });
+              _fadeController.forward();
             }
           },
-          child: Scaffold(
-            appBar: isMobile
-                ? (_isSearching ? _buildSearchAppBar() : _buildNormalAppBar())
-                : null,
-            body: RefreshIndicator(
-              onRefresh: () async {
-                setState(() {
-                  _searchController.clear();
-                  _selectedLocationId = null;
-                  _selectedSortBy = null;
-                });
-                context.read<EventManagementBloc>().add(const LoadEvents());
-              },
-              child: Column(
-                children: [
-                  if (!isMobile) _buildDesktopHeader(context),
-                  Expanded(
-                    child:
-                        BlocBuilder<EventManagementBloc, EventManagementState>(
-                          builder: (context, state) {
-                            if (state is EventManagementLoaded) {
-                              if (state.events.isEmpty) {
-                                return const Center(
-                                  child: Text("Tidak ada event ditemukan."),
-                                );
-                              }
-                              return SingleChildScrollView(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(24.0),
-                                  child: Wrap(
-                                    spacing: 24,
-                                    runSpacing: 24,
-                                    children: state.events.map((event) {
-                                      return _EventCard(
-                                        event: event,
-                                        onEdit: () => _openEventForm(
-                                          context,
-                                          event: event,
-                                        ),
-                                        onDelete: () =>
-                                            _confirmDelete(context, event),
-                                      );
-                                    }).toList(),
-                                  ),
-                                ),
-                              );
-                            }
-                            if (state is EventManagementError) {
-                              return Center(
-                                child: Text(
-                                  "Gagal memuat data: ${state.message}",
-                                ),
-                              );
-                            }
-                            return const Center(
-                              child: CircularProgressIndicator(),
-                            );
-                          },
-                        ),
-                  ),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.orange.shade50,
+                  Colors.white,
+                  Colors.blue.shade50,
                 ],
+              ),
+            ),
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: isMobile
+                  ? (_isSearching ? _buildSearchAppBar() : _buildNormalAppBar())
+                  : null,
+              body: RefreshIndicator(
+                onRefresh: () async {
+                  setState(() {
+                    _searchController.clear();
+                    _selectedLocationId = null;
+                    _selectedSortBy = null;
+                  });
+                  context.read<EventManagementBloc>().add(const LoadEvents());
+                },
+                child: Column(
+                  children: [
+                    if (!isMobile) _buildDesktopHeader(context),
+                    Expanded(
+                      child: FadeTransition(
+                        opacity: _fadeAnimation,
+                        child:
+                            BlocBuilder<
+                              EventManagementBloc,
+                              EventManagementState
+                            >(
+                              builder: (context, state) {
+                                if (state is EventManagementLoaded) {
+                                  if (state.events.isEmpty) {
+                                    return _buildEmptyState();
+                                  }
+                                  return SingleChildScrollView(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(24.0),
+                                      child: Wrap(
+                                        spacing: 24,
+                                        runSpacing: 24,
+                                        children: state.events.map((event) {
+                                          return _EventCard(
+                                            event: event,
+                                            onEdit: () => _openEventForm(
+                                              context,
+                                              event: event,
+                                            ),
+                                            onDelete: () =>
+                                                _confirmDelete(context, event),
+                                          );
+                                        }).toList(),
+                                      ),
+                                    ),
+                                  );
+                                }
+                                if (state is EventManagementError) {
+                                  return _buildErrorState(state.message);
+                                }
+                                return _buildLoadingState();
+                              },
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -230,24 +257,57 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
 
   AppBar _buildNormalAppBar() {
     return AppBar(
-      title: const Text("Manajemen Event"),
+      title: Text(
+        "Manajemen Event",
+        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 18),
+      ),
       backgroundColor: Colors.white,
       foregroundColor: Colors.black,
-      elevation: 1,
-      actions: [
-        IconButton(
-          tooltip: "Tambah Event",
-          icon: const Icon(Icons.add_circle_outline),
-          onPressed: () => _openEventForm(context),
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      automaticallyImplyLeading: false,
+      flexibleSpace: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Colors.white, Colors.grey.shade50],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ),
         ),
-        IconButton(
-          tooltip: "Cari Event",
-          icon: const Icon(Icons.search),
-          onPressed: () {
-            setState(() {
-              _isSearching = true;
-            });
-          },
+      ),
+      actions: [
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Colors.orange.shade400, Colors.orange.shade600],
+            ),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: IconButton(
+            tooltip: "Tambah Event",
+            icon: const Icon(Icons.add, color: Colors.white, size: 20),
+            onPressed: () => _openEventForm(context),
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Colors.blue.shade400, Colors.blue.shade600],
+            ),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: IconButton(
+            tooltip: "Cari Event",
+            icon: const Icon(Icons.search, color: Colors.white, size: 20),
+            onPressed: () {
+              setState(() {
+                _isSearching = true;
+              });
+            },
+          ),
         ),
       ],
     );
@@ -258,16 +318,6 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
       backgroundColor: Colors.white,
       foregroundColor: Colors.black,
       elevation: 1,
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back),
-        onPressed: () {
-          setState(() {
-            _isSearching = false;
-            _searchController.clear();
-          });
-          context.read<EventManagementBloc>().add(const LoadEvents());
-        },
-      ),
       title: Row(
         children: [
           Expanded(
@@ -308,137 +358,429 @@ class _ManagementEventContentState extends State<ManagementEventContent> {
             ),
         ],
       ),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () {
+            setState(() {
+              _isSearching = false;
+              _searchController.clear();
+            });
+            context.read<EventManagementBloc>().add(const LoadEvents());
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLoadingState() {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.all(32),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Colors.white, Colors.grey.shade50],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              // ignore: deprecated_member_use
+              color: Colors.orange.withOpacity(0.1),
+              spreadRadius: 4,
+              blurRadius: 16,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.orange.shade400, Colors.orange.shade600],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(40),
+              ),
+              child: const Icon(Icons.event, color: Colors.white, size: 40),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Memuat Event...',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w500,
+                color: Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: 40,
+              height: 40,
+              child: CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  Colors.orange.shade600,
+                ),
+                strokeWidth: 3,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.all(48),
+        margin: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Colors.white, Colors.grey.shade50],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              // ignore: deprecated_member_use
+              color: Colors.grey.withOpacity(0.1),
+              spreadRadius: 4,
+              blurRadius: 16,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.grey.shade400, Colors.grey.shade600],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(40),
+              ),
+              child: const Icon(
+                Icons.event_busy,
+                color: Colors.white,
+                size: 40,
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Belum Ada Event',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey.shade800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Tambahkan event pertama Anda untuk memulai',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 24),
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.orange.shade400, Colors.orange.shade600],
+                ),
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    // ignore: deprecated_member_use
+                    color: Colors.orange.withOpacity(0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: ElevatedButton.icon(
+                onPressed: () => _openEventForm(context),
+                icon: const Icon(Icons.add, color: Colors.white),
+                label: const Text('Tambah Event Pertama'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  shadowColor: Colors.transparent,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorState(String message) {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.all(32),
+        margin: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Colors.white, Colors.grey.shade50],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              // ignore: deprecated_member_use
+              color: Colors.red.withOpacity(0.1),
+              spreadRadius: 4,
+              blurRadius: 16,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.red.shade400, Colors.red.shade600],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(40),
+              ),
+              child: const Icon(
+                Icons.error_outline,
+                color: Colors.white,
+                size: 40,
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Terjadi Kesalahan',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey.shade800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 24),
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.orange.shade400, Colors.orange.shade600],
+                ),
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    // ignore: deprecated_member_use
+                    color: Colors.orange.withOpacity(0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  context.read<EventManagementBloc>().add(const LoadEvents());
+                },
+                icon: const Icon(Icons.refresh, color: Colors.white),
+                label: const Text('Coba Lagi'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  shadowColor: Colors.transparent,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildDesktopHeader(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(16.0),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 200,
-            child: DropdownButtonFormField<String>(
-              initialValue: _selectedSortBy,
-              hint: const Text("Urutkan Harga"),
-              items: const [
-                DropdownMenuItem(
-                  value: 'price_desc',
-                  child: Text("Tinggi ke Rendah"),
-                ),
-                DropdownMenuItem(
-                  value: 'price_asc',
-                  child: Text("Rendah ke Tinggi"),
-                ),
-              ],
-              onChanged: (value) {
-                setState(() {
-                  _selectedSortBy = value;
-                });
-                _applyFilters();
-              },
-              decoration: InputDecoration(
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          BlocBuilder<EventLocationBloc, EventLocationState>(
-            builder: (context, state) {
-              if (state is LocationLoaded) {
-                return SizedBox(
-                  width: 200,
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _selectedLocationId,
-                    hint: const Text("Filter Lokasi"),
-                    items: [
-                      const DropdownMenuItem<int>(
-                        value: null,
-                        child: Text("Semua Lokasi"),
-                      ),
-                      ...state.locations.map((loc) {
-                        return DropdownMenuItem(
-                          value: loc.id,
-                          child: Text(loc.name),
-                        );
-                      }),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedLocationId = value;
-                      });
-                      _applyFilters();
-                    },
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isVeryWide = constraints.maxWidth > 1200;
+          return Column(
+            children: [
+              // First row: Sort and Location filters
+              Row(
+                children: [
+                  SizedBox(
+                    width: isVeryWide ? 200 : 160,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _selectedSortBy,
+                      hint: const Text("Urutkan Harga"),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'price_desc',
+                          child: Text("Tinggi ke Rendah"),
+                        ),
+                        DropdownMenuItem(
+                          value: 'price_asc',
+                          child: Text("Rendah ke Tinggi"),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        setState(() {
+                          _selectedSortBy = value;
+                        });
+                        _applyFilters();
+                      },
+                      decoration: InputDecoration(
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                        ),
                       ),
                     ),
                   ),
-                );
-              }
-              return const SizedBox(
-                width: 200,
-                child: Text("Memuat lokasi..."),
-              );
-            },
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: "Cari event...",
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                suffixIcon: _isSearchLoading
-                    ? Container(
-                        width: 20,
-                        height: 20,
-                        padding: const EdgeInsets.all(2),
-                        child: const CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          if (_searchController.text.isNotEmpty) {
-                            _searchController.clear();
-                            _applyFilters();
-                          }
-                        },
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: BlocBuilder<EventLocationBloc, EventLocationState>(
+                      builder: (context, state) {
+                        if (state is LocationLoaded) {
+                          return DropdownButtonFormField<int>(
+                            initialValue: _selectedLocationId,
+                            hint: const Text("Filter Lokasi"),
+                            items: [
+                              const DropdownMenuItem<int>(
+                                value: null,
+                                child: Text("Semua Lokasi"),
+                              ),
+                              ...state.locations.map((loc) {
+                                return DropdownMenuItem(
+                                  value: loc.id,
+                                  child: Text(loc.name),
+                                );
+                              }),
+                            ],
+                            onChanged: (value) {
+                              setState(() {
+                                _selectedLocationId = value;
+                              });
+                              _applyFilters();
+                            },
+                            decoration: InputDecoration(
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                            ),
+                          );
+                        }
+                        return const Text("Memuat lokasi...");
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // Second row: Search and Add button
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      decoration: InputDecoration(
+                        hintText: "Cari event...",
+                        prefixIcon: const Icon(Icons.search),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        suffixIcon: _isSearchLoading
+                            ? Container(
+                                width: 20,
+                                height: 20,
+                                padding: const EdgeInsets.all(2),
+                                child: const CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : IconButton(
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  if (_searchController.text.isNotEmpty) {
+                                    _searchController.clear();
+                                    _applyFilters();
+                                  }
+                                },
+                              ),
                       ),
+                      onChanged: (query) {
+                        if (_debounce?.isActive ?? false) _debounce!.cancel();
+                        _debounce = Timer(
+                          const Duration(milliseconds: 500),
+                          () {
+                            _applyFilters();
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  ElevatedButton.icon(
+                    onPressed: () => _openEventForm(context),
+                    icon: const Icon(Icons.add),
+                    label: const Text("Tambah Event"),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 16,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      backgroundColor: Theme.of(context).primaryColor,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ],
               ),
-              onChanged: (query) {
-                if (_debounce?.isActive ?? false) _debounce!.cancel();
-                _debounce = Timer(const Duration(milliseconds: 500), () {
-                  _applyFilters();
-                });
-              },
-            ),
-          ),
-          const SizedBox(width: 16),
-          ElevatedButton.icon(
-            onPressed: () => _openEventForm(context),
-            icon: const Icon(Icons.add),
-            label: const Text("Tambah Event"),
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              backgroundColor: Theme.of(context).primaryColor,
-              foregroundColor: Colors.white,
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -459,104 +801,460 @@ class _EventCard extends StatelessWidget {
     return DateFormat('d MMM yyyy', 'id_ID').format(date);
   }
 
+  String _getDisplayPrice(EventManagement event) {
+    // Check if event spans weekend days
+    bool hasWeekendDays = false;
+    DateTime current = event.startDate;
+    while (current.isBefore(event.endDate.add(const Duration(days: 1)))) {
+      if (current.weekday == 6 || current.weekday == 7) {
+        // Saturday = 6, Sunday = 7
+        hasWeekendDays = true;
+        break;
+      }
+      current = current.add(const Duration(days: 1));
+    }
+
+    // Display weekend price if event includes weekend days
+    final priceToShow = hasWeekendDays ? event.weekendPrice : event.ticketPrice;
+
+    return NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp ',
+      decimalDigits: 0,
+    ).format(priceToShow);
+  }
+
   @override
   Widget build(BuildContext context) {
     final imageUrl = event.bannerImage;
 
-    return SizedBox(
+    return Container(
       width: 320,
-      child: Card(
-        margin: EdgeInsets.zero,
-        elevation: 5,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.white, Colors.grey.shade50],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            // ignore: deprecated_member_use
+            color: Colors.grey.withOpacity(0.2),
+            spreadRadius: 2,
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Image Section with Gradient Overlay
             Stack(
               children: [
                 if (imageUrl != null && imageUrl.isNotEmpty)
-                  Image.network(
-                    imageUrl,
-                    height: 180,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) =>
-                        _buildImagePlaceholder(),
-                    loadingBuilder: (context, child, loadingProgress) {
-                      if (loadingProgress == null) return child;
-                      return Container(
-                        height: 180,
-                        color: Colors.grey.shade200,
-                        child: const Center(child: CircularProgressIndicator()),
-                      );
-                    },
+                  AspectRatio(
+                    aspectRatio: 16 / 9, // Standard widescreen ratio
+                    child: Image.network(
+                      imageUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          _buildImagePlaceholder(),
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) return child;
+                        return Container(
+                          color: Colors.grey.shade200,
+                          child: const Center(
+                            child: CircularProgressIndicator(
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.orange,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   )
                 else
                   _buildImagePlaceholder(),
+                // Gradient overlay for better text readability
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    height: 60,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.transparent,
+                          // ignore: deprecated_member_use
+                          Colors.black.withOpacity(0.7),
+                        ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
+                  ),
+                ),
+                // Price badge
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.orange.shade400,
+                          Colors.orange.shade600,
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          // ignore: deprecated_member_use
+                          color: Colors.orange.withOpacity(0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Text(
+                      _getDisplayPrice(event),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
+            // Content Section
             Padding(
-              padding: const EdgeInsets.all(16.0),
+              padding: const EdgeInsets.all(20.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Event Name
                   Text(
                     event.name,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    style: TextStyle(
+                      fontSize: 18,
                       fontWeight: FontWeight.bold,
+                      color: Colors.grey.shade800,
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  _buildInfoRow(context, "Location:", event.location.name),
-                  _buildInfoRow(
-                    context,
-                    "Start Date:",
-                    _formatDate(event.startDate),
-                  ),
-                  _buildInfoRow(
-                    context,
-                    "End Date:",
-                    _formatDate(event.endDate),
-                  ),
-                  _buildInfoRow(context, "Category:", event.category.name),
-                  _buildInfoRow(
-                    context,
-                    "Pendamping:",
-                    event.freeCompanion ? "Gratis" : "Tidak Dibutuhkan",
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    NumberFormat.currency(
-                      locale: 'id_ID',
-                      symbol: 'Rp ',
-                      decimalDigits: 0,
-                    ).format(event.ticketPrice),
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: Colors.orange.shade800,
-                      fontWeight: FontWeight.bold,
-                    ),
+
+                  // Info Rows with Icons
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          // ignore: deprecated_member_use
+                          color: Colors.blue.shade600.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          Icons.location_on_outlined,
+                          color: Colors.blue.shade600,
+                          size: 16,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Lokasi",
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              event.location.name,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey.shade800,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          // ignore: deprecated_member_use
+                          color: Colors.green.shade600.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          Icons.calendar_today_outlined,
+                          color: Colors.green.shade600,
+                          size: 16,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Tanggal",
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              "${_formatDate(event.startDate)} - ${_formatDate(event.endDate)}",
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey.shade800,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          // ignore: deprecated_member_use
+                          color: Colors.purple.shade600.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          Icons.category_outlined,
+                          color: Colors.purple.shade600,
+                          size: 16,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Kategori",
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              event.category.name,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey.shade800,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color:
+                              (event.freeCompanion
+                                      ? Colors.green.shade600
+                                      : Colors.grey.shade600)
+                                  // ignore: deprecated_member_use
+                                  .withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          Icons.people_outline,
+                          color: event.freeCompanion
+                              ? Colors.green.shade600
+                              : Colors.grey.shade600,
+                          size: 16,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Pendamping",
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              event.freeCompanion
+                                  ? "Gratis"
+                                  : "Tidak Dibutuhkan",
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey.shade800,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 8.0,
-                vertical: 4.0,
+
+            // Action Buttons
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: const BorderRadius.only(
+                  bottomLeft: Radius.circular(20),
+                  bottomRight: Radius.circular(20),
+                ),
               ),
-              child: Column(
+              child: Row(
                 children: [
-                  _buildActionButton(
-                    context,
-                    "Edit Event",
-                    Colors.orange,
-                    onEdit,
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.orange.shade400,
+                            Colors.orange.shade600,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            // ignore: deprecated_member_use
+                            color: Colors.orange.withOpacity(0.3),
+                            blurRadius: 8,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: ElevatedButton.icon(
+                        onPressed: onEdit,
+                        icon: const Icon(
+                          Icons.edit,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                        label: Text(
+                          'Edit',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  _buildActionButton(
-                    context,
-                    "Delete Event",
-                    Colors.red.shade700,
-                    onDelete,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Colors.red.shade400, Colors.red.shade600],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            // ignore: deprecated_member_use
+                            color: Colors.red.withOpacity(0.3),
+                            blurRadius: 8,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: ElevatedButton.icon(
+                        onPressed: onDelete,
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                        label: Text(
+                          'Hapus',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -568,63 +1266,14 @@ class _EventCard extends StatelessWidget {
   }
 
   Widget _buildImagePlaceholder() {
-    return Container(
-      height: 180,
-      width: double.infinity,
-      color: Colors.grey.shade300,
-      child: const Icon(
-        Icons.image_not_supported_outlined,
-        color: Colors.grey,
-        size: 48,
-      ),
-    );
-  }
-
-  Widget _buildInfoRow(BuildContext context, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 90,
-            child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: Colors.black54),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildActionButton(
-    BuildContext context,
-    String text,
-    Color color,
-    VoidCallback onPressed,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton(
-          onPressed: onPressed,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: color,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-            elevation: 2,
-          ),
-          child: Text(text, textAlign: TextAlign.center),
+    return AspectRatio(
+      aspectRatio: 16 / 9, // Match the image aspect ratio
+      child: Container(
+        color: Colors.grey.shade300,
+        child: const Icon(
+          Icons.image_not_supported_outlined,
+          color: Colors.grey,
+          size: 48,
         ),
       ),
     );

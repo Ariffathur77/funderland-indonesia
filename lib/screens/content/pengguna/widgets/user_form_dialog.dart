@@ -27,6 +27,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
   final _confirmPasswordController = TextEditingController();
 
   int? _selectedRoleId;
+  String? _selectedShift; // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _isEditing = false;
@@ -42,6 +43,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
       _emailController.text = widget.user!.email;
       _phoneController.text = widget.user!.phone;
       _selectedRoleId = widget.user!.role.id;
+      _selectedShift = widget.user!.shift; // Load existing shift
     }
   }
 
@@ -82,6 +84,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
           email: _emailController.text.trim(),
           phone: _phoneController.text.trim(),
           roleId: _selectedRoleId,
+          shift: _selectedShift,
         ),
       );
     } else {
@@ -93,6 +96,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
           phone: _phoneController.text.trim(),
           password: _passwordController.text,
           roleId: _selectedRoleId!,
+          shift: _selectedShift,
         ),
       );
     }
@@ -238,8 +242,20 @@ class _UserFormDialogState extends State<UserFormDialog> {
                             }).toList(),
                             onChanged: isLoading
                                 ? null
-                                : (value) =>
-                                      setState(() => _selectedRoleId = value),
+                                : (value) {
+                                    setState(() => _selectedRoleId = value);
+                                    // Reset shift jika role berubah dari kasir
+                                    if (_selectedShift != null &&
+                                        value != null &&
+                                        !roleState.roles.any(
+                                          (role) =>
+                                              role.id == value &&
+                                              role.name.toLowerCase() ==
+                                                  'kasir',
+                                        )) {
+                                      setState(() => _selectedShift = null);
+                                    }
+                                  },
                             validator: (v) =>
                                 v == null ? 'Role wajib dipilih' : null,
                           );
@@ -248,6 +264,58 @@ class _UserFormDialogState extends State<UserFormDialog> {
                           height: 50,
                           child: Center(child: CircularProgressIndicator()),
                         );
+                      },
+                    ),
+                    // Shift field - hanya tampil untuk role kasir
+                    BlocBuilder<RoleManagementBloc, RoleManagementState>(
+                      builder: (context, roleState) {
+                        if (roleState is RoleManagementLoaded) {
+                          final isKasir =
+                              _selectedRoleId != null &&
+                              roleState.roles.any(
+                                (role) =>
+                                    role.id == _selectedRoleId &&
+                                    role.name.toLowerCase() == 'kasir',
+                              );
+
+                          if (isKasir) {
+                            return Column(
+                              children: [
+                                const SizedBox(height: 16),
+                                DropdownButtonFormField<String>(
+                                  initialValue: _selectedShift,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Shift Kerja',
+                                    hintText: 'Pilih shift kerja',
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem(
+                                      value: 'pagi',
+                                      child: Text('Pagi'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'siang',
+                                      child: Text('Siang'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: 'malam',
+                                      child: Text('Malam'),
+                                    ),
+                                  ],
+                                  onChanged: isLoading
+                                      ? null
+                                      : (value) => setState(
+                                          () => _selectedShift = value,
+                                        ),
+                                  validator: (v) => v == null
+                                      ? 'Shift wajib dipilih untuk kasir'
+                                      : null,
+                                ),
+                              ],
+                            );
+                          }
+                        }
+                        return const SizedBox.shrink();
                       },
                     ),
                   ],

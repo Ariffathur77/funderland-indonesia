@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:funderland_indonesia/models/transaction.dart';
 
 abstract class SalesHistoryEvent extends Equatable {
   const SalesHistoryEvent();
@@ -67,4 +68,13 @@ class ShareTicketsViaWhatsApp extends SalesHistoryEvent {
 
   @override
   List<Object?> get props => [salesId, phoneNumber];
+}
+
+class ExportSalesReportToPdf extends SalesHistoryEvent {
+  final List<Transaction> transactions;
+
+  const ExportSalesReportToPdf({required this.transactions});
+
+  @override
+  List<Object?> get props => [transactions];
 }

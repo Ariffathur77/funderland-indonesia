@@ -12,15 +12,34 @@ class DeviceBloc extends Bloc<DeviceEvent, DeviceState> {
     : _repository = repository,
       super(DeviceInitial()) {
     on<FetchDevices>(_onFetchDevices);
+    on<FetchDevicesWithFilters>(_onFetchDevicesWithFilters);
     on<AddDevice>(_onAddDevice);
     on<UpdateDevice>(_onUpdateDevice);
     on<DeleteDevice>(_onDeleteDevice);
+    on<ScanPrinters>(_onScanPrinters);
+    on<RegisterPrinter>(_onRegisterPrinter);
   }
 
   void _onFetchDevices(FetchDevices event, Emitter<DeviceState> emit) async {
     emit(DeviceLoading());
     try {
       final devices = await _repository.getDevices();
+      emit(DeviceLoaded(devices: devices));
+    } catch (e) {
+      emit(DeviceError(error: e.toString()));
+    }
+  }
+
+  void _onFetchDevicesWithFilters(
+    FetchDevicesWithFilters event,
+    Emitter<DeviceState> emit,
+  ) async {
+    emit(DeviceLoading());
+    try {
+      final devices = await _repository.getDevices(
+        locationId: event.locationId,
+        type: event.type,
+      );
       emit(DeviceLoaded(devices: devices));
     } catch (e) {
       emit(DeviceError(error: e.toString()));
@@ -88,6 +107,43 @@ class DeviceBloc extends Bloc<DeviceEvent, DeviceState> {
         emit(DeviceError(error: "Gagal menghapus device: ${e.toString()}"));
         emit(currentState);
       }
+    }
+  }
+
+  void _onScanPrinters(ScanPrinters event, Emitter<DeviceState> emit) async {
+    emit(DeviceLoading());
+    try {
+      final printers = await _repository.scanPrinters();
+      emit(DevicePrintersScanned(printers: printers));
+    } catch (e) {
+      emit(DeviceError(error: e.toString()));
+    }
+  }
+
+  void _onRegisterPrinter(
+    RegisterPrinter event,
+    Emitter<DeviceState> emit,
+  ) async {
+    final currentState = state;
+    emit(DeviceLoading());
+    try {
+      final newDevice = await _repository.registerPrinter(
+        name: event.name,
+        ipAddress: event.ipAddress,
+        port: event.port,
+        description: event.description,
+      );
+
+      if (currentState is DeviceLoaded) {
+        final updatedList = List<Device>.from(currentState.devices)
+          ..add(newDevice);
+        emit(DeviceLoaded(devices: updatedList));
+      } else {
+        add(FetchDevices());
+      }
+    } catch (e) {
+      emit(DeviceError(error: e.toString()));
+      emit(currentState);
     }
   }
 }

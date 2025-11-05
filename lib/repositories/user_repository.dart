@@ -8,40 +8,97 @@ class UserRepository {
 
   /// Mengambil semua user
   Future<List<User>> getUsers() async {
-    print('🔍 REQUESTING: GET /users/');
-    final data = await _apiClient.get('/users/');
-    print('📦 RAW RESPONSE: $data');
-
-    // Parsing data yang diterima dari ApiClient
-    // Response structure: {status, message, data: [user1, user2, ...]}
     try {
-      final usersList = data['data'] as List?;
-      final users = usersList != null
-          ? usersList
-                .map((json) => User.fromJson(json as Map<String, dynamic>))
-                .toList()
-          : <User>[];
+      final data = await _apiClient.get('/users/');
 
-      print('✅ PARSED: ${users.length} users');
+      // Check if response is null
+      if (data == null) {
+        return <User>[];
+      }
+
+      // Check if response is a Map
+      if (data is! Map<String, dynamic>) {
+        return <User>[];
+      }
+
+      // Parsing data yang diterima dari ApiClient
+      // Response structure: {status, message, data: [user1, user2, ...]}
+      final usersList = data['data'] as List?;
+      if (usersList == null) {
+        return <User>[];
+      }
+
+      final users = usersList
+          .map((json) {
+            try {
+              return User.fromJson(json as Map<String, dynamic>);
+            } catch (e) {
+              return null;
+            }
+          })
+          .where((user) => user != null)
+          .cast<User>()
+          .toList();
+
       return users;
     } catch (e) {
-      print('❌ PARSING ERROR: $e');
-      print('Response structure: ${data.keys}');
-      rethrow;
+      return <User>[];
+    }
+  }
+
+  /// Mengambil user dengan role kasir saja
+  Future<List<User>> getCashiers() async {
+    try {
+      // Try to get cashiers directly from API first
+      try {
+        final data = await _apiClient.get('/users/cashiers');
+
+        if (data != null && data is Map<String, dynamic>) {
+          final cashiersList = data['data'] as List?;
+          if (cashiersList != null) {
+            final cashiers = cashiersList
+                .map((json) {
+                  try {
+                    return User.fromJson(json as Map<String, dynamic>);
+                  } catch (e) {
+                    return null;
+                  }
+                })
+                .where((user) => user != null)
+                .cast<User>()
+                .toList();
+
+            return cashiers;
+          }
+        }
+        // ignore: empty_catches
+      } catch (apiError) {}
+
+      // Fallback: get all users and filter
+      final allUsers = await getUsers();
+
+      // Filter hanya user dengan role kasir (role.id untuk kasir)
+      final cashiers = allUsers.where((user) {
+        // Filter berdasarkan role name atau id
+        // Asumsikan role dengan nama mengandung 'kasir' atau role.id = 3
+        return user.role.name.toLowerCase().contains('kasir') ||
+            user.role.id == 3;
+      }).toList();
+
+      return cashiers;
+    } catch (e) {
+      return <User>[];
     }
   }
 
   /// Mengambil user berdasarkan ID
   Future<User> getUserById(int userId) async {
-    print('🔍 REQUESTING: GET /users/$userId');
     final data = await _apiClient.get('/users/$userId');
-    print('📦 RAW RESPONSE: $data');
 
     try {
       final responseData = data['data'] as Map<String, dynamic>?;
       return User.fromJson(responseData as Map<String, dynamic>);
     } catch (e) {
-      print('❌ PARSING ERROR: $e');
       rethrow;
     }
   }
@@ -54,23 +111,25 @@ class UserRepository {
     required String phone,
     required String password,
     required int roleId,
+    String? shift, // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
   }) async {
-    print('➕ CREATE USER: $name ($username)');
     try {
-      final response = await _apiClient.post(
-        '/users/',
-        body: {
-          'name': name,
-          'username': username,
-          'email': email,
-          'phone': phone,
-          'password': password,
-          'role_id': roleId,
-        },
-      );
-      print('✅ CREATE RESPONSE: $response');
+      final body = <String, dynamic>{
+        'name': name,
+        'username': username,
+        'email': email,
+        'phone': phone,
+        'password': password,
+        'role_id': roleId,
+      };
+
+      // Tambahkan shift jika disediakan (khusus untuk kasir)
+      if (shift != null && shift.isNotEmpty) {
+        body['shift'] = shift;
+      }
+
+      await _apiClient.post('/users/', body: body);
     } catch (e) {
-      print('❌ CREATE ERROR: $e');
       rethrow;
     }
   }
@@ -83,8 +142,8 @@ class UserRepository {
     required String email,
     required String phone,
     int? roleId,
+    String? shift, // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
   }) async {
-    print('🔄 UPDATE USER ID $userId: $name ($username)');
     try {
       final body = <String, dynamic>{
         'name': name,
@@ -92,26 +151,27 @@ class UserRepository {
         'email': email,
         'phone': phone,
       };
+
       if (roleId != null) {
         body['role_id'] = roleId;
       }
 
-      final response = await _apiClient.put('/users/$userId', body: body);
-      print('✅ UPDATE RESPONSE: $response');
+      // Tambahkan shift jika disediakan (khusus untuk kasir)
+      if (shift != null) {
+        body['shift'] = shift;
+      }
+
+      await _apiClient.put('/users/$userId', body: body);
     } catch (e) {
-      print('❌ UPDATE ERROR: $e');
       rethrow;
     }
   }
 
   /// Menghapus user berdasarkan ID
   Future<void> deleteUser({required int userId}) async {
-    print('🗑️ DELETE USER ID: $userId');
     try {
-      final response = await _apiClient.delete('/users/$userId');
-      print('✅ DELETE RESPONSE: $response');
+      await _apiClient.delete('/users/$userId');
     } catch (e) {
-      print('❌ DELETE ERROR: $e');
       rethrow;
     }
   }

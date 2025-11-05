@@ -134,6 +134,7 @@ class _RegisterPageState extends State<RegisterPage> {
                           borderRadius: BorderRadius.circular(20),
                           boxShadow: [
                             BoxShadow(
+                              // ignore: deprecated_member_use
                               color: Colors.black.withOpacity(0.05),
                               blurRadius: 8,
                               offset: const Offset(0, 2),
@@ -503,6 +504,7 @@ class _RegisterPageState extends State<RegisterPage> {
           // Terms and Conditions Checkbox
           Container(
             decoration: BoxDecoration(
+              // ignore: deprecated_member_use
               color: Colors.orange.shade50.withOpacity(0.5),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: Colors.orange.shade200),
@@ -560,6 +562,7 @@ class _RegisterPageState extends State<RegisterPage> {
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
+                      // ignore: deprecated_member_use
                       color: Colors.orange.shade300.withOpacity(0.5),
                       blurRadius: 8,
                       offset: const Offset(0, 4),

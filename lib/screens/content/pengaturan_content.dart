@@ -35,7 +35,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
   // Bluetooth related - using flutter_blue_plus for Android support
   List<fbp.BluetoothDevice> _bluetoothDevices = [];
   fbp.BluetoothDevice? _selectedBluetoothDevice;
-  bool _isScanning = false;
+  final bool _isScanning = false;
   bool _isConnected = false;
 
   // USB related
@@ -63,8 +63,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
 
   // Method to restore printer connection on app resume
   Future<void> restorePrinterConnection() async {
-    print('=== Restoring Printer Connection ===');
-
     // First try to load from memory
     if (_savedPrinterConfig != null) {
       final config = _savedPrinterConfig!;
@@ -81,14 +79,10 @@ class _PengaturanContentState extends State<PengaturanContent> {
 
     // Auto-scan printers if we have a saved configuration
     if (_savedPrinterConfig != null) {
-      print('🔄 Auto-scanning printers after config restore...');
       if (_selectedPrinterType == PrinterType.usb) {
         await _scanUSBPrintersDirectly();
       } else {
         // For Bluetooth, we can't auto-connect but we can show the saved info
-        print(
-          'ℹ️ Bluetooth printer config restored - manual connection required',
-        );
       }
     }
   }
@@ -124,8 +118,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
         _selectedPrinter = config['selected_printer'];
       });
     }
-
-    print('✅ Printer configuration restored from saved config');
   }
 
   @override
@@ -154,7 +146,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
 
   Future<void> _loadAuthToken() async {
     try {
-      print('=== Loading Auth Token ===');
       // Load token from shared_preferences
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('auth_token');
@@ -163,21 +154,17 @@ class _PengaturanContentState extends State<PengaturanContent> {
         setState(() {
           _authToken = token;
         });
-        print('✅ Auth token loaded successfully');
       } else {
-        print('⚠️ No auth token found in secure storage');
         // Try to get from other storage or show login prompt
         _showLoginPrompt();
       }
     } catch (e) {
-      print('❌ Error loading auth token: $e');
       _showLoginPrompt();
     }
   }
 
   Future<void> _loadSavedPrinterConfig() async {
     try {
-      print('=== Loading Saved Printer Config ===');
       final prefs = await SharedPreferences.getInstance();
       final configJson = prefs.getString('saved_printer_config');
 
@@ -204,18 +191,13 @@ class _PengaturanContentState extends State<PengaturanContent> {
             _productIdController.text = config['product_id'] ?? '';
           }
         });
-        print('✅ Printer config loaded: ${_selectedPrinter?['name']}');
-      } else {
-        print('ℹ️ No saved printer config found');
-      }
-    } catch (e) {
-      print('❌ Error loading printer config: $e');
-    }
+      } else {}
+      // ignore: empty_catches
+    } catch (e) {}
   }
 
   Future<void> _savePrinterConfig() async {
     try {
-      print('=== Saving Printer Config ===');
       final config = {
         'selected_printer': _selectedPrinter,
         'selected_location_id': _selectedLocationId,
@@ -229,10 +211,8 @@ class _PengaturanContentState extends State<PengaturanContent> {
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('saved_printer_config', json.encode(config));
-      print('✅ Printer config saved');
-    } catch (e) {
-      print('❌ Error saving printer config: $e');
-    }
+      // ignore: empty_catches
+    } catch (e) {}
   }
 
   void _showLoginPrompt() {
@@ -266,10 +246,10 @@ class _PengaturanContentState extends State<PengaturanContent> {
     try {
       // Check if Bluetooth is supported on this platform
       if (await fbp.FlutterBluePlus.isSupported == false) {
-        print("Bluetooth not supported by this device");
         setState(() {
           _bluetoothDevices = [];
         });
+        // ignore: use_build_context_synchronously
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             elevation: 0,
@@ -289,11 +269,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
       fbp.FlutterBluePlus.adapterState.listen((
         fbp.BluetoothAdapterState state,
       ) {
-        print('Bluetooth adapter state: $state');
-        if (state == fbp.BluetoothAdapterState.on) {
-          // Automatically scan when Bluetooth is turned on
-          // Note: Removed automatic scan to avoid issues
-        }
+        if (state == fbp.BluetoothAdapterState.on) {}
       });
 
       // Initial scan if Bluetooth is already on
@@ -302,10 +278,10 @@ class _PengaturanContentState extends State<PengaturanContent> {
         // Note: Removed automatic scan to avoid issues
       }
     } catch (e) {
-      print('Error checking Bluetooth state: $e');
       setState(() {
         _bluetoothDevices = [];
       });
+      // ignore: use_build_context_synchronously
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           elevation: 0,
@@ -322,13 +298,9 @@ class _PengaturanContentState extends State<PengaturanContent> {
   }
 
   Future<bool> _requestPermissions() async {
-    print('=== Checking Permissions ===');
     try {
-      print('Checking Bluetooth support...');
-      // For Android, permissions are handled by flutter_blue_plus
-      // We'll just check if Bluetooth is supported and enabled
       if (await fbp.FlutterBluePlus.isSupported == false) {
-        print('❌ Bluetooth not supported');
+        // ignore: use_build_context_synchronously
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             elevation: 0,
@@ -343,14 +315,9 @@ class _PengaturanContentState extends State<PengaturanContent> {
         );
         return false;
       }
-      print('✅ Bluetooth supported');
-
-      print('Checking Bluetooth adapter state...');
-      // Check Bluetooth adapter state
       final adapterState = await fbp.FlutterBluePlus.adapterState.first;
-      print('Adapter state: $adapterState');
       if (adapterState != fbp.BluetoothAdapterState.on) {
-        print('❌ Bluetooth adapter not on');
+        // ignore: use_build_context_synchronously
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             elevation: 0,
@@ -365,13 +332,8 @@ class _PengaturanContentState extends State<PengaturanContent> {
         );
         return false;
       }
-      print('✅ Bluetooth adapter is on');
-
-      print('=== Permissions Check Complete ===');
       return true;
     } catch (e) {
-      print('❌ Error checking permissions: $e');
-      print('Error type: ${e.runtimeType}');
       return false;
     }
   }
@@ -392,6 +354,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
       // Check if Bluetooth is on
       final adapterState = await fbp.FlutterBluePlus.adapterState.first;
       if (adapterState != fbp.BluetoothAdapterState.on) {
+        // ignore: use_build_context_synchronously
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             elevation: 0,
@@ -414,6 +377,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
         _isConnected = true;
       });
 
+      // ignore: use_build_context_synchronously
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           elevation: 0,
@@ -427,7 +391,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
         ),
       );
     } catch (e) {
-      print('Error connecting to device: $e');
+      // ignore: use_build_context_synchronously
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           elevation: 0,
@@ -465,11 +429,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
         },
       ),
     );
-
-    print('=== Printer Selected ===');
-    print('Selected printer: ${printer['name']}');
-    print('Type: ${printer['type']}');
-    print('Connection details: ${printer['connection_details']}');
   }
 
   void _selectAndFillPrinter(Map<String, dynamic> printer) {
@@ -484,11 +443,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
       // Remove '0x' prefix if present and fill the controllers
       _vendorIdController.text = vendorId.replaceFirst('0x', '');
       _productIdController.text = productId.replaceFirst('0x', '');
-
-      print('=== USB Form Auto-Filled ===');
-      print('Vendor ID: ${vendorId.replaceFirst('0x', '')}');
-      print('Product ID: ${productId.replaceFirst('0x', '')}');
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           elevation: 0,
@@ -506,17 +460,11 @@ class _PengaturanContentState extends State<PengaturanContent> {
   }
 
   Future<void> _scanUSBPrintersDirectly() async {
-    print('=== Scanning USB Printers Directly ===');
     setState(() {
       _backendPrinters.clear();
     });
 
     try {
-      // For demonstration, we'll simulate finding USB printers
-      // In a real implementation, this would use platform-specific USB detection
-      print('🔍 Scanning for USB printers...');
-
-      // Simulate finding some USB printers (replace with actual USB scanning logic)
       List<Map<String, dynamic>> mockUSBPrinters = [
         {
           'name': 'USB Thermal Printer (Connected)',
@@ -569,11 +517,10 @@ class _PengaturanContentState extends State<PengaturanContent> {
         _backendPrinters = mockUSBPrinters;
       });
 
-      print('✅ Found ${_backendPrinters.length} USB printers');
-      for (var printer in _backendPrinters) {
-        print('   USB Printer: ${printer['name']} on port ${printer['port']}');
-      }
+      // ignore: unused_local_variable
+      for (var printer in _backendPrinters) {}
 
+      // ignore: use_build_context_synchronously
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           elevation: 0,
@@ -588,7 +535,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
         ),
       );
     } catch (e) {
-      print('❌ Error scanning USB printers: $e');
+      // ignore: use_build_context_synchronously
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           elevation: 0,
@@ -608,7 +555,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
 
   void _showLocationSelectionDialog() async {
     try {
-      print('=== Fetching Locations ===');
       final response = await http.get(
         Uri.parse('$_baseUrl/event-locations/'),
         headers: _authToken != null
@@ -671,12 +617,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
                             },
                           ),
                         );
-
-                        print(
-                          'Selected location: $locationName (ID: $locationId)',
-                        );
                         Navigator.of(context).pop();
-
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             elevation: 0,
@@ -708,7 +649,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
         throw Exception('Failed to fetch locations: ${response.statusCode}');
       }
     } catch (e) {
-      print('❌ Error fetching locations: $e');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           elevation: 0,
@@ -764,7 +704,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
         await _testUSBPrint();
       }
     } catch (e) {
-      print('Error printing: $e');
+      // ignore: use_build_context_synchronously
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           elevation: 0,
@@ -781,8 +721,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
   }
 
   Future<void> _testUSBPrint() async {
-    print('=== Testing USB Print ===');
-
     // Check if we have a selected printer
     if (_selectedPrinter == null) {
       throw Exception('No printer selected');
@@ -796,27 +734,13 @@ class _PengaturanContentState extends State<PengaturanContent> {
     if (vendorId.isEmpty || productId.isEmpty) {
       throw Exception('Vendor ID and Product ID are required for USB printing');
     }
-
-    print('Printer: ${printer['name']}');
-    print('Vendor ID: $vendorId, Product ID: $productId');
-
     try {
-      // For demonstration, we'll simulate USB printing
-      // In a real implementation, this would use platform channels to communicate with USB devices
-
       // Create ESC/POS commands for test print
       _generateTestPrintData();
 
-      print('📤 Sending test print data to USB printer...');
-
       // Simulate USB communication delay
       await Future.delayed(const Duration(seconds: 1));
-
-      // For now, we'll show success since we can't actually access USB ports from Flutter
-      // In production, this would use MethodChannel to communicate with platform-specific code
-
-      print('✅ USB print test completed successfully');
-
+      // ignore: use_build_context_synchronously
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           elevation: 0,
@@ -831,7 +755,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
         ),
       );
     } catch (e) {
-      print('❌ USB print test failed: $e');
       throw Exception('USB print test failed: ${e.toString()}');
     }
   }
@@ -1259,7 +1182,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
           children: [
             ElevatedButton(
               onPressed: () {
-                // TODO: Save Vendor and Product ID logic
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     elevation: 0,
@@ -1326,7 +1248,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
             ),
             ElevatedButton(
               onPressed: () {
-                // TODO: Refresh USB devices logic
                 setState(() {
                   _usbStatus = 'Scanning...';
                 });
@@ -1336,8 +1257,8 @@ class _PengaturanContentState extends State<PengaturanContent> {
                   });
                 });
               },
-              child: const Text('Refresh USB Devices'),
               style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+              child: const Text('Refresh USB Devices'),
             ),
             OutlinedButton(
               onPressed: _testPrint,
@@ -1650,7 +1571,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
                             );
                             _selectAndFillPrinter(printer);
                           },
-                          child: const Text('Select & Fill'),
                           style: ElevatedButton.styleFrom(
                             backgroundColor:
                                 _selectedPrinter?['name'] == printer['name']
@@ -1664,6 +1584,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
                               fontSize: isMobile ? 10 : 12,
                             ),
                           ),
+                          child: const Text('Select & Fill'),
                         ),
                         const SizedBox(width: 4),
                         OutlinedButton(
@@ -1672,7 +1593,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
                               RegisterPrinter(printerData: printer),
                             );
                           },
-                          child: const Text('Register'),
                           style: OutlinedButton.styleFrom(
                             padding: EdgeInsets.symmetric(
                               horizontal: isMobile ? 6 : 8,
@@ -1682,6 +1602,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
                               fontSize: isMobile ? 10 : 12,
                             ),
                           ),
+                          child: const Text('Register'),
                         ),
                       ],
                     ),

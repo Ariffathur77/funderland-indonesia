@@ -9,9 +9,7 @@ class DashboardRepository {
   Future<DashboardSummary> getDashboardSummary() async {
     try {
       // Get summary data
-      print('🔍 DASHBOARD REQUEST: GET /dashboard/summary');
       final summaryResponse = await _apiClient.get('/dashboard/summary');
-      print('📦 DASHBOARD RAW RESPONSE: $summaryResponse');
 
       final dashboardResponse = DashboardResponse.fromJson(summaryResponse);
       final summary = dashboardResponse.data;

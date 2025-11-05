@@ -19,12 +19,7 @@ class RoleRepository {
   /// Mengambil semua role dan semua permission yang tersedia dalam satu panggilan API.
   Future<RolesAndPermissions> getRolesAndPermissions() async {
     // Memanggil endpoint GET /roles/
-    print('🔍 REQUESTING: GET /roles/');
     final data = await _apiClient.get('/roles/');
-    print('📦 RAW RESPONSE: $data');
-
-    // Parsing data yang diterima dari ApiClient
-    // Response structure: {status, message, data: {roles, all_permissions}}
     try {
       final responseData = data['data'] as Map<String, dynamic>?;
       final rolesList = responseData?['roles'] as List?;
@@ -42,14 +37,8 @@ class RoleRepository {
                 )
                 .toList()
           : <Permission>[];
-
-      print(
-        '✅ PARSED: ${roles.length} roles, ${allPermissions.length} permissions',
-      );
       return RolesAndPermissions(roles: roles, allPermissions: allPermissions);
     } catch (e) {
-      print('❌ PARSING ERROR: $e');
-      print('Response structure: ${data.keys}');
       rethrow;
     }
   }
@@ -59,8 +48,6 @@ class RoleRepository {
     required String name,
     required List<int> permissionIds,
   }) async {
-    print('➕ CREATE ROLE: $name with permissions: $permissionIds');
-
     // First, check if role name already exists locally
     final existingData = await getRolesAndPermissions();
     final roleExists = existingData.roles.any(
@@ -72,13 +59,11 @@ class RoleRepository {
     }
 
     try {
-      final response = await _apiClient.post(
+      await _apiClient.post(
         '/roles/',
         body: {'name': name, 'permission_ids': permissionIds},
       );
-      print('✅ CREATE RESPONSE: $response');
     } catch (e) {
-      print('❌ CREATE ERROR: $e');
       // Re-throw to let the bloc handle the error
       rethrow;
     }
@@ -90,8 +75,6 @@ class RoleRepository {
     required String name,
     required List<int> permissionIds,
   }) async {
-    print('🔄 UPDATE ROLE ID $roleId: $name with permissions: $permissionIds');
-
     // Check if the new name conflicts with existing roles (excluding current role)
     final existingData = await getRolesAndPermissions();
     final roleExists = existingData.roles.any(
@@ -104,21 +87,17 @@ class RoleRepository {
     }
 
     try {
-      final response = await _apiClient.put(
+      await _apiClient.put(
         '/roles/$roleId',
         body: {'name': name, 'permission_ids': permissionIds},
       );
-      print('✅ UPDATE RESPONSE: $response');
     } catch (e) {
-      print('❌ UPDATE ERROR: $e');
       rethrow;
     }
   }
 
   /// Menghapus role berdasarkan ID.
   Future<void> deleteRole({required int roleId}) async {
-    print('🗑️ DELETE ROLE ID: $roleId');
-    final response = await _apiClient.delete('/roles/$roleId');
-    print('✅ DELETE RESPONSE: $response');
+    await _apiClient.delete('/roles/$roleId');
   }
 }

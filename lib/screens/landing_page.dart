@@ -2,7 +2,18 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
+import 'package:funderland_indonesia/screens/auth/login.dart';
+import 'package:funderland_indonesia/screens/customer_auth/customer_login.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
+import 'package:funderland_indonesia/screens/home/home_page.dart';
+import 'package:funderland_indonesia/screens/customer_dashboard.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -17,6 +28,35 @@ class LandingPage extends StatefulWidget {
 }
 
 class _LandingPageState extends State<LandingPage> {
+  @override
+  void initState() {
+    super.initState();
+    // Check authentication status when landing page loads
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkAuthStatus();
+    });
+  }
+
+  void _checkAuthStatus() {
+    final authState = context.read<AuthBloc>().state;
+    final customerAuthState = context.read<CustomerAuthBloc>().state;
+
+    // If admin/staff is authenticated, go to HomePage
+    if (authState is AuthAuthenticated ||
+        authState is AuthPasswordChangeSuccess ||
+        authState is AuthPasswordChangeFailure) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (context) => const HomePage()),
+      );
+    }
+    // If customer is authenticated, go to CustomerDashboard
+    else if (customerAuthState is CustomerAuthAuthenticated) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (context) => const CustomerDashboard()),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final GlobalKey homeKey = GlobalKey();
@@ -38,54 +78,64 @@ class _LandingPageState extends State<LandingPage> {
       }
     }
 
-    return Scaffold(
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(60.0),
-        // 3. Kirim fungsi dan keys ke AppBar
-        child: CustomAppBar(
-          onHomeTap: () => scrollToSection(homeKey),
-          onAboutTap: () => scrollToSection(siapaKamiKey),
-          onServicesTap: () => scrollToSection(pelayananKey),
-          onPortofolio: () => scrollToSection(portfolioKey),
-          onPersebaran: () => scrollToSection(persebaranKey),
-          onContactTap: () => scrollToSection(kontakKey),
+    return BlocListener<CustomerAuthBloc, CustomerAuthState>(
+      listener: (context, state) {
+        if (state is CustomerAuthAuthenticated) {
+          // Navigate to customer dashboard when customer logs in
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (context) => const CustomerDashboard()),
+          );
+        }
+      },
+      child: Scaffold(
+        appBar: PreferredSize(
+          preferredSize: const Size.fromHeight(60.0),
+          // 3. Kirim fungsi dan keys ke AppBar
+          child: CustomAppBar(
+            onHomeTap: () => scrollToSection(homeKey),
+            onAboutTap: () => scrollToSection(siapaKamiKey),
+            onServicesTap: () => scrollToSection(pelayananKey),
+            onPortofolio: () => scrollToSection(portfolioKey),
+            onPersebaran: () => scrollToSection(persebaranKey),
+            onContactTap: () => scrollToSection(kontakKey),
+          ),
         ),
-      ),
-      drawer: MediaQuery.of(context).size.width < 800
-          // 4. Kirim fungsi dan keys ke Drawer
-          ? DrawerMenu(
-              onHomeTap: () => scrollToSection(homeKey),
-              onAboutTap: () => scrollToSection(siapaKamiKey),
-              onServicesTap: () => scrollToSection(pelayananKey),
-              onPortofolio: () => scrollToSection(portfolioKey),
-              onPersebaran: () => scrollToSection(persebaranKey),
-              onContactTap: () => scrollToSection(kontakKey),
-            )
-          : null,
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            // 5. Pasang Key pada setiap widget section
-            Home(key: homeKey),
-            const SizedBox(height: 40),
-            SiapaKami(key: siapaKamiKey),
-            const SizedBox(height: 40),
-            Pelayanan(key: pelayananKey),
-            const SizedBox(height: 40),
-            // Portfolio bisa dianggap satu section besar
-            PortfolioSectionDinoLand(key: portfolioKey),
-            const PortfolioSectionHelloFarm(),
-            const PortfolioSectionSnowLand(),
-            const PortfolioSectionTropicalZoo(),
-            const PortfolioSectionJungleZoo(),
-            const PortfolioSectionTropicalLand(),
-            const PortfolioSectionDinoFriends(),
-            const SizedBox(height: 40),
-            PersebaranSection(key: persebaranKey),
-            const SizedBox(height: 40),
-            ContactSection(key: kontakKey),
-            const FinalFooterSection(),
-          ],
+        drawer: MediaQuery.of(context).size.width < 800
+            // 4. Kirim fungsi dan keys ke Drawer
+            ? DrawerMenu(
+                onHomeTap: () => scrollToSection(homeKey),
+                onAboutTap: () => scrollToSection(siapaKamiKey),
+                onServicesTap: () => scrollToSection(pelayananKey),
+                onPortofolio: () => scrollToSection(portfolioKey),
+                onPersebaran: () => scrollToSection(persebaranKey),
+                onContactTap: () => scrollToSection(kontakKey),
+              )
+            : null,
+        body: SingleChildScrollView(
+          child: Column(
+            children: [
+              // 5. Pasang Key pada setiap widget section
+              Home(key: homeKey),
+              const SizedBox(height: 40),
+              SiapaKami(key: siapaKamiKey),
+              const SizedBox(height: 40),
+              Pelayanan(key: pelayananKey),
+              const SizedBox(height: 40),
+              // Portfolio bisa dianggap satu section besar
+              PortfolioSectionDinoLand(key: portfolioKey),
+              const PortfolioSectionHelloFarm(),
+              const PortfolioSectionSnowLand(),
+              const PortfolioSectionTropicalZoo(),
+              const PortfolioSectionJungleZoo(),
+              const PortfolioSectionTropicalLand(),
+              const PortfolioSectionDinoFriends(),
+              const SizedBox(height: 40),
+              PersebaranSection(key: persebaranKey),
+              const SizedBox(height: 40),
+              ContactSection(key: kontakKey),
+              const FinalFooterSection(),
+            ],
+          ),
         ),
       ),
     );
@@ -140,8 +190,34 @@ class CustomAppBar extends StatelessWidget {
                     _navButton('Portofolio', onPressed: onPortofolio),
                     _navButton('Persebaran', onPressed: onPersebaran),
                     _navButton('Contact', onPressed: onContactTap),
-                    _navButton('Jual Tiket', onPressed: () {}),
-                    _navButton('Beli Tiket', onPressed: () {}),
+                    _navButton(
+                      'Jual Tiket',
+                      onPressed: () {
+                        // Auto-login attempt before navigating to login page
+                        context.read<AuthBloc>().add(AuthAppStarted());
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const LoginPage(),
+                          ),
+                        );
+                      },
+                    ),
+                    _navButton(
+                      'Beli Tiket',
+                      onPressed: () {
+                        // Auto-login attempt before navigating to login page
+                        context.read<CustomerAuthBloc>().add(
+                          CustomerAuthAppStarted(),
+                        );
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const CustomerLoginPage(),
+                          ),
+                        );
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -237,15 +313,25 @@ class DrawerMenu extends StatelessWidget {
           ListTile(
             title: const Text('Jual Tiket'),
             onTap: () {
-              // Route for Jual Tiket
               Navigator.of(context).pop();
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const LoginPage()),
+              );
             },
           ),
           ListTile(
             title: const Text('Beli Tiket'),
             onTap: () {
-              // Route for Beli Tiket
               Navigator.of(context).pop();
+              // Auto-login attempt before navigating to login page
+              context.read<CustomerAuthBloc>().add(CustomerAuthAppStarted());
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const CustomerLoginPage(),
+                ),
+              );
             },
           ),
         ],
@@ -513,6 +599,7 @@ class SiapaKami extends StatelessWidget {
           style: TextStyle(
             fontSize: 16,
             height: 1.6, // Jarak antar baris
+            // ignore: deprecated_member_use
             color: Colors.black.withOpacity(0.7),
           ),
         ),
@@ -644,6 +731,7 @@ class Pelayanan extends StatelessWidget {
               textAlign: TextAlign.center,
               style: GoogleFonts.openSans(
                 fontSize: (w > 1024) ? 18 : 16,
+                // ignore: deprecated_member_use
                 color: Colors.white.withOpacity(0.9),
               ),
             ),
@@ -737,6 +825,7 @@ class Pelayanan extends StatelessWidget {
             textAlign: TextAlign.center,
             style: GoogleFonts.openSans(
               fontSize: (w > 1024) ? 16 : 14,
+              // ignore: deprecated_member_use
               color: Colors.white.withOpacity(0.9),
             ),
           ),
@@ -1558,7 +1647,7 @@ class ContactSection extends StatefulWidget {
 }
 
 class _ContactSectionState extends State<ContactSection> {
-  late final WebViewController _controller;
+  WebViewController? _controller;
 
   final String _mapUrl =
       'https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d63476.52001161643!2d106.74951400000002!3d-6.092596!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2e6a1ce0d0e5c85f%3A0xc60c3b36a3d513af!2sRukan%20Golf%20Island%2C%20Jl.%20Pulau%20Maju%20Bersama%20No.10%2C%20Kecamatan%20Penjaringan%2C%20Daerah%20Khusus%20Ibukota%20Jakarta%2014470%2C%20Indonesia!5e0!3m2!1sid!2sus!4v1760903326541!5m2!1sid!2sus';
@@ -1568,10 +1657,14 @@ class _ContactSectionState extends State<ContactSection> {
     super.initState();
 
     // WebView initialization is handled automatically by the plugin
-
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..loadRequest(Uri.parse(_mapUrl));
+    // Only initialize WebViewController for non-web platforms
+    if (!kIsWeb) {
+      _controller = WebViewController();
+      if (Platform.isIOS || Platform.isAndroid) {
+        _controller!.setJavaScriptMode(JavaScriptMode.unrestricted);
+      }
+      _controller!.loadRequest(Uri.parse(_mapUrl));
+    }
   }
 
   // 🔹 Fungsi buka WhatsApp
@@ -1603,7 +1696,9 @@ class _ContactSectionState extends State<ContactSection> {
     if (kIsWeb) {
       return MapIframe(mapUrl: _mapUrl);
     } else if (Platform.isIOS || Platform.isWindows) {
-      return WebViewWidget(controller: _controller);
+      return _controller != null
+          ? WebViewWidget(controller: _controller!)
+          : const SizedBox.shrink();
     } else if (Platform.isAndroid) {
       // For Android, show a static map image instead of WebView
       // since Google Maps embed requires iframe which WebView doesn't support well

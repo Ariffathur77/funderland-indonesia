@@ -11,14 +11,14 @@ class AuthRepository {
 
   AuthRepository({required ApiClient apiClient}) : _apiClient = apiClient;
 
-  Future<User> login({required String phone, required String password}) async {
-    print("LOGIN BODY: { phone: $phone, password: $password }");
+  Future<User> login({
+    required String username,
+    required String password,
+  }) async {
     final response = await _apiClient.post(
       '/auth/login',
-      body: {'phone': phone, 'password': password},
+      body: {'username': username, 'password': password},
     );
-    print("LOGIN RAW RESPONSE: $response");
-    print("LOGIN RESPONSE TYPE: ${response.runtimeType}");
     final loginResponse = LoginResponse.fromJson(response);
     await _saveSession(loginResponse);
     return loginResponse.user;
@@ -51,7 +51,10 @@ class AuthRepository {
   Future<User?> tryAutoLogin() async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString(_tokenKey);
-    if (token == null) return null;
+    if (token == null) {
+      return null;
+    }
+
     try {
       // Add timeout to prevent hanging
       final response = await _apiClient
@@ -59,7 +62,6 @@ class AuthRepository {
           .timeout(
             const Duration(seconds: 8),
             onTimeout: () {
-              print("Auto-login API call timed out");
               throw Exception("Auto-login timeout");
             },
           );
@@ -70,8 +72,8 @@ class AuthRepository {
       await prefs.setString(_userDataKey, jsonEncode(user.toJson()));
       return user;
     } catch (e) {
-      print("Auto-login failed: $e");
-      await logout();
+      // Clear session immediately when auto-login fails (token expired)
+      await _clearSession();
       return null;
     }
   }
@@ -83,7 +85,6 @@ class AuthRepository {
       await _apiClient.post('/auth/logout', body: {});
     } catch (e) {
       // Abaikan error dari API, yang terpenting adalah membersihkan data lokal.
-      print("Gagal menghubungi endpoint logout (diabaikan): $e");
     } finally {
       // SELALU jalankan ini, baik panggilan API berhasil maupun gagal.
       await _clearSession();
@@ -114,7 +115,6 @@ class AuthRepository {
       final userJson = jsonDecode(userData);
       return User.fromJson(userJson);
     } catch (e) {
-      print("Error parsing stored user data: $e");
       return null;
     }
   }
@@ -123,10 +123,6 @@ class AuthRepository {
     required String currentPassword,
     required String newPassword,
   }) async {
-    print(
-      "CHANGE PASSWORD BODY: { old_password: $currentPassword, new_password: $newPassword, confirm_new_password: $newPassword }",
-    );
-
     try {
       // API client already handles timeouts (30 seconds), no need for additional timeout
       final response = await _apiClient.post(
@@ -137,17 +133,12 @@ class AuthRepository {
           'confirm_new_password': newPassword,
         },
       );
-
-      print("CHANGE PASSWORD RAW RESPONSE: $response");
-      print("CHANGE PASSWORD RESPONSE TYPE: ${response.runtimeType}");
-
       // Check if response indicates success
       if (response is Map<String, dynamic>) {
         final status = response['status'];
         final message = response['message'];
 
         if (status == 'success' || status == true) {
-          print("Password changed successfully: $message");
           return;
         } else {
           // Provide more specific error messages for faster user feedback
@@ -180,9 +171,6 @@ class AuthRepository {
         throw Exception('Invalid response format from server');
       }
     } catch (e) {
-      print("CHANGE PASSWORD EXCEPTION: $e");
-      print("EXCEPTION TYPE: ${e.runtimeType}");
-
       // If it's an ApiException from the API client, extract the message
       if (e is ApiException) {
         final errorMessage = e.message;

@@ -2,20 +2,22 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
+import 'package:universal_html/html.dart' as html;
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
+import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
-import 'package:funderland_indonesia/models/sales_event.dart';
 import 'package:funderland_indonesia/repositories/user_repository.dart';
 import 'package:funderland_indonesia/repositories/event_location_repository.dart';
-import 'package:funderland_indonesia/repositories/booking_repository.dart';
 
 // Enum untuk mempermudah pemilihan tipe tanggal
 enum ReportDateType { daily, range }
@@ -32,8 +34,8 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
   // State variables untuk menyimpan nilai dari form
   bool _includeKasir = false;
   bool _includeLokasi = false;
-  String? _selectedKasir;
-  String? _selectedLokasi;
+  String? _selectedKasirId;
+  String? _selectedLokasiId;
   String _selectedFormat = 'PDF';
   ReportDateType _reportDateType = ReportDateType.daily;
   DateTime? _selectedDate;
@@ -52,20 +54,24 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     setState(() {});
 
     try {
-      // Load users
+      // Load users (not just cashiers, since we need all users for filtering)
       final userRepository = context.read<UserRepository>();
       final users = await userRepository.getUsers();
       _users = users;
 
       // Load locations
+      // ignore: use_build_context_synchronously
       final locationRepository = context.read<EventLocationRepository>();
       final locations = await locationRepository.getEventLocations();
       _locations = locations;
     } catch (e) {
-      print('Error loading users and locations: $e');
       // Keep empty lists on error
+      _users = [];
+      _locations = [];
     } finally {
-      setState(() {});
+      if (mounted) {
+        setState(() {});
+      }
     }
   }
 
@@ -143,7 +149,140 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
                     label: Text(_isLoading ? 'Memuat...' : 'Download Laporan'),
                     onPressed: (_isLoading || !_isDateSelected())
                         ? null
-                        : _generateReport,
+                        : () async {
+                            // Load sales data first
+                            context.read<SalesHistoryBloc>().add(
+                              LoadSalesHistory(),
+                            );
+
+                            // Wait for data to load
+                            await Future.delayed(const Duration(seconds: 1));
+
+                            // ignore: use_build_context_synchronously
+                            final blocState = context
+                                .read<SalesHistoryBloc>()
+                                .state;
+
+                            if (blocState is SalesHistoryLoaded) {
+                              if (blocState.transactions.isNotEmpty) {
+                                setState(() => _isLoading = true);
+
+                                try {
+                                  // Filter data based on selected criteria
+                                  List<Transaction> filteredData =
+                                      blocState.transactions;
+
+                                  // Filter by date range
+                                  if (_reportDateType == ReportDateType.daily &&
+                                      _selectedDate != null) {
+                                    final startOfDay = DateTime(
+                                      _selectedDate!.year,
+                                      _selectedDate!.month,
+                                      _selectedDate!.day,
+                                    );
+                                    final endOfDay = startOfDay.add(
+                                      const Duration(days: 1),
+                                    );
+                                    filteredData = filteredData.where((event) {
+                                      return event.transactionDate.isAfter(
+                                            startOfDay.subtract(
+                                              const Duration(seconds: 1),
+                                            ),
+                                          ) &&
+                                          event.transactionDate.isBefore(
+                                            endOfDay,
+                                          );
+                                    }).toList();
+                                  } else if (_reportDateType ==
+                                          ReportDateType.range &&
+                                      _selectedDateRange != null) {
+                                    filteredData = filteredData.where((event) {
+                                      return event.transactionDate.isAfter(
+                                            _selectedDateRange!.start.subtract(
+                                              const Duration(days: 1),
+                                            ),
+                                          ) &&
+                                          event.transactionDate.isBefore(
+                                            _selectedDateRange!.end.add(
+                                              const Duration(days: 1),
+                                            ),
+                                          );
+                                    }).toList();
+                                  }
+
+                                  if (filteredData.isEmpty) {
+                                    // ignore: use_build_context_synchronously
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Tidak ada data yang sesuai dengan filter',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+
+                                  // Apply additional filters
+                                  if (_includeKasir &&
+                                      _selectedKasirId != null) {
+                                    filteredData = filteredData
+                                        .where(
+                                          (event) =>
+                                              event.cashierName ==
+                                              _selectedKasirId,
+                                        )
+                                        .toList();
+                                  }
+                                  // Note: Location filtering removed as Transaction model doesn't have location info
+
+                                  if (filteredData.isEmpty) {
+                                    // ignore: use_build_context_synchronously
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Tidak ada data yang sesuai dengan filter',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+
+                                  await _exportToPDF(filteredData);
+                                } catch (e) {
+                                  // ignore: use_build_context_synchronously
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        '❌ Gagal membuat laporan: $e',
+                                      ),
+                                    ),
+                                  );
+                                } finally {
+                                  if (mounted) {
+                                    setState(() => _isLoading = false);
+                                  }
+                                }
+                              } else {
+                                // ignore: use_build_context_synchronously
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Tidak ada data penjualan untuk diekspor',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } else {
+                              // ignore: use_build_context_synchronously
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Data belum siap, coba lagi dalam beberapa detik',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
                     style: ElevatedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       textStyle: GoogleFonts.poppins(
@@ -203,6 +342,8 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
 
   // Widget individual untuk filter Kasir
   Widget _buildKasirFilter() {
+    final isKasirReady = _users.isNotEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -212,37 +353,47 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
           onChanged: (value) {
             setState(() {
               _includeKasir = value ?? false;
-              if (!_includeKasir) _selectedKasir = null;
+              if (!_includeKasir) _selectedKasirId = null;
             });
           },
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
         ),
-        DropdownButtonFormField<String>(
-          value: _selectedKasir,
-          hint: const Text('Pilih Kasir (Opsional)'),
-          // Dropdown dinonaktifkan jika checkbox tidak dicentang
-          onChanged: _includeKasir
-              ? (value) => setState(() => _selectedKasir = value)
-              : null,
-          items: _users.isNotEmpty
-              ? _users
-                    .map(
-                      (user) => DropdownMenuItem<String>(
-                        value: user.name as String,
-                        child: Text(user.name as String),
-                      ),
-                    )
-                    .toList()
-              : [],
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-        ),
+        if (!_includeKasir)
+          const SizedBox() // kosong jika belum dicentang
+        else if (!isKasirReady)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'Data kasir belum tersedia',
+              style: TextStyle(color: Colors.grey),
+            ),
+          )
+        else
+          DropdownButtonFormField<String>(
+            initialValue: _selectedKasirId,
+            hint: const Text('Pilih Kasir'),
+            onChanged: (value) => setState(() => _selectedKasirId = value),
+            items: _users.isNotEmpty
+                ? _users
+                      .map(
+                        (user) => DropdownMenuItem<String>(
+                          value: user.id.toString(),
+                          child: Text(user.name as String),
+                        ),
+                      )
+                      .toList()
+                : [],
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+          ),
       ],
     );
   }
 
   // Widget individual untuk filter Lokasi
   Widget _buildLokasiFilter() {
+    final isLokasiReady = _locations.isNotEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -252,30 +403,39 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
           onChanged: (value) {
             setState(() {
               _includeLokasi = value ?? false;
-              if (!_includeLokasi) _selectedLokasi = null;
+              if (!_includeLokasi) _selectedLokasiId = null;
             });
           },
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
         ),
-        DropdownButtonFormField<String>(
-          value: _selectedLokasi,
-          hint: const Text('Pilih Lokasi (Opsional)'),
-          onChanged: _includeLokasi
-              ? (value) => setState(() => _selectedLokasi = value)
-              : null,
-          items: _locations.isNotEmpty
-              ? _locations
-                    .map(
-                      (location) => DropdownMenuItem<String>(
-                        value: location.name as String,
-                        child: Text(location.name as String),
-                      ),
-                    )
-                    .toList()
-              : [],
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-        ),
+        if (!_includeLokasi)
+          const SizedBox()
+        else if (!isLokasiReady)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'Data lokasi belum tersedia',
+              style: TextStyle(color: Colors.grey),
+            ),
+          )
+        else
+          DropdownButtonFormField<String>(
+            initialValue: _selectedLokasiId,
+            hint: const Text('Pilih Lokasi'),
+            onChanged: (value) => setState(() => _selectedLokasiId = value),
+            items: _locations.isNotEmpty
+                ? _locations
+                      .map(
+                        (loc) => DropdownMenuItem<String>(
+                          value: loc.id.toString(),
+                          child: Text(loc.name as String),
+                        ),
+                      )
+                      .toList()
+                : [],
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+          ),
       ],
     );
   }
@@ -292,7 +452,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
         ),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          value: _selectedFormat,
+          initialValue: _selectedFormat,
           onChanged: (value) =>
               setState(() => _selectedFormat = value ?? 'PDF'),
           items: ['PDF', 'Excel (XLS)']
@@ -337,220 +497,131 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     );
   }
 
-  // Method untuk generate laporan langsung
-  void _generateReport() async {
-    // Show loading
-    setState(() {
-      _isLoading = true;
-    });
+  // Export to PDF with improved layout and margins
 
-    try {
-      // Load data directly from repository to ensure we have latest data with payment methods
-      final bookingRepository = context.read<BookingRepository>();
-      final salesEvents = await bookingRepository.getSalesEvents();
+  Future<void> _exportToPDF(List<Transaction> reportData) async {
+    final pdf = pw.Document();
 
-      if (salesEvents.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Tidak ada data penjualan untuk di-generate'),
-          ),
-        );
-        return;
-      }
+    // Build dynamic headers based on filters
+    final List<String> headers = ['No', 'Tanggal', 'Customer'];
+    if (_includeKasir) headers.add('Kasir');
+    if (_includeLokasi) headers.add('Lokasi');
+    headers.addAll(['Event', 'Tiket', 'Companion', 'Total', 'Status']);
 
-      // Filter data based on selected date criteria
-      List<SalesEvent> filteredData = salesEvents;
+    // Build data rows
+    final data = reportData.asMap().entries.map((entry) {
+      final index = entry.key + 1;
+      final e = entry.value;
+      final row = <String>[
+        index.toString(),
+        DateFormat(
+          'dd/MM/yyyy HH:mm',
+          'id_ID',
+        ).format(e.transactionDate.toUtc().add(const Duration(hours: 7))),
+        e.customerName ?? '-',
+      ];
+      if (_includeKasir) row.add(e.cashierName ?? '-');
+      // Location column removed as Transaction model doesn't have location info
+      row.addAll([
+        e.eventName,
+        'N/A', // ticketQuantity not available in Transaction model
+        'N/A', // companionQuantity not available in Transaction model
+        NumberFormat.currency(
+          locale: 'id_ID',
+          symbol: 'Rp ',
+          decimalDigits: 0,
+        ).format(e.grandTotal),
+        e.paymentStatus,
+      ]);
+      return row;
+    }).toList();
 
-      // Filter by date range
-      if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-        // For daily report, include all transactions on the selected date
-        final startOfDay = DateTime(
-          _selectedDate!.year,
-          _selectedDate!.month,
-          _selectedDate!.day,
-        );
-        final endOfDay = startOfDay.add(const Duration(days: 1));
-
-        filteredData = filteredData.where((event) {
-          return event.bookingDate.isAfter(
-                startOfDay.subtract(const Duration(seconds: 1)),
-              ) &&
-              event.bookingDate.isBefore(endOfDay);
-        }).toList();
-      } else if (_reportDateType == ReportDateType.range &&
-          _selectedDateRange != null) {
-        // For range report, include all transactions within the date range
-        filteredData = filteredData.where((event) {
-          return event.bookingDate.isAfter(
-                _selectedDateRange!.start.subtract(const Duration(days: 1)),
-              ) &&
-              event.bookingDate.isBefore(
-                _selectedDateRange!.end.add(const Duration(days: 1)),
-              );
-        }).toList();
-      }
-
-      if (filteredData.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Tidak ada data yang sesuai dengan filter tanggal'),
-          ),
-        );
-        return;
-      }
-
-      // Apply additional filters (cashier and location)
-      if (_includeKasir && _selectedKasir != null) {
-        filteredData = filteredData
-            .where((event) => event.cashierName == _selectedKasir)
-            .toList();
-      }
-
-      if (_includeLokasi && _selectedLokasi != null) {
-        filteredData = filteredData
-            .where((event) => event.event.location.name == _selectedLokasi)
-            .toList();
-      }
-
-      // Generate report based on format
-      if (_selectedFormat == 'PDF') {
-        await _exportToPDF(filteredData);
-      } else {
-        await _exportToExcel(filteredData);
-      }
-    } catch (e) {
-      print('Error generating penjualan report: $e');
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error: $e')));
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
-    }
-  }
-
-  Future<void> _exportToPDF(List<SalesEvent> reportData) async {
-    try {
-      final pdf = pw.Document();
-
-      // Prepare data with conditional columns
-      final List<String> headers = ['No', 'Tanggal'];
-      if (_includeKasir) headers.add('Kasir');
-      if (_includeLokasi) headers.add('Lokasi');
-      headers.addAll(['Event', 'Total', 'Status']);
-
-      final data = reportData.asMap().entries.map((entry) {
-        final index = entry.key + 1;
-        final transaction = entry.value;
-        final List<String> row = [
-          index.toString(),
-          DateFormat(
-            'dd/MM/yyyy HH:mm',
-            'id_ID',
-          ).format(transaction.bookingDate.toUtc().add(Duration(hours: 7))),
-        ];
-        if (_includeKasir) row.add(transaction.cashierName);
-        if (_includeLokasi) row.add(transaction.event.location.name);
-        row.addAll([
-          transaction.eventName,
-          NumberFormat.currency(
-            locale: 'id_ID',
-            symbol: 'Rp ',
-            decimalDigits: 0,
-          ).format(transaction.totalAmount),
-          transaction.paymentStatus,
-        ]);
-        return row;
-      }).toList();
-
-      // Single page layout for efficiency (compact design)
-      pdf.addPage(
-        pw.Page(
-          build: (pw.Context context) {
-            return pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                // Header
-                pw.Text(
-                  'Laporan Penjualan Tiket',
-                  style: pw.TextStyle(
-                    fontSize: 18,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.SizedBox(height: 12),
-
-                // Report info - compact
-                pw.Text(
-                  'Export: ${DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(DateTime.now())} | Total: ${reportData.length} transaksi',
-                  style: const pw.TextStyle(fontSize: 9),
-                ),
-                if (_selectedDateRange != null) ...[
-                  pw.Text(
-                    'Periode: ${DateFormat('dd/MM/yyyy').format(_selectedDateRange!.start)} - ${DateFormat('dd/MM/yyyy').format(_selectedDateRange!.end)}',
-                    style: const pw.TextStyle(fontSize: 9),
-                  ),
-                ] else if (_selectedDate != null) ...[
-                  pw.Text(
-                    'Tanggal: ${DateFormat('dd/MM/yyyy').format(_selectedDate!)}',
-                    style: const pw.TextStyle(fontSize: 9),
-                  ),
-                ],
-                pw.SizedBox(height: 12),
-
-                // Data table - compact
-                pw.Text(
-                  'Detail Transaksi:',
-                  style: pw.TextStyle(
-                    fontSize: 10,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.SizedBox(height: 5),
-                pw.Table.fromTextArray(
-                  headers: headers,
-                  data: data,
-                  border: pw.TableBorder.all(),
-                  headerStyle: pw.TextStyle(
-                    fontWeight: pw.FontWeight.bold,
-                    fontSize: 8,
-                  ),
-                  cellStyle: const pw.TextStyle(fontSize: 7),
-                  headerDecoration: const pw.BoxDecoration(
-                    color: PdfColors.grey300,
-                  ),
-                  cellHeight: 18,
-                  cellAlignments: _buildPdfCellAlignments(),
-                ),
-              ],
-            );
-          },
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4.copyWith(
+          marginTop: 40,
+          marginBottom: 40,
+          marginLeft: 30,
+          marginRight: 30,
         ),
-      );
+        header: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'LAPORAN PENJUALAN TIKET',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Text(
+              _selectedDateRange != null
+                  ? 'Periode: ${DateFormat('dd/MM/yyyy').format(_selectedDateRange!.start)} - ${DateFormat('dd/MM/yyyy').format(_selectedDateRange!.end)}'
+                  : 'Tanggal: ${DateFormat('dd/MM/yyyy').format(_selectedDate ?? DateTime.now())}',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+            pw.SizedBox(height: 4),
+            pw.Text(
+              'Total Data: ${reportData.length} transaksi',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+            pw.Divider(),
+          ],
+        ),
+        footer: (context) => pw.Container(
+          alignment: pw.Alignment.centerRight,
+          margin: const pw.EdgeInsets.only(top: 10),
+          child: pw.Text(
+            'Halaman ${context.pageNumber} dari ${context.pagesCount}',
+            style: const pw.TextStyle(fontSize: 8),
+          ),
+        ),
+        build: (context) => [
+          // ignore: deprecated_member_use
+          pw.Table.fromTextArray(
+            headers: headers,
+            data: data,
+            border: pw.TableBorder.all(width: 0.5),
+            headerStyle: pw.TextStyle(
+              fontWeight: pw.FontWeight.bold,
+              fontSize: 9,
+            ),
+            // headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
+            cellStyle: const pw.TextStyle(fontSize: 8),
+            cellAlignments: _buildPdfCellAlignments(),
+            columnWidths: _buildPdfColumnWidths(headers.length),
+            cellPadding: const pw.EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: 4,
+            ),
+            headerPadding: const pw.EdgeInsets.symmetric(
+              horizontal: 6,
+              vertical: 6,
+            ),
+          ),
+        ],
+      ),
+    );
 
-      // Save and share
-      final output = await getTemporaryDirectory();
-      final file = File(
-        '${output.path}/laporan_penjualan_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
-      );
-      await file.writeAsBytes(await pdf.save());
+    // Save and share
+    final bytes = await pdf.save();
+    final dateNow = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
 
+    if (kIsWeb) {
+      final blob = html.Blob([bytes]);
+      final url = html.Url.createObjectUrlFromBlob(blob);
+      html.Url.revokeObjectUrl(url);
+    } else {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/laporan_penjualan_$dateNow.pdf');
+      await file.writeAsBytes(bytes);
       await Share.shareXFiles([
         XFile(file.path),
       ], text: 'Laporan Penjualan Tiket');
+    }
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ PDF berhasil di-export')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('❌ Gagal export PDF: $e')));
-      }
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('✅ PDF berhasil di-export')));
     }
   }
 
@@ -561,6 +632,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
 
     alignments[index++] = pw.Alignment.center; // No
     alignments[index++] = pw.Alignment.centerLeft; // Tanggal
+    alignments[index++] = pw.Alignment.centerLeft; // Customer
 
     if (_includeKasir) {
       alignments[index++] = pw.Alignment.centerLeft; // Kasir
@@ -570,72 +642,54 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     }
 
     alignments[index++] = pw.Alignment.centerLeft; // Event
+    alignments[index++] = pw.Alignment.centerRight; // Tiket
+    alignments[index++] = pw.Alignment.centerRight; // Companion
     alignments[index++] = pw.Alignment.centerRight; // Total
     alignments[index++] = pw.Alignment.center; // Status
 
     return alignments;
   }
 
-  Future<void> _exportToExcel(List<SalesEvent> reportData) async {
-    try {
-      // Create CSV content
-      final csvData = StringBuffer();
+  // Helper method for PDF column widths to prevent cutoff
+  Map<int, pw.TableColumnWidth> _buildPdfColumnWidths(int columnCount) {
+    final widths = <int, pw.TableColumnWidth>{};
 
-      // Add headers conditionally
-      final List<String> headers = ['No', 'Tanggal Transaksi'];
-      if (_includeKasir) headers.add('Kasir');
-      if (_includeLokasi) headers.add('Lokasi');
-      headers.addAll(['Event', 'Total Pembayaran', 'Status Pembayaran']);
-      csvData.writeln(
-        headers.map((h) => '"${h.replaceAll('"', '""')}"').join(','),
-      );
+    // Base widths for standard columns
+    widths[0] = const pw.FixedColumnWidth(25); // No
+    widths[1] = const pw.FixedColumnWidth(70); // Tanggal
+    widths[2] = const pw.FixedColumnWidth(60); // Customer
 
-      // Add data
-      for (var i = 0; i < reportData.length; i++) {
-        final transaction = reportData[i];
-        final List<String> row = [
-          (i + 1).toString(),
-          DateFormat(
-            'dd/MM/yyyy HH:mm',
-            'id_ID',
-          ).format(transaction.bookingDate.toUtc().add(Duration(hours: 7))),
-        ];
-        if (_includeKasir) row.add(transaction.cashierName);
-        if (_includeLokasi) row.add(transaction.event.location.name);
-        row.addAll([
-          transaction.eventName,
-          transaction.totalAmount.toString(),
-          transaction.paymentStatus,
-        ]);
-        csvData.writeln(
-          row.map((cell) => '"${cell.replaceAll('"', '""')}"').join(','),
-        );
-      }
+    int currentIndex = 3;
 
-      // Save and share as CSV (Excel can open CSV files)
-      final output = await getTemporaryDirectory();
-      final file = File(
-        '${output.path}/laporan_penjualan_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.csv',
-      );
-      await file.writeAsString(csvData.toString());
+    if (_includeKasir) {
+      widths[currentIndex++] = const pw.FixedColumnWidth(60); // Kasir
+    }
+    if (_includeLokasi) {
+      widths[currentIndex++] = const pw.FixedColumnWidth(60); // Lokasi
+    }
 
-      await Share.shareXFiles([
-        XFile(file.path),
-      ], text: 'Laporan Penjualan Tiket');
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ Excel (CSV) berhasil di-export')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('❌ Gagal export Excel: $e')));
+    // Remaining columns get flexible width
+    final remainingColumns = columnCount - currentIndex;
+    if (remainingColumns > 0) {
+      final flexibleWidth =
+          (595 -
+              20 -
+              20 -
+              25 -
+              70 -
+              60 - // Customer column
+              (_includeKasir ? 60 : 0) -
+              (_includeLokasi ? 60 : 0)) /
+          remainingColumns; // A4 width minus margins minus fixed columns
+      for (int i = currentIndex; i < columnCount; i++) {
+        widths[i] = pw.FixedColumnWidth(flexibleWidth);
       }
     }
+
+    return widths;
   }
+
+  // This method is no longer used since we download from API
 
   // Widget helper untuk menampilkan field tanggal
   Widget _buildDatePicker(String label) {

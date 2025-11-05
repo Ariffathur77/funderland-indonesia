@@ -3,9 +3,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/bloc/booking/booking_bloc.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
 import 'package:funderland_indonesia/models/booking.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class BookingForm extends StatefulWidget {
@@ -29,11 +32,28 @@ class _BookingFormState extends State<BookingForm> {
   void initState() {
     super.initState();
 
-    final authState = context.read<AuthBloc>().state;
+    // Try to get phone number from customer auth first, then admin auth
     String? initialPhoneNumber = '';
-    if (authState is AuthAuthenticated) {
-      initialPhoneNumber = authState.user.phone;
+
+    // Check customer auth first
+    try {
+      final customerAuthState = context.read<CustomerAuthBloc>().state;
+      if (customerAuthState is CustomerAuthAuthenticated) {
+        initialPhoneNumber = customerAuthState.user.phone;
+      }
+    } catch (e) {
+      // Customer auth not available, try admin auth
+      try {
+        final authState = context.read<AuthBloc>().state;
+        if (authState is AuthAuthenticated) {
+          initialPhoneNumber = authState.user.phone;
+        }
+      } catch (e) {
+        // Neither auth available, use empty string
+        initialPhoneNumber = '';
+      }
     }
+
     _phoneController = TextEditingController(text: initialPhoneNumber);
 
     if (DateTime.now().isBefore(widget.event.startDate)) {
@@ -49,8 +69,19 @@ class _BookingFormState extends State<BookingForm> {
   }
 
   void _calculateTotalPrice() {
-    final ticketPrice = widget.event.ticketPrice;
-    final companionPrice = widget.event.companionTicketPrice;
+    // Check if selected date is weekend
+    bool isWeekend =
+        _selectedDate.weekday == 6 ||
+        _selectedDate.weekday == 7; // Saturday = 6, Sunday = 7
+
+    // Use weekend prices if it's weekend, otherwise use weekday prices
+    final ticketPrice = isWeekend
+        ? (widget.event.weekendPrice ?? 0)
+        : (widget.event.ticketPrice ?? 0);
+    final companionPrice = isWeekend
+        ? (widget.event.companionWeekendPrice ?? 0)
+        : (widget.event.companionTicketPrice ?? 0);
+
     setState(() {
       _totalPrice =
           (_ticketQuantity * ticketPrice) +
@@ -95,6 +126,7 @@ class _BookingFormState extends State<BookingForm> {
       eventId: widget.event.id,
       bookingDate: _selectedDate,
       phoneNumber: _phoneController.text,
+      customerName: null, // Customer name will be fetched from auth in backend
       ticketQuantity: _ticketQuantity,
       companionQuantity: _companionQuantity,
       paymentMethod: "Midtrans", // Nama payment method
@@ -111,6 +143,20 @@ class _BookingFormState extends State<BookingForm> {
     );
     if (picked != null && picked != _selectedDate) {
       setState(() => _selectedDate = picked);
+      _calculateTotalPrice(); // Recalculate price when date changes
+    }
+  }
+
+  void _autoSubmitIfReady() {
+    // Auto-submit booking if phone number is available and form is valid
+    if (_phoneController.text.isNotEmpty &&
+        _formKey.currentState?.validate() == true) {
+      // Small delay to ensure UI is ready
+      Future.delayed(const Duration(milliseconds: 500), () {
+        if (mounted) {
+          _submitBooking();
+        }
+      });
     }
   }
 
@@ -127,6 +173,23 @@ class _BookingFormState extends State<BookingForm> {
         );
       }
     }
+  }
+
+  String _getPriceDisplay(int? weekdayPrice, int? weekendPrice, String type) {
+    // Check if selected date is weekend
+    bool isWeekend =
+        _selectedDate.weekday == 6 ||
+        _selectedDate.weekday == 7; // Saturday = 6, Sunday = 7
+
+    final priceToShow = isWeekend ? (weekendPrice ?? 0) : (weekdayPrice ?? 0);
+    final priceFormatter = NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp ',
+      decimalDigits: 0,
+    );
+
+    final dayType = isWeekend ? "weekend" : "weekday";
+    return "${priceFormatter.format(priceToShow)} ($dayType)";
   }
 
   // Dialog untuk menampilkan detail booking ketika tidak ada redirect URL
@@ -155,9 +218,41 @@ class _BookingFormState extends State<BookingForm> {
             ),
             _buildDialogInfoRow('Status', booking.status),
             const SizedBox(height: 16),
+            // QR Code section
+            const Text(
+              'QR Code Tiket:',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: QrImageView(
+                data: booking
+                    .orderId, // QR code menggunakan orderId dari booking response
+                version: QrVersions.auto,
+                size: 120.0,
+                backgroundColor: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              booking.orderId,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 16),
             const Text(
               'Silakan lakukan pembayaran melalui metode yang telah disepakati.',
               style: TextStyle(fontSize: 14, color: Colors.grey),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Setelah pembayaran berhasil, QR code tiket akan dikirim otomatis ke WhatsApp Anda.',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.blue,
+                fontStyle: FontStyle.italic,
+              ),
+              textAlign: TextAlign.center,
             ),
           ],
         ),
@@ -196,13 +291,6 @@ class _BookingFormState extends State<BookingForm> {
       listener: (context, state) {
         if (state is BookingSuccess) {
           Navigator.of(context).pop(); // Tutup dialog
-
-          // Debug: Print booking response details
-          print('Booking Success Response: ${state.bookingResponse.toJson()}');
-          print('Order ID: ${state.bookingResponse.orderId}');
-          print('Redirect URL: ${state.bookingResponse.redirectUrl}');
-          print('Status: ${state.bookingResponse.status}');
-
           final redirectUrl = state.bookingResponse.redirectUrl;
           if (redirectUrl != null && redirectUrl.isNotEmpty) {
             // Show success message before redirecting
@@ -232,7 +320,7 @@ class _BookingFormState extends State<BookingForm> {
               ),
             );
 
-            // Show dialog with booking details
+            // Show dialog with booking details and QR code
             _showBookingSuccessDialog(context, state.bookingResponse);
           }
         } else if (state is BookingFailure) {
@@ -259,6 +347,7 @@ class _BookingFormState extends State<BookingForm> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(20),
+                      // ignore: deprecated_member_use
                       color: Theme.of(context).primaryColor.withOpacity(0.1),
                       child: Text(
                         widget.event.name,
@@ -275,12 +364,18 @@ class _BookingFormState extends State<BookingForm> {
                         children: [
                           _buildInfoRow(
                             "Harga Tiket",
-                            priceFormatter.format(widget.event.ticketPrice),
+                            _getPriceDisplay(
+                              widget.event.ticketPrice,
+                              widget.event.weekendPrice,
+                              "tiket",
+                            ),
                           ),
                           _buildInfoRow(
                             "Harga Pendamping",
-                            priceFormatter.format(
+                            _getPriceDisplay(
                               widget.event.companionTicketPrice,
+                              widget.event.companionWeekendPrice,
+                              "pendamping",
                             ),
                           ),
                           const Divider(height: 24),
@@ -292,15 +387,36 @@ class _BookingFormState extends State<BookingForm> {
                           const SizedBox(height: 20),
                           TextFormField(
                             controller: _phoneController,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: "No. HP",
-                              border: OutlineInputBorder(),
-                              prefixIcon: Icon(Icons.phone),
+                              border: const OutlineInputBorder(),
+                              prefixIcon: const Icon(Icons.phone),
+                              filled: true,
+                              fillColor: Colors.grey.shade100,
+                              helperText: _phoneController.text.isNotEmpty
+                                  ? 'Nomor HP otomatis diisi dari akun Anda'
+                                  : 'Masukkan nomor HP Anda',
+                              helperStyle: TextStyle(
+                                color: _phoneController.text.isNotEmpty
+                                    ? Colors.blue.shade600
+                                    : Colors.grey.shade600,
+                                fontSize: 12,
+                              ),
                             ),
                             keyboardType: TextInputType.phone,
+                            readOnly: _phoneController
+                                .text
+                                .isNotEmpty, // Only read-only if auto-filled
                             validator: (v) => v == null || v.isEmpty
                                 ? 'No. HP wajib diisi'
                                 : null,
+                            onChanged: (value) {
+                              // Auto-submit when phone number is entered and form is valid
+                              if (value.isNotEmpty &&
+                                  _formKey.currentState?.validate() == true) {
+                                _autoSubmitIfReady();
+                              }
+                            },
                           ),
                           const SizedBox(height: 16),
                           _buildCounterField("Jumlah Tiket", _ticketQuantity, (

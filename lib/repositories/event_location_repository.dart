@@ -8,14 +8,38 @@ class EventLocationRepository {
     : _apiClient = apiClient;
 
   Future<List<EventLocation>> getEventLocations() async {
-    final response = await _apiClient.get('/event-locations');
-    if (response is Map<String, dynamic> && response.containsKey('data')) {
-      final data = response['data'];
-      if (data is List) {
-        return data.map((e) => EventLocation.fromJson(e)).toList();
+    try {
+      final response = await _apiClient.get('/event-locations');
+
+      if (response == null) {
+        return [];
       }
+
+      if (response is! Map<String, dynamic>) {
+        return [];
+      }
+
+      if (response.containsKey('data')) {
+        final data = response['data'];
+        if (data is List) {
+          final locations = data
+              .map((e) {
+                try {
+                  return EventLocation.fromJson(e);
+                } catch (err) {
+                  return null;
+                }
+              })
+              .where((loc) => loc != null)
+              .cast<EventLocation>()
+              .toList();
+          return locations;
+        } else {}
+      } else {}
+      return [];
+    } catch (e) {
+      return [];
     }
-    return [];
   }
 
   Future<EventLocation> createEventLocation({

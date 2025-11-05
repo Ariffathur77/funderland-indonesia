@@ -63,6 +63,24 @@ RecentTransaction _$RecentTransactionFromJson(Map<String, dynamic> json) =>
       location: json['location'] as String?,
       cashier: json['cashier'] as Map<String, dynamic>?,
       paymentMethod: json['payment_method'] as String?,
+      customerName: json['customer_name'] as String?,
+      customerPhone: json['customer_phone'] as String?,
+      transactionDate: json['transaction_date'] == null
+          ? null
+          : DateTime.parse(json['transaction_date'] as String),
+      priceAtTransaction: (json['price_at_transaction'] as num?)?.toInt(),
+      companionPriceAtTransaction:
+          (json['companion_price_at_transaction'] as num?)?.toInt(),
+      totalTickets: (json['total_tickets'] as num?)?.toInt(),
+      transactionType: json['transaction_type'] as String?,
+      isBookingTransaction: json['is_booking_transaction'] as bool?,
+      isPosTransaction: json['is_pos_transaction'] as bool?,
+      details: (json['details'] as List<dynamic>?)
+          ?.map((e) => e as Map<String, dynamic>)
+          .toList(),
+      tickets: (json['tickets'] as List<dynamic>?)
+          ?.map((e) => e as Map<String, dynamic>)
+          .toList(),
     );
 
 Map<String, dynamic> _$RecentTransactionToJson(RecentTransaction instance) =>
@@ -77,6 +95,17 @@ Map<String, dynamic> _$RecentTransactionToJson(RecentTransaction instance) =>
       'location': instance.location,
       'cashier': instance.cashier,
       'payment_method': instance.paymentMethod,
+      'customer_name': instance.customerName,
+      'customer_phone': instance.customerPhone,
+      'transaction_date': instance.transactionDate?.toIso8601String(),
+      'price_at_transaction': instance.priceAtTransaction,
+      'companion_price_at_transaction': instance.companionPriceAtTransaction,
+      'total_tickets': instance.totalTickets,
+      'transaction_type': instance.transactionType,
+      'is_booking_transaction': instance.isBookingTransaction,
+      'is_pos_transaction': instance.isPosTransaction,
+      'details': instance.details,
+      'tickets': instance.tickets,
     };
 
 RecentTransactionEvent _$RecentTransactionEventFromJson(

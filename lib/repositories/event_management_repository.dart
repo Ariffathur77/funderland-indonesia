@@ -90,9 +90,6 @@ class EventManagementRepository {
 
     if (hasImage) {
       // Use multipart upload for events with images
-      print('📝 CREATE EVENT WITH IMAGE:');
-      print('Image Path: ${event.bannerImage}');
-
       final fields = {
         'name': event.name,
         'description': event.description ?? '',
@@ -105,7 +102,9 @@ class EventManagementRepository {
         'end_date': event.endDate.toIso8601String(),
         'category_id': event.category.id.toString(),
         'location_id': event.location.id.toString(),
-        'device_ids': event.devices.map((d) => d.id.toString()).join(','),
+        'device_ids': event.devices.isNotEmpty
+            ? event.devices.map((d) => d.id.toString()).join(',')
+            : '',
       };
 
       final files = {'banner_image': event.bannerImage!};
@@ -139,7 +138,9 @@ class EventManagementRepository {
         'banner_image': event.bannerImage,
         'category_id': event.category.id,
         'location_id': event.location.id,
-        'device_ids': event.devices.map((d) => d.id).toList(),
+        'device_ids': event.devices.isNotEmpty
+            ? event.devices.map((d) => d.id).toList()
+            : [],
       };
 
       final response = await _apiClient.post('/events', body: createData);
@@ -169,10 +170,6 @@ class EventManagementRepository {
 
     if (hasNewImage) {
       // Use multipart upload for image updates
-      print('🔄 UPDATE EVENT WITH IMAGE:');
-      print('Event ID: $eventId');
-      print('Image Path: ${event.bannerImage}');
-
       final fields = {
         'name': event.name,
         'description': event.description ?? '',
@@ -185,12 +182,13 @@ class EventManagementRepository {
         'end_date': event.endDate.toIso8601String(),
         'category_id': event.category.id.toString(),
         'location_id': event.location.id.toString(),
-        'device_ids': event.devices.map((d) => d.id.toString()).join(','),
+        'device_ids': event.devices.isNotEmpty
+            ? event.devices.map((d) => d.id.toString()).join(',')
+            : '',
         '_method': 'PUT', // Laravel method spoofing for file uploads
       };
 
       final files = {'banner_image': event.bannerImage!};
-
       final response = await _apiClient.multipartPut(
         '/events/$eventId',
         fields: fields,
@@ -217,18 +215,15 @@ class EventManagementRepository {
         'free_companion': event.freeCompanion,
         'start_date': event.startDate.toIso8601String(),
         'end_date': event.endDate.toIso8601String(),
+        'category_id': event.category.id,
+        'location_id': event.location.id,
+        'device_ids': event.devices.isNotEmpty
+            ? event.devices.map((d) => d.id).toList()
+            : [],
         if (event.bannerImage != null && event.bannerImage!.startsWith('http'))
           'banner_image':
               event.bannerImage, // Keep existing URL if no new image
-        'category_id': event.category.id,
-        'location_id': event.location.id,
-        'device_ids': event.devices.map((d) => d.id).toList(),
       };
-
-      print('🔄 UPDATE EVENT REQUEST (NO IMAGE):');
-      print('Event ID: $eventId');
-      print('Update Data: $updateData');
-
       final response = await _apiClient.put(
         '/events/$eventId',
         body: updateData,

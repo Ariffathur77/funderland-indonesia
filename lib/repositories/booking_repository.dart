@@ -1,12 +1,9 @@
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/booking.dart';
 import 'package:funderland_indonesia/models/dashboard.dart';
-import 'package:funderland_indonesia/models/event_category.dart';
-import 'package:funderland_indonesia/models/event_location.dart';
-import 'package:funderland_indonesia/models/event_management.dart';
-import 'package:funderland_indonesia/models/login_response.dart';
-import 'package:funderland_indonesia/models/sales_event.dart';
+import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:funderland_indonesia/repositories/auth_repository.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 class BookingRepository {
   final ApiClient _apiClient;
@@ -19,37 +16,32 @@ class BookingRepository {
        _authRepository = authRepository;
 
   // Cache for event details to avoid repeated API calls
-  final Map<int, EventManagement> _eventCache = {};
 
-  // Method to get event details with caching
-  Future<EventManagement?> _getEventDetails(int eventId) async {
-    if (_eventCache.containsKey(eventId)) {
-      return _eventCache[eventId];
+  // Helper function to parse UTC datetime string to Jakarta timezone
+  DateTime _parseToJakartaTime(String? dateTimeString) {
+    if (dateTimeString == null || dateTimeString.isEmpty) {
+      final jakarta = tz.getLocation('Asia/Jakarta');
+      return tz.TZDateTime.now(jakarta);
     }
 
     try {
-      final response = await _apiClient.get('/events/$eventId');
-      final event = EventManagement.fromJson(response);
-      _eventCache[eventId] = event;
-      return event;
+      // Parse the datetime string (already in Jakarta timezone from backend)
+      final dateTime = DateTime.parse(dateTimeString);
+      final jakarta = tz.getLocation('Asia/Jakarta');
+      return tz.TZDateTime.from(dateTime, jakarta);
     } catch (e) {
-      print(
-        'BookingRepository: Error fetching event details for ID $eventId: $e',
-      );
-      return null;
+      final jakarta = tz.getLocation('Asia/Jakarta');
+      return tz.TZDateTime.now(jakarta);
     }
   }
+
+  // Method to get event details with caching
 
   Future<BookingResponse> createBooking(BookingData bookingData) async {
     final response = await _apiClient.post(
       '/bookings',
       body: bookingData.toJson(),
     );
-
-    // Debug: Print the raw response
-    print('Booking API Response: $response');
-    print('Response type: ${response.runtimeType}');
-
     // Check for common Midtrans response patterns
     if (response is Map<String, dynamic>) {
       // Check if there's a payment_url, redirect_url, or similar field
@@ -61,19 +53,14 @@ class BookingRepository {
         'url',
       ];
       for (final field in possibleRedirectFields) {
-        if (response.containsKey(field) && response[field] != null) {
-          print('Found redirect URL in field "$field": ${response[field]}');
-        }
+        if (response.containsKey(field) && response[field] != null) {}
       }
 
       // Check for nested payment data
       if (response.containsKey('payment') && response['payment'] is Map) {
         final payment = response['payment'] as Map<String, dynamic>;
-        print('Payment data found: $payment');
         for (final field in possibleRedirectFields) {
-          if (payment.containsKey(field) && payment[field] != null) {
-            print('Found redirect URL in payment.$field: ${payment[field]}');
-          }
+          if (payment.containsKey(field) && payment[field] != null) {}
         }
       }
     }
@@ -82,9 +69,7 @@ class BookingRepository {
     BookingResponse bookingResponse;
     try {
       bookingResponse = BookingResponse.fromJson(response);
-      print('Successfully parsed booking response');
     } catch (e) {
-      print('Error parsing booking response: $e');
       // Create a minimal response if parsing fails
       final data = response['data'] ?? response;
       bookingResponse = BookingResponse(
@@ -113,7 +98,6 @@ class BookingRepository {
       for (final field in possibleUrlFields) {
         final url = response[field];
         if (url != null && url is String && url.isNotEmpty) {
-          print('Found alternative redirect URL in field "$field": $url');
           bookingResponse = BookingResponse(
             id: bookingResponse.id,
             orderId: bookingResponse.orderId,
@@ -135,7 +119,6 @@ class BookingRepository {
         for (final field in possibleUrlFields) {
           final url = payment[field];
           if (url != null && url is String && url.isNotEmpty) {
-            print('Found redirect URL in payment.$field: $url');
             bookingResponse = BookingResponse(
               id: bookingResponse.id,
               orderId: bookingResponse.orderId,
@@ -151,10 +134,6 @@ class BookingRepository {
         }
       }
     }
-
-    print('Final Booking Response: ${bookingResponse.toJson()}');
-    print('Final Redirect URL: ${bookingResponse.redirectUrl}');
-
     return bookingResponse;
   }
 
@@ -163,31 +142,29 @@ class BookingRepository {
     return BookingResponse.fromJson(response);
   }
 
-  // Sales History methods - using dashboard endpoint with client-side filtering
-  // TODO: Switch to dedicated /transactions endpoint when backend implements search/date filtering
-  Future<List<SalesEvent>> getSalesEvents({
+  // Sales History methods - using /transactions endpoint as primary
+  Future<List<Transaction>> getTransactions({
     String? searchQuery,
     DateTime? startDate,
     DateTime? endDate,
   }) async {
-    print(
-      'BookingRepository: Calling dashboard endpoint with client-side filtering',
-    );
-    print('Search: $searchQuery, Start: $startDate, End: $endDate');
-
-    // Get all transactions from dashboard
-    final allTransactions = await _getSalesEventsFromDashboard();
+    // Get all transactions from /transactions endpoint
+    final allTransactions = await _getTransactionsFromTransactions();
 
     // Apply client-side filtering
-    List<SalesEvent> filteredTransactions = allTransactions;
+    List<Transaction> filteredTransactions = allTransactions;
 
     // Filter by search query (cashier name, customer phone, event name)
     if (searchQuery != null && searchQuery.isNotEmpty) {
       final query = searchQuery.toLowerCase();
       filteredTransactions = filteredTransactions.where((tx) {
-        final cashierMatch = tx.cashierName.toLowerCase().contains(query);
-        final phoneMatch = tx.phoneNumber.toLowerCase().contains(query);
-        final eventMatch = tx.event.name.toLowerCase().contains(query);
+        final cashierMatch = (tx.cashierName ?? '').toLowerCase().contains(
+          query,
+        );
+        final phoneMatch = (tx.customerPhone ?? '').toLowerCase().contains(
+          query,
+        );
+        final eventMatch = (tx.eventName).toLowerCase().contains(query);
         return cashierMatch || phoneMatch || eventMatch;
       }).toList();
     }
@@ -196,71 +173,49 @@ class BookingRepository {
     if (startDate != null) {
       final startUtc = startDate.toUtc();
       filteredTransactions = filteredTransactions.where((tx) {
-        return !tx.bookingDate.isBefore(startUtc);
+        return !tx.transactionDate.isBefore(startUtc);
       }).toList();
     }
 
     if (endDate != null) {
       final endUtc = endDate.toUtc();
       filteredTransactions = filteredTransactions.where((tx) {
-        return !tx.bookingDate.isAfter(endUtc);
+        return !tx.transactionDate.isAfter(endUtc);
       }).toList();
     }
 
     // For transactions with empty payment method, try to get from detailed endpoint
     for (int i = 0; i < filteredTransactions.length; i++) {
       final tx = filteredTransactions[i];
-      if (tx.paymentMethod.isEmpty) {
+      if ((tx.paymentMethod ?? '').isEmpty) {
         try {
-          final detailedTx = await getSalesEventById(tx.id);
-          filteredTransactions[i] = SalesEvent(
+          final detailedTx = await getTransactionById(tx.id);
+          filteredTransactions[i] = Transaction(
             id: tx.id,
-            bookingDate: tx.bookingDate,
-            phoneNumber: tx.phoneNumber,
-            ticketQuantity: tx.ticketQuantity,
-            companionQuantity: tx.companionQuantity,
-            paymentMethod: detailedTx.paymentMethod,
+            transactionDate: tx.transactionDate,
+            grandTotal: tx.grandTotal,
             paymentStatus: tx.paymentStatus,
-            totalAmount: tx.totalAmount,
+            createdAt: tx.createdAt,
+            updatedAt: tx.updatedAt,
+            details: tx.details,
             orderId: tx.orderId,
-            event: tx.event,
-            cashier: tx.cashier,
+            cashierName: tx.cashierName,
+            customerName: tx.customerName,
+            paymentMethod: detailedTx.paymentMethod,
+            customerPhone: tx.customerPhone,
           );
-        } catch (e) {
-          print(
-            'BookingRepository: Failed to get payment method for ${tx.id}: $e',
-          );
-        }
+          // ignore: empty_catches
+        } catch (e) {}
       }
     }
-
-    print(
-      'BookingRepository: Filtered ${allTransactions.length} -> ${filteredTransactions.length} transactions',
-    );
     return filteredTransactions;
   }
 
-  // Primary method using dashboard endpoint (working), fallback to transactions
-  Future<List<SalesEvent>> _getSalesEventsFromDashboard() async {
-    print(
-      'BookingRepository: Using /dashboard/recent-transactions (primary working endpoint)',
-    );
-
-    // Get current user information automatically
-    final currentUser = await _authRepository.getCurrentUser();
-    final currentUserName = currentUser?.name;
-    final currentUserPhone = currentUser?.phone;
-
-    print(
-      'BookingRepository: Current user - Name: $currentUserName, Phone: $currentUserPhone',
-    );
-
-    // Use dashboard endpoint as primary since it works (200 OK)
+  // Primary method using /transactions endpoint
+  Future<List<Transaction>> _getTransactionsFromTransactions() async {
+    // Use /transactions endpoint as primary
     try {
-      final response = await _apiClient.get('/dashboard/recent-transactions');
-      print('BookingRepository: Response type: ${response.runtimeType}');
-      print('BookingRepository: Response: $response');
-
+      final response = await _apiClient.get('/transactions');
       List<dynamic> transactionsData = [];
 
       if (response is List) {
@@ -285,233 +240,185 @@ class BookingRepository {
         }
       }
 
-      print('BookingRepository: Found ${transactionsData.length} transactions');
-
-      // Convert RecentTransaction data to SalesEvent format
-      final salesEvents = <SalesEvent>[];
+      // Convert transaction data directly to Transaction format
+      final transactions = <Transaction>[];
 
       for (final json in transactionsData) {
         try {
-          final recentTx = RecentTransaction.fromJson(
-            json as Map<String, dynamic>,
-          );
-
+          final tx = json as Map<String, dynamic>;
           // Try to get real event details for location information
-          EventManagement? realEvent;
-          if (recentTx.event?.id != null) {
-            realEvent = await _getEventDetails(recentTx.event!.id!);
+          Map<String, dynamic>? firstDetail;
+          Map<String, dynamic>? saleEvent;
+          if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {
+            firstDetail = (tx['details'] as List).first as Map<String, dynamic>;
+            saleEvent = firstDetail['sale_event'] as Map<String, dynamic>?;
+            if (saleEvent != null && saleEvent['id'] != null) {
+              try {
+                // ignore: empty_catches
+              } catch (e) {}
+            }
           }
 
-          // Create a SalesEvent from RecentTransaction data with user info
-          final paymentMethod = recentTx.paymentMethod ?? '';
-          final paymentStatus = recentTx.status ?? 'unknown';
-          final inferredPaymentMethod = paymentMethod.isNotEmpty
-              ? paymentMethod
-              : (paymentStatus == 'paid' ? 'Midtrans' : '');
+          // Extract ticket quantity and companion quantity from details
+          if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {}
 
-          final salesEvent = SalesEvent(
-            id: recentTx.orderId ?? 'unknown',
-            bookingDate: recentTx.createdAt ?? DateTime.now(),
-            phoneNumber: currentUserPhone ?? 'N/A',
-            ticketQuantity: recentTx.ticketQuantity ?? 1,
-            companionQuantity: recentTx.companionQuantity ?? 0,
-            paymentMethod: inferredPaymentMethod,
-            paymentStatus: paymentStatus,
-            totalAmount: (recentTx.totalAmount ?? 0).toDouble(),
-            orderId: recentTx.orderId ?? 'unknown',
-            event:
-                realEvent ??
-                EventManagement(
-                  id: recentTx.event?.id ?? 0,
-                  name: recentTx.event?.name ?? 'Event name not available',
-                  description: 'Event details from transaction data',
-                  ticketPrice: recentTx.event?.ticketPrice ?? 0,
-                  weekendPrice: 0, // Not provided in recent transactions
-                  companionTicketPrice:
-                      recentTx.event?.companionTicketPrice ?? 0,
-                  companionWeekendPrice:
-                      0, // Not provided in recent transactions
-                  freeCompanion: recentTx.event?.freeCompanion ?? false,
-                  startDate: DateTime.now(), // Not provided
-                  endDate: DateTime.now(), // Not provided
-                  createdAt: DateTime.now(),
-                  updatedAt: DateTime.now(),
-                  location: EventLocation(
-                    id: 0,
-                    name: recentTx.location ?? 'Unknown',
-                    address: '',
-                    latitude: 0.0,
-                    longitude: 0.0,
-                  ),
-                  category: EventCategory(id: 0, name: 'Unknown', code: 'UNK'),
-                  devices: [],
-                ),
-            cashier: recentTx.cashier != null
-                ? User.fromJson(recentTx.cashier!)
-                : (currentUserName != null
-                      ? User(
-                          id: 0,
-                          name: currentUserName,
-                          username: '',
-                          email: '',
-                          phone: currentUserPhone ?? '',
-                          role: Role(id: 0, name: 'Unknown', permissions: []),
-                          isActive: true,
-                        )
-                      : null),
+          // Extract QR codes from tickets
+          List<String> qrCodes = [];
+          if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {
+            final firstDetail =
+                (tx['details'] as List).first as Map<String, dynamic>;
+            final tickets = firstDetail['tickets'] as List?;
+            if (tickets != null) {
+              for (var ticket in tickets) {
+                final qrCode = ticket['qr_code']?.toString();
+                if (qrCode != null && qrCode.isNotEmpty) {
+                  qrCodes.add(qrCode);
+                }
+              }
+            }
+          }
+
+          final transaction = Transaction(
+            id: tx['order_id'] ?? tx['id'] ?? 'unknown',
+            transactionDate: _parseToJakartaTime(
+              tx['transaction_date'] ?? tx['created_at'],
+            ),
+            grandTotal: (tx['grand_total'] ?? tx['total_amount'] ?? 0)
+                .toDouble(),
+            paymentStatus: tx['payment_status'] ?? tx['status'] ?? 'unknown',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+            details:
+                (tx['details'] as List<dynamic>?)
+                    ?.map(
+                      (d) =>
+                          TransactionDetail.fromJson(d as Map<String, dynamic>),
+                    )
+                    .toList() ??
+                [],
+            orderId: tx['order_id'] ?? tx['id'] ?? 'unknown',
+            cashierName: tx['cashier_name'],
+            customerName: tx['customer_name'],
+            paymentMethod: tx['payment_method'] ?? '',
+            customerPhone: tx['customer_phone'],
           );
 
-          salesEvents.add(salesEvent);
-        } catch (e) {
-          print('BookingRepository: Error converting transaction: $e');
-        }
+          transactions.add(transaction);
+          // ignore: empty_catches
+        } catch (e) {}
       }
 
-      print(
-        'BookingRepository: Successfully converted ${salesEvents.length} sales events',
-      );
-      return salesEvents;
+      return transactions;
     } catch (e) {
-      print('BookingRepository: Dashboard endpoint failed: $e');
-
-      // Try transactions endpoint as last resort (even though it gives 403)
-      print('BookingRepository: Trying /transactions as last resort');
-      try {
-        final response = await _apiClient.get('/transactions');
-        print('BookingRepository: /transactions worked unexpectedly!');
-
-        // Parse transactions response if it somehow works
-        List<dynamic> transactionsData = [];
-        if (response is Map<String, dynamic> && response.containsKey('data')) {
-          final data = response['data'];
-          if (data is List) {
-            transactionsData = data;
-          }
-        }
-
-        if (transactionsData.isNotEmpty) {
-          final salesEvents = transactionsData
-              .map((json) {
-                try {
-                  final tx = json as Map<String, dynamic>;
-                  return SalesEvent(
-                    id: tx['order_id'] ?? 'unknown',
-                    bookingDate: DateTime.parse(
-                      tx['created_at'] ?? DateTime.now().toIso8601String(),
-                    ),
-                    phoneNumber: currentUserPhone ?? 'N/A',
-                    ticketQuantity: tx['ticket_quantity'] ?? 1,
-                    companionQuantity: tx['companion_quantity'] ?? 0,
-                    paymentMethod: tx['payment_method'] ?? '',
-                    paymentStatus: tx['status'] ?? 'unknown',
-                    totalAmount: (tx['total_amount'] ?? 0).toDouble(),
-                    orderId: tx['order_id'] ?? 'unknown',
-                    event: EventManagement(
-                      id: tx['event']?['id'] ?? 0,
-                      name: tx['event']?['name'] ?? 'Event name not available',
-                      description: 'Event details from transaction data',
-                      ticketPrice: tx['event']?['ticket_price'] ?? 0,
-                      weekendPrice: 0,
-                      companionTicketPrice:
-                          tx['event']?['companion_ticket_price'] ?? 0,
-                      companionWeekendPrice: 0,
-                      freeCompanion: tx['event']?['free_companion'] ?? false,
-                      startDate: DateTime.now(),
-                      endDate: DateTime.now(),
-                      createdAt: DateTime.now(),
-                      updatedAt: DateTime.now(),
-                      location: EventLocation(
-                        id: 0,
-                        name: tx['location'] ?? 'Unknown',
-                        address: '',
-                        latitude: 0.0,
-                        longitude: 0.0,
-                      ),
-                      category: EventCategory(
-                        id: 0,
-                        name: 'Unknown',
-                        code: 'UNK',
-                      ),
-                      devices: [],
-                    ),
-                    cashier: tx['cashier'] != null
-                        ? User.fromJson(tx['cashier'] as Map<String, dynamic>)
-                        : (currentUserName != null
-                              ? User(
-                                  id: 0,
-                                  name: currentUserName,
-                                  username: '',
-                                  email: '',
-                                  phone: currentUserPhone ?? '',
-                                  role: Role(
-                                    id: 0,
-                                    name: 'Unknown',
-                                    permissions: [],
-                                  ),
-                                  isActive: true,
-                                )
-                              : null),
-                  );
-                } catch (e) {
-                  print('BookingRepository: Error converting transaction: $e');
-                  return null;
-                }
-              })
-              .where((e) => e != null)
-              .cast<SalesEvent>()
-              .toList();
-
-          return salesEvents;
-        }
-      } catch (fallbackError) {
-        print(
-          'BookingRepository: Transactions endpoint also failed: $fallbackError',
-        );
-      }
-
       return [];
     }
   }
 
-  Future<SalesEvent> getSalesEventById(String id) async {
-    print('BookingRepository: Getting sales event by ID: $id');
-
-    // For FN-ORDER transactions, skip /sale-events call and use dashboard data directly
-    if (id.startsWith('FN-ORDER')) {
-      print(
-        'BookingRepository: FN-ORDER transaction detected, using dashboard data directly',
-      );
-      return await _getSalesEventFromDashboard(id);
-    }
-
+  Future<Transaction> getTransactionById(String id) async {
     try {
-      // Try to get detailed data from sale-events endpoint first
-      final response = await _apiClient.get('/sale-events/$id');
-      print('BookingRepository: Found detailed sales event data');
-      return SalesEvent.fromJson(response);
-    } catch (e) {
-      print(
-        'BookingRepository: Detailed endpoint failed ($e), falling back to dashboard data',
+      // Use the /transactions endpoint to get transaction details
+      final response = await _apiClient.get('/transactions');
+      List<dynamic> transactionsData = [];
+
+      if (response is List) {
+        transactionsData = response;
+      } else if (response is Map<String, dynamic>) {
+        if (response.containsKey('data')) {
+          final data = response['data'];
+          if (data is List) {
+            transactionsData = data;
+          } else if (data is Map<String, dynamic> &&
+              data.containsKey('transactions')) {
+            final transactions = data['transactions'];
+            if (transactions is List) {
+              transactionsData = transactions;
+            }
+          }
+        } else if (response.containsKey('transactions')) {
+          final data = response['transactions'];
+          if (data is List) {
+            transactionsData = data;
+          }
+        }
+      }
+
+      final matchingTransaction = transactionsData.firstWhere(
+        (tx) => tx['order_id'] == id || tx['id'] == id,
+        orElse: () => null,
       );
-      return await _getSalesEventFromDashboard(id);
+
+      if (matchingTransaction != null) {
+        final tx = matchingTransaction as Map<String, dynamic>;
+
+        // Extract details first
+        final details = (tx['details'] ?? []) as List;
+        final firstDetail = details.isNotEmpty
+            ? details.first as Map<String, dynamic>
+            : null;
+        final saleEvent = firstDetail?['sale_event'] as Map<String, dynamic>?;
+
+        // Try to get real event details for location information
+        if (saleEvent != null && saleEvent['id'] != null) {
+          try {
+            // ignore: empty_catches
+          } catch (e) {}
+        }
+
+        // Extract ticket quantity and companion quantity from details
+        if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {}
+
+        // Extract QR codes from tickets
+        List<String> qrCodes = [];
+        if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {
+          final firstDetail =
+              (tx['details'] as List).first as Map<String, dynamic>;
+          final tickets = firstDetail['tickets'] as List?;
+          if (tickets != null) {
+            for (var ticket in tickets) {
+              final qrCode = ticket['qr_code']?.toString();
+              if (qrCode != null && qrCode.isNotEmpty) {
+                qrCodes.add(qrCode);
+              }
+            }
+          }
+        }
+
+        return Transaction(
+          id: tx['order_id'] ?? tx['id'] ?? 'unknown',
+          transactionDate: _parseToJakartaTime(
+            tx['transaction_date'] ?? tx['created_at'],
+          ),
+          grandTotal: (tx['grand_total'] ?? tx['total_amount'] ?? 0).toDouble(),
+          paymentStatus: tx['payment_status'] ?? tx['status'] ?? 'unknown',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+          details:
+              (tx['details'] as List<dynamic>?)
+                  ?.map(
+                    (d) =>
+                        TransactionDetail.fromJson(d as Map<String, dynamic>),
+                  )
+                  .toList() ??
+              [],
+          orderId: tx['order_id'] ?? tx['id'] ?? 'unknown',
+          cashierName: tx['cashier_name'],
+          customerName: tx['customer_name'],
+          paymentMethod: tx['payment_method'] ?? '',
+          customerPhone: tx['customer_phone'],
+        );
+      } else {
+        throw Exception('Transaction with ID $id not found');
+      }
+    } catch (e) {
+      return await _getTransactionFromDashboard(id);
     }
   }
 
-  Future<SalesEvent> _getSalesEventFromDashboard(String id) async {
+  Future<Transaction> _getTransactionFromDashboard(String id) async {
     // Get current user information automatically
-    final currentUser = await _authRepository.getCurrentUser();
-    final currentUserName = currentUser?.name;
-    final currentUserPhone = currentUser?.phone;
-
-    print(
-      'BookingRepository: Current user - Name: $currentUserName, Phone: $currentUserPhone',
-    );
-
+    await _authRepository.getCurrentUser();
     try {
       final response = await _apiClient.get('/dashboard/recent-transactions');
-      print('BookingRepository: Response type: ${response.runtimeType}');
-      print('BookingRepository: Response: $response');
-
       List<dynamic> transactionsData = [];
 
       if (response is List) {
@@ -548,72 +455,47 @@ class BookingRepository {
         final recentTx = RecentTransaction.fromJson(
           matchingTransaction as Map<String, dynamic>,
         );
-        print(
-          'BookingRepository: Found matching transaction for order_id: $id',
-        );
-
-        // Try to get real event details for location information
-        EventManagement? realEvent;
+        // For superadmin, allow viewing all transactions (booking and POS)
+        // Skip the booking transaction check for detail view
         if (recentTx.event?.id != null) {
-          realEvent = await _getEventDetails(recentTx.event!.id!);
+          try {
+            // ignore: empty_catches
+          } catch (e) {}
         }
 
-        // Convert to SalesEvent using the new backend data structure
-        return SalesEvent(
+        // Convert to Transaction using the new backend data structure
+        return Transaction(
           id: recentTx.orderId ?? 'unknown',
-          bookingDate: recentTx.createdAt ?? DateTime.now(),
-          phoneNumber: currentUserPhone ?? 'N/A', // Use current user phone
-          ticketQuantity: recentTx.ticketQuantity ?? 1,
-          companionQuantity: recentTx.companionQuantity ?? 0,
-          paymentMethod: recentTx.paymentMethod ?? '',
+          transactionDate:
+              recentTx.transactionDate ?? recentTx.createdAt ?? DateTime.now(),
+          grandTotal: (recentTx.totalAmount ?? 0),
           paymentStatus: recentTx.status ?? 'unknown',
-          totalAmount: (recentTx.totalAmount ?? 0).toDouble(),
+          createdAt: recentTx.createdAt ?? DateTime.now(),
+          updatedAt: DateTime.now(),
+          details:
+              (recentTx.details as List<dynamic>?)
+                  ?.map(
+                    (d) =>
+                        TransactionDetail.fromJson(d as Map<String, dynamic>),
+                  )
+                  .toList() ??
+              [],
           orderId: recentTx.orderId ?? 'unknown',
-          event:
-              realEvent ??
-              EventManagement(
-                id: recentTx.event?.id ?? 0,
-                name: recentTx.event?.name ?? 'Event name not available',
-                description: 'Event details from transaction data',
-                ticketPrice: recentTx.event?.ticketPrice ?? 0,
-                weekendPrice: 0, // Not provided in recent transactions
-                companionTicketPrice: recentTx.event?.companionTicketPrice ?? 0,
-                companionWeekendPrice: 0, // Not provided in recent transactions
-                freeCompanion: recentTx.event?.freeCompanion ?? false,
-                startDate: DateTime.now(), // Not provided
-                endDate: DateTime.now(), // Not provided
-                createdAt: DateTime.now(),
-                updatedAt: DateTime.now(),
-                location: EventLocation(
-                  id: 0,
-                  name: recentTx.location ?? 'Unknown',
-                  address: '',
-                  latitude: 0.0,
-                  longitude: 0.0,
-                ),
-                category: EventCategory(id: 0, name: 'Unknown', code: 'UNK'),
-                devices: [],
-              ),
-          cashier: recentTx.cashier != null
-              ? User.fromJson(recentTx.cashier!)
-              : (currentUserName != null
-                    ? User(
-                        id: 0,
-                        name: currentUserName,
-                        username: '',
-                        email: '',
-                        phone: currentUserPhone ?? '',
-                        role: Role(id: 0, name: 'Unknown', permissions: []),
-                        isActive: true,
-                      )
-                    : null), // Use current user name
+          cashierName: null, // Not available in recent transactions
+          customerName: null, // Not available in recent transactions
+          paymentMethod: recentTx.paymentMethod ?? '',
+          customerPhone: recentTx.customerPhone,
         );
       } else {
         throw Exception('Transaction with order_id $id not found');
       }
     } catch (error) {
-      print('BookingRepository: Dashboard lookup failed: $error');
       throw Exception('Unable to load sales detail for ID: $id');
     }
+  }
+
+  /// Get sales report from backend API
+  Future<dynamic> getSalesReport(Map<String, String> queryParameters) async {
+    return _apiClient.getSalesReport(queryParameters);
   }
 }

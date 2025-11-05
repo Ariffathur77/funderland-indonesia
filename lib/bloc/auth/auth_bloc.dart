@@ -24,7 +24,6 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       final user = await authRepository.tryAutoLogin().timeout(
         const Duration(seconds: 10), // Add timeout to prevent hanging
         onTimeout: () {
-          print("Auto-login timed out, proceeding to login screen");
           return null;
         },
       );
@@ -34,7 +33,6 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         emit(AuthUnauthenticated());
       }
     } catch (e) {
-      print("Auto-login failed: $e");
       emit(AuthUnauthenticated());
     }
   }
@@ -46,13 +44,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(AuthLoading());
     try {
       final User user = await authRepository.login(
-        phone: event.phone,
+        username: event.username,
         password: event.password,
       );
-      print("=== LOGIN SUCCESS, USER: ${user.toJson()}");
       emit(AuthAuthenticated(user));
     } catch (e) {
-      print("=== LOGIN FAILED: $e");
       emit(AuthFailure(e.toString()));
     }
   }

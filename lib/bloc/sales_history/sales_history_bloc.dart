@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
-import 'package:funderland_indonesia/models/sales_event.dart';
+import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -15,27 +19,22 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     on<LoadSalesDetail>(_onLoadSalesDetail);
     on<PrintTickets>(_onPrintTickets);
     on<ShareTicketsViaWhatsApp>(_onShareTicketsViaWhatsApp);
+    on<ExportSalesReportToPdf>(_onExportSalesReportToPdf);
   }
 
   Future<void> _onLoadSalesHistory(
     LoadSalesHistory event,
     Emitter<SalesHistoryState> emit,
   ) async {
-    print('SalesHistoryBloc: Loading sales history');
-    print(
-      'SalesHistoryBloc: Filters - Search: ${event.searchQuery}, Start: ${event.startDate}, End: ${event.endDate}',
-    );
     emit(SalesHistoryLoading());
     try {
-      final salesEvents = await bookingRepository.getSalesEvents(
+      final transactions = await bookingRepository.getTransactions(
         searchQuery: event.searchQuery,
         startDate: event.startDate,
         endDate: event.endDate,
       );
-      print('SalesHistoryBloc: Loaded ${salesEvents.length} sales events');
-      emit(SalesHistoryLoaded(salesEvents: salesEvents));
+      emit(SalesHistoryLoaded(transactions: transactions));
     } catch (e) {
-      print('SalesHistoryBloc: Error loading sales history: $e');
       emit(SalesHistoryError(message: e.toString()));
     }
   }
@@ -44,18 +43,13 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     LoadSalesDetail event,
     Emitter<SalesHistoryState> emit,
   ) async {
-    print('SalesHistoryBloc: Loading sales detail for ID: ${event.salesId}');
     emit(SalesHistoryLoading());
     try {
-      final salesEvent = await bookingRepository.getSalesEventById(
+      final transaction = await bookingRepository.getTransactionById(
         event.salesId,
       );
-      print(
-        'SalesHistoryBloc: Successfully loaded sales detail: ${salesEvent.orderId}',
-      );
-      emit(SalesDetailLoaded(salesEvent: salesEvent));
+      emit(SalesDetailLoaded(transaction: transaction));
     } catch (e) {
-      print('SalesHistoryBloc: Error loading sales detail: $e');
       emit(SalesHistoryError(message: e.toString()));
     }
   }
@@ -66,17 +60,17 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
   ) async {
     try {
       // Get the sales detail first
-      final salesEvent = await bookingRepository.getSalesEventById(
+      final transaction = await bookingRepository.getTransactionById(
         event.salesId,
       );
 
       // Generate ticket text for printing
-      final ticketText = _generateTicketText(salesEvent);
+      final ticketText = _generateTicketText(transaction);
 
       // Use share_plus to share/print the ticket text
       await Share.share(
         ticketText,
-        subject: 'Tiket Event ${salesEvent.eventName}',
+        subject: 'Tiket Event ${transaction.eventName}',
       );
 
       emit(PrintSuccess(message: 'Tiket berhasil dibagikan untuk print'));
@@ -91,12 +85,12 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
   ) async {
     try {
       // Get the sales detail first
-      final salesEvent = await bookingRepository.getSalesEventById(
+      final transaction = await bookingRepository.getTransactionById(
         event.salesId,
       );
 
       // Generate WhatsApp message
-      final message = _generateWhatsAppMessage(salesEvent);
+      final message = _generateWhatsAppMessage(transaction);
 
       // Encode message for URL
       final encodedMessage = Uri.encodeComponent(message);
@@ -118,20 +112,20 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     }
   }
 
-  String _generateTicketText(SalesEvent salesEvent) {
+  String _generateTicketText(Transaction transaction) {
     final buffer = StringBuffer();
     buffer.writeln('TIKET EVENT');
     buffer.writeln('================');
-    buffer.writeln('Event: ${salesEvent.eventName}');
-    buffer.writeln('Tanggal: ${salesEvent.bookingDate}');
-    buffer.writeln('Kasir: ${salesEvent.cashierName}');
-    buffer.writeln('Total: Rp ${salesEvent.totalAmount}');
-    buffer.writeln('Status: ${salesEvent.paymentStatus}');
+    buffer.writeln('Event: ${transaction.eventName}');
+    buffer.writeln('Tanggal: ${transaction.bookingDate}');
+    buffer.writeln('Kasir: ${transaction.cashierName}');
+    buffer.writeln('Total: Rp ${transaction.totalAmount}');
+    buffer.writeln('Status: ${transaction.paymentStatus}');
     buffer.writeln('');
     buffer.writeln('Detail Tiket:');
 
-    for (int i = 0; i < salesEvent.ticketQRCodes.length; i++) {
-      final qrCode = salesEvent.ticketQRCodes[i];
+    for (int i = 0; i < transaction.ticketQRCodes.length; i++) {
+      final qrCode = transaction.ticketQRCodes[i];
       final isCompanion = qrCode.contains('COMPANION');
       buffer.writeln(
         '${i + 1}. ${isCompanion ? 'Pendamping' : 'Tiket'} - $qrCode',
@@ -143,29 +137,68 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     return buffer.toString();
   }
 
-  String _generateWhatsAppMessage(SalesEvent salesEvent) {
-    final buffer = StringBuffer();
-    buffer.writeln('🔔 *TIKET EVENT ANDA*');
-    buffer.writeln('');
-    buffer.writeln('📅 *Event:* ${salesEvent.eventName}');
-    buffer.writeln('📆 *Tanggal:* ${salesEvent.bookingDate}');
-    buffer.writeln('👤 *Kasir:* ${salesEvent.cashierName}');
-    buffer.writeln('💰 *Total:* Rp ${salesEvent.totalAmount}');
-    buffer.writeln('✅ *Status:* ${salesEvent.paymentStatus}');
-    buffer.writeln('');
-    buffer.writeln('🎫 *Detail Tiket:*');
-
-    for (int i = 0; i < salesEvent.ticketQRCodes.length; i++) {
-      final qrCode = salesEvent.ticketQRCodes[i];
-      final isCompanion = qrCode.contains('COMPANION');
-      buffer.writeln(
-        '• ${isCompanion ? 'Pendamping' : 'Tiket'} ${i + 1}: `$qrCode`',
-      );
+  String _generateWhatsAppMessage(Transaction transaction) {
+    // Return only the first QR code data (image will be generated by backend)
+    final qrCodes = transaction.ticketQRCodes;
+    if (qrCodes.isNotEmpty) {
+      return qrCodes.first;
     }
+    // Fallback to order ID if no QR codes
+    return transaction.orderId ?? 'No Order ID';
+  }
+}
 
-    buffer.writeln('');
-    buffer.writeln('📱 *Tunjukkan QR code ini saat masuk event*');
-    buffer.writeln('🙏 *Terima kasih telah menggunakan layanan kami!*');
-    return buffer.toString();
+Future<void> _onExportSalesReportToPdf(
+  ExportSalesReportToPdf event,
+  Emitter<SalesHistoryState> emit,
+) async {
+  try {
+    final pdf = pw.Document();
+
+    pdf.addPage(
+      pw.MultiPage(
+        build: (context) => [
+          pw.Center(
+            child: pw.Text(
+              'Laporan Penjualan',
+              style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold),
+            ),
+          ),
+          pw.SizedBox(height: 16),
+          // ignore: deprecated_member_use
+          pw.Table.fromTextArray(
+            headers: [
+              'No',
+              'Tanggal',
+              'Event',
+              'Kasir',
+              'Total (Rp)',
+              'Status',
+            ],
+            data: [
+              for (int i = 0; i < event.transactions.length; i++)
+                [
+                  '${i + 1}',
+                  event.transactions[i].bookingDate.toString(),
+                  event.transactions[i].eventName,
+                  event.transactions[i].cashierName,
+                  event.transactions[i].totalAmount.toString(),
+                  event.transactions[i].paymentStatus,
+                ],
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final output = await getTemporaryDirectory();
+    final file = File('${output.path}/laporan_penjualan.pdf');
+    await file.writeAsBytes(await pdf.save());
+
+    await Share.shareXFiles([XFile(file.path)]);
+
+    emit(PdfExportSuccess(filePath: file.path));
+  } catch (e) {
+    emit(PdfExportError(message: 'Gagal membuat PDF: ${e.toString()}'));
   }
 }

@@ -40,6 +40,7 @@ User _$UserFromJson(Map<String, dynamic> json) => User(
   phone: json['phone'] as String,
   role: Role.fromJson(json['role'] as Map<String, dynamic>),
   isActive: json['is_active'] as bool,
+  shift: json['shift'] as String?,
 );
 
 Map<String, dynamic> _$UserToJson(User instance) => <String, dynamic>{
@@ -50,6 +51,7 @@ Map<String, dynamic> _$UserToJson(User instance) => <String, dynamic>{
   'phone': instance.phone,
   'role': instance.role,
   'is_active': instance.isActive,
+  'shift': instance.shift,
 };
 
 Role _$RoleFromJson(Map<String, dynamic> json) => Role(

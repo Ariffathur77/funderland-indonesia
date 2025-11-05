@@ -6,6 +6,7 @@ import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/screens/auth/register.dart';
+import 'package:funderland_indonesia/screens/home/home_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -16,13 +17,23 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
-  final _phoneController = TextEditingController();
+  final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  DateTime? _lastPressedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    // Auto-login check when login page loads
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<AuthBloc>().add(AuthAppStarted());
+    });
+  }
 
   @override
   void dispose() {
-    _phoneController.dispose();
+    _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -31,7 +42,7 @@ class _LoginPageState extends State<LoginPage> {
     if (_formKey.currentState?.validate() ?? false) {
       context.read<AuthBloc>().add(
         AuthLoginRequested(
-          phone: _phoneController.text.trim(),
+          username: _usernameController.text.trim(),
           password: _passwordController.text,
         ),
       );
@@ -44,59 +55,86 @@ class _LoginPageState extends State<LoginPage> {
     final isDesktop = size.width > 900;
     final isTablet = size.width > 600 && size.width <= 900;
 
-    return Scaffold(
-      body: BlocListener<AuthBloc, AuthState>(
-        listener: (context, state) {
-          if (state is AuthFailure) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                elevation: 0,
-                behavior: SnackBarBehavior.floating,
-                backgroundColor: Colors.transparent,
-                content: AwesomeSnackbarContent(
-                  title: 'Login Gagal!',
-                  message: state.error,
-                  contentType: ContentType.failure,
-                ),
-              ),
-            );
-          }
-
-          if (state is AuthAuthenticated) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                elevation: 0,
-                behavior: SnackBarBehavior.floating,
-                backgroundColor: Colors.transparent,
-                content: AwesomeSnackbarContent(
-                  title: 'Login Berhasil!',
-                  message: 'Selamat datang kembali!',
-                  contentType: ContentType.success,
-                ),
-              ),
-            );
-          }
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Colors.orange.shade50,
-                Colors.white,
-                Colors.orange.shade50,
-              ],
+    // ignore: deprecated_member_use
+    return WillPopScope(
+      onWillPop: () async {
+        // Handle back button press
+        final now = DateTime.now();
+        if (_lastPressedAt == null ||
+            now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
+          _lastPressedAt = now;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Tekan sekali lagi untuk keluar'),
+              duration: Duration(seconds: 2),
             ),
-          ),
-          child: Center(
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0),
-                  vertical: 24.0,
+          );
+          return false;
+        }
+        return true; // Exit the app
+      },
+      child: Scaffold(
+        body: BlocListener<AuthBloc, AuthState>(
+          listener: (context, state) {
+            if (state is AuthFailure) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  elevation: 0,
+                  behavior: SnackBarBehavior.floating,
+                  backgroundColor: Colors.transparent,
+                  content: AwesomeSnackbarContent(
+                    title: 'Login Gagal!',
+                    message: state.error,
+                    contentType: ContentType.failure,
+                  ),
                 ),
-                child: isDesktop ? _buildDesktopLayout() : _buildMobileLayout(),
+              );
+            }
+
+            if (state is AuthAuthenticated) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  elevation: 0,
+                  behavior: SnackBarBehavior.floating,
+                  backgroundColor: Colors.transparent,
+                  content: AwesomeSnackbarContent(
+                    title: 'Login Berhasil!',
+                    message: 'Selamat datang kembali!',
+                    contentType: ContentType.success,
+                  ),
+                ),
+              );
+              // Check user role and navigate accordingly
+
+              // Navigate to DashboardContent for admin/staff users
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(builder: (context) => const HomePage()),
+              );
+            }
+          },
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.orange.shade50,
+                  Colors.white,
+                  Colors.orange.shade50,
+                ],
+              ),
+            ),
+            child: Center(
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0),
+                    vertical: 24.0,
+                  ),
+                  child: isDesktop
+                      ? _buildDesktopLayout()
+                      : _buildMobileLayout(),
+                ),
               ),
             ),
           ),
@@ -195,14 +233,14 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 32),
 
-          // Phone Input
+          // Username Input
           TextFormField(
-            controller: _phoneController,
+            controller: _usernameController,
             decoration: InputDecoration(
-              labelText: 'Nomor Telepon',
-              hintText: 'Masukkan nomor telepon Anda',
+              labelText: 'Username',
+              hintText: 'Masukkan username Anda',
               prefixIcon: Icon(
-                Icons.phone_rounded,
+                Icons.person_rounded,
                 color: Colors.orange.shade600,
               ),
               border: OutlineInputBorder(
@@ -220,9 +258,9 @@ class _LoginPageState extends State<LoginPage> {
               filled: true,
               fillColor: Colors.grey.shade50,
             ),
-            keyboardType: TextInputType.phone,
+            keyboardType: TextInputType.text,
             validator: (v) =>
-                (v?.isEmpty ?? true) ? 'Nomor telepon wajib diisi' : null,
+                (v?.isEmpty ?? true) ? 'Username wajib diisi' : null,
           ),
           const SizedBox(height: 20),
 
@@ -295,6 +333,7 @@ class _LoginPageState extends State<LoginPage> {
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
+                      // ignore: deprecated_member_use
                       color: Colors.orange.shade300.withOpacity(0.5),
                       blurRadius: 8,
                       offset: const Offset(0, 4),

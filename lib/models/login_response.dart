@@ -63,6 +63,7 @@ class User {
   final Role role;
   @JsonKey(name: 'is_active')
   final bool isActive;
+  final String? shift; // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
 
   User({
     required this.id,
@@ -72,6 +73,7 @@ class User {
     required this.phone,
     required this.role,
     required this.isActive,
+    this.shift,
   });
 
   factory User.fromJson(Map<String, dynamic> json) => _$UserFromJson(json);
@@ -81,7 +83,7 @@ class User {
   @override
   String toString() {
     return 'User(id: $id, name: $name, username: $username, email: $email, '
-        'phone: $phone, role: $role, isActive: $isActive)';
+        'phone: $phone, role: $role, isActive: $isActive, shift: $shift)';
   }
 
   // Helper method untuk check permission langsung dari user

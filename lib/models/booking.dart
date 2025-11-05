@@ -18,6 +18,7 @@ class BookingData extends Equatable {
   final DateTime bookingDate;
 
   final String phoneNumber;
+  final String? customerName;
   final int ticketQuantity;
   final int companionQuantity;
   final String paymentMethod;
@@ -26,6 +27,7 @@ class BookingData extends Equatable {
     required this.eventId,
     required this.bookingDate,
     required this.phoneNumber,
+    this.customerName, // Will be populated from auth in backend if null
     required this.ticketQuantity,
     required this.companionQuantity,
     required this.paymentMethod,
@@ -40,6 +42,7 @@ class BookingData extends Equatable {
     eventId,
     bookingDate,
     phoneNumber,
+    customerName,
     ticketQuantity,
     companionQuantity,
     paymentMethod,

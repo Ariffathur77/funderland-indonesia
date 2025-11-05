@@ -34,10 +34,9 @@ dependencies:
   collection: ^1.19.1
   cupertino_icons: ^1.0.8
   desktop_webview_window: ^0.2.3
+  dio: ^5.4.0
   dropdown_button2: ^2.3.9
   equatable: ^2.0.7
-  esc_pos_printer: ^4.1.0
-  esc_pos_utils: ^1.1.0
   fl_chart: ^0.69.0
   flutter:
     sdk: flutter
@@ -56,12 +55,14 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.5
   pdf: ^3.8.4
+  printing: ^5.14.2
   qr_flutter: ^4.1.0
   random_string: ^2.3.1
   responsive_builder: ^0.7.0
   share_plus: ^10.0.2
   shared_preferences: ^2.5.3
   spreadsheet_decoder: ^2.1.0
+  timezone: ^0.9.4
   universal_html: ^2.2.4
   url_launcher: ^6.3.0
   webview_flutter: ^4.8.0

@@ -42,3 +42,32 @@ class DeleteDevice extends DeviceEvent {
   @override
   List<Object?> get props => [deviceId];
 }
+
+class FetchDevicesWithFilters extends DeviceEvent {
+  final int? locationId;
+  final String? type;
+
+  const FetchDevicesWithFilters({this.locationId, this.type});
+
+  @override
+  List<Object?> get props => [locationId, type];
+}
+
+class ScanPrinters extends DeviceEvent {}
+
+class RegisterPrinter extends DeviceEvent {
+  final String name;
+  final String ipAddress;
+  final int port;
+  final String? description;
+
+  const RegisterPrinter({
+    required this.name,
+    required this.ipAddress,
+    required this.port,
+    this.description,
+  });
+
+  @override
+  List<Object?> get props => [name, ipAddress, port, description];
+}

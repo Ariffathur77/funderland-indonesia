@@ -77,10 +77,7 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
   Widget build(BuildContext context) {
     return BlocListener<AuthBloc, AuthState>(
       listener: (context, state) {
-        print("PASSWORD CHANGE LISTENER: Received state: $state");
         if (state is AuthPasswordChangeSuccess) {
-          print("PASSWORD CHANGE SUCCESS: Clearing form fields");
-          // Tetap di halaman ini dan bersihkan semua form field
           // Password saat ini juga di-clear karena sekarang sudah berubah
           setState(() {
             _currentPasswordController.clear();
@@ -91,7 +88,6 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
           // Reset form validation setelah success
           _formKey.currentState?.reset();
 
-          print("PASSWORD CHANGE SUCCESS: Form cleared, showing snackbar");
           _showStatusSnackbar(
             title: 'Berhasil!',
             message: 'Password Anda telah berhasil diubah.',

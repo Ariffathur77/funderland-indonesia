@@ -16,6 +16,7 @@ class CreateUserRequested extends UserManagementEvent {
   final String phone;
   final String password;
   final int roleId;
+  final String? shift; // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
 
   const CreateUserRequested({
     required this.name,
@@ -24,10 +25,19 @@ class CreateUserRequested extends UserManagementEvent {
     required this.phone,
     required this.password,
     required this.roleId,
+    this.shift,
   });
 
   @override
-  List<Object?> get props => [name, username, email, phone, password, roleId];
+  List<Object?> get props => [
+    name,
+    username,
+    email,
+    phone,
+    password,
+    roleId,
+    shift,
+  ];
 }
 
 class UpdateUserRequested extends UserManagementEvent {
@@ -37,6 +47,7 @@ class UpdateUserRequested extends UserManagementEvent {
   final String email;
   final String phone;
   final int? roleId;
+  final String? shift; // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
 
   const UpdateUserRequested({
     required this.userId,
@@ -45,10 +56,19 @@ class UpdateUserRequested extends UserManagementEvent {
     required this.email,
     required this.phone,
     this.roleId,
+    this.shift,
   });
 
   @override
-  List<Object?> get props => [userId, name, username, email, phone, roleId];
+  List<Object?> get props => [
+    userId,
+    name,
+    username,
+    email,
+    phone,
+    roleId,
+    shift,
+  ];
 }
 
 class DeleteUserRequested extends UserManagementEvent {

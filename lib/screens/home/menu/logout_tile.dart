@@ -13,6 +13,7 @@ class LogoutTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         color: Colors.red.shade50,
         boxShadow: [
+          // ignore: deprecated_member_use
           BoxShadow(color: Colors.grey.withOpacity(0.1), blurRadius: 4),
         ],
       ),

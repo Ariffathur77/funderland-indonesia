@@ -41,6 +41,7 @@ class UserManagementBloc
         phone: event.phone,
         password: event.password,
         roleId: event.roleId,
+        shift: event.shift,
       );
 
       // Emit success state for snackbar notification first
@@ -67,6 +68,7 @@ class UserManagementBloc
         email: event.email,
         phone: event.phone,
         roleId: event.roleId,
+        shift: event.shift,
       );
 
       // Emit success state for snackbar notification first

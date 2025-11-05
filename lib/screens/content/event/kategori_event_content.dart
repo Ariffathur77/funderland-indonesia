@@ -136,8 +136,6 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
               children: [
                 _buildHeader(context, isMobile),
                 const SizedBox(height: 24),
-                _buildStatsCard(categories),
-                const SizedBox(height: 24),
                 isMobile
                     ? _buildMobileList(context, categories)
                     : _buildStylishDesktopTable(
@@ -149,88 +147,6 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
             ),
           );
         },
-      ),
-    );
-  }
-
-  Widget _buildStatsCard(List<EventCategory> categories) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.white, Colors.orange.shade50],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.orange.withOpacity(0.1),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.orange.shade100,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              Icons.category,
-              color: Colors.orange.shade700,
-              size: 28,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Total Kategori',
-                  style: GoogleFonts.poppins(
-                    fontSize: 14,
-                    color: Colors.grey.shade600,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                Text(
-                  '${categories.length}',
-                  style: GoogleFonts.poppins(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.orange.shade700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.green.shade100,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.trending_up, color: Colors.green.shade700, size: 16),
-                const SizedBox(width: 4),
-                Text(
-                  'Aktif',
-                  style: GoogleFonts.poppins(
-                    fontSize: 12,
-                    color: Colors.green.shade700,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -247,6 +163,7 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
+            // ignore: deprecated_member_use
             color: Colors.blue.withOpacity(0.1),
             blurRadius: 10,
             offset: const Offset(0, 4),
@@ -285,6 +202,7 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [
                 BoxShadow(
+                  // ignore: deprecated_member_use
                   color: Colors.orange.withOpacity(0.3),
                   blurRadius: 8,
                   offset: const Offset(0, 4),
@@ -336,6 +254,7 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
             borderRadius: BorderRadius.circular(16),
             boxShadow: [
               BoxShadow(
+                // ignore: deprecated_member_use
                 color: Colors.grey.withOpacity(0.1),
                 blurRadius: 8,
                 offset: const Offset(0, 4),
@@ -444,6 +363,7 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
+            // ignore: deprecated_member_use
             color: Colors.grey.withOpacity(0.1),
             blurRadius: 12,
             offset: const Offset(0, 6),
@@ -852,6 +772,7 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                         boxShadow: [
                           BoxShadow(
                             color: (isEditing ? Colors.orange : Colors.green)
+                                // ignore: deprecated_member_use
                                 .withOpacity(0.3),
                             blurRadius: 8,
                             offset: const Offset(0, 4),
@@ -1049,6 +970,7 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
+                            // ignore: deprecated_member_use
                             color: Colors.red.withOpacity(0.3),
                             blurRadius: 8,
                             offset: const Offset(0, 4),

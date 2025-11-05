@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -15,7 +16,6 @@ import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
-import 'package:funderland_indonesia/models/sales_event.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/sales_detail_screen.dart';
 
 class _SearchField extends StatelessWidget {
@@ -82,8 +82,8 @@ class RiwayatPenjualanContent extends StatefulWidget {
 }
 
 class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
-  late List<SalesEvent> transactions;
-  late List<SalesEvent> filteredTransactions;
+  late List<Transaction> transactions;
+  late List<Transaction> filteredTransactions;
   int? sortColumnIndex;
   bool isAscending = true;
   DateTimeRange? selectedDateRange;
@@ -102,16 +102,8 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
 
     // Get logged-in user information
     final authState = context.read<AuthBloc>().state;
-    String? currentUserName;
-    String? currentUserPhone;
 
-    if (authState is AuthAuthenticated) {
-      currentUserName = authState.user.name;
-      currentUserPhone = authState.user.phone;
-      print(
-        'RiwayatPenjualanContent: Using logged-in user - Name: $currentUserName, Phone: $currentUserPhone',
-      );
-    }
+    if (authState is AuthAuthenticated) {}
 
     // Initial load without filters
     _loadTransactionsWithFilters();
@@ -165,12 +157,30 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     if (authState is AuthAuthenticated) {
       currentUserName = authState.user.name;
       currentUserPhone = authState.user.phone;
+
+      // For cashier roles, filter transactions to only show their own transactions
+      if (authState.user.role.name.toLowerCase() == 'kasir') {
+        // Cashier should only see their own transactions
+        context.read<SalesHistoryBloc>().add(
+          LoadSalesHistory(
+            currentUserName: currentUserName,
+            currentUserPhone: currentUserPhone,
+            searchQuery: searchQuery,
+            startDate: dateRange?.start,
+            endDate: dateRange?.end,
+          ),
+        );
+        return;
+      }
     }
 
+    // For superadmin, load ALL transactions from all customers
+    // Remove user-specific filtering - superadmin sees everything
+    // Use booking data instead of sales history - this will be handled in the bloc
     context.read<SalesHistoryBloc>().add(
       LoadSalesHistory(
-        currentUserName: currentUserName,
-        currentUserPhone: currentUserPhone,
+        currentUserName: null, // Don't filter by user - superadmin sees all
+        currentUserPhone: null, // Don't filter by user - superadmin sees all
         searchQuery: searchQuery,
         startDate: dateRange?.start,
         endDate: dateRange?.end,
@@ -186,24 +196,24 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         dynamic valueA, valueB;
         switch (columnIndex) {
           case 0: // Date
-            valueA = a.bookingDate;
-            valueB = b.bookingDate;
+            valueA = a.transactionDate;
+            valueB = b.transactionDate;
             break;
           case 1: // Cashier
-            valueA = a.cashierName;
-            valueB = b.cashierName;
+            valueA = a.cashierName ?? '';
+            valueB = b.cashierName ?? '';
             break;
           case 2: // Amount
-            valueA = a.totalAmount;
-            valueB = b.totalAmount;
+            valueA = a.grandTotal;
+            valueB = b.grandTotal;
             break;
           case 3: // Status
             valueA = a.paymentStatus;
             valueB = b.paymentStatus;
             break;
           default:
-            valueA = a.bookingDate;
-            valueB = b.bookingDate;
+            valueA = a.transactionDate;
+            valueB = b.transactionDate;
         }
         return ascending
             ? Comparable.compare(valueA, valueB)
@@ -229,7 +239,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
             _isSearchLoading = false;
           });
         } else if (state is SalesDetailLoaded) {
-          // TODO: Navigate to detail view
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Detail view will be implemented')),
           );
@@ -237,25 +246,21 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
       },
       child: BlocBuilder<SalesHistoryBloc, SalesHistoryState>(
         builder: (context, state) {
-          print('RiwayatPenjualanContent: Current state: ${state.runtimeType}');
           if (state is SalesHistoryLoading) {
-            print('RiwayatPenjualanContent: Showing loading indicator');
             return const Center(child: CircularProgressIndicator());
           }
 
           if (state is SalesHistoryLoaded) {
-            transactions = state.salesEvents;
+            transactions = state.transactions;
+            // Sort transactions by date (newest first)
+            transactions.sort(
+              (a, b) => b.transactionDate.compareTo(a.transactionDate),
+            );
             filteredTransactions = List.from(
               transactions,
             ); // Backend already filtered
-            print(
-              'RiwayatPenjualanContent: Loaded ${transactions.length} transactions',
-            );
           } else if (state is SalesHistoryError) {
-            print('RiwayatPenjualanContent: Error state: ${state.message}');
-          } else {
-            print('RiwayatPenjualanContent: Other state: ${state.runtimeType}');
-          }
+          } else {}
 
           return LayoutBuilder(
             builder: (context, constraints) {
@@ -334,7 +339,9 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
             ),
           ),
           const Divider(height: 1),
-          _buildDesktopTable(filteredTransactions),
+          filteredTransactions.isEmpty
+              ? _buildDesktopEmptyState()
+              : _buildDesktopTable(filteredTransactions),
         ],
       ),
     );
@@ -517,6 +524,88 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     );
   }
 
+  Widget _buildDecorativeDot(Color color) {
+    return Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            // ignore: deprecated_member_use
+            color: color.withOpacity(0.3),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopEmptyState() {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 40),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          // Cute animated receipt icon - larger for desktop
+          Container(
+            width: 150,
+            height: 150,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Colors.blue.shade100, Colors.purple.shade100],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  // ignore: deprecated_member_use
+                  color: Colors.blue.shade200.withOpacity(0.4),
+                  blurRadius: 25,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
+            child: Icon(
+              Icons.receipt_long_outlined,
+              size: 75,
+              color: Colors.blue.shade600,
+            ),
+          ),
+          const SizedBox(height: 32),
+          Text(
+            '🎫 Belum Ada Transaksi',
+            style: GoogleFonts.poppins(
+              color: Colors.grey.shade700,
+              fontSize: 24,
+              fontWeight: FontWeight.w600,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 32),
+          // Fun decorative elements - more for desktop
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _buildDecorativeDot(Colors.blue.shade200),
+              const SizedBox(width: 12),
+              _buildDecorativeDot(Colors.purple.shade200),
+              const SizedBox(width: 12),
+              _buildDecorativeDot(Colors.pink.shade200),
+              const SizedBox(width: 12),
+              _buildDecorativeDot(Colors.green.shade200),
+              const SizedBox(width: 12),
+              _buildDecorativeDot(Colors.orange.shade200),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showExportDialog(BuildContext context) {
     showDialog(
       context: context,
@@ -614,8 +703,8 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
           DateFormat(
             'dd/MM/yyyy HH:mm',
             'id_ID',
-          ).format(transaction.bookingDate),
-          transaction.cashierName,
+          ).format(transaction.transactionDate),
+          transaction.cashierName ?? '',
           NumberFormat.currency(
             locale: 'id_ID',
             symbol: 'Rp ',
@@ -628,6 +717,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
       pdf.addPage(
         pw.Page(
           build: (pw.Context context) {
+            // ignore: deprecated_member_use
             return pw.Table.fromTextArray(
               headers: headers,
               data: data,
@@ -693,13 +783,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
           DateFormat(
             'dd/MM/yyyy HH:mm',
             'id_ID',
-          ).format(transaction.bookingDate),
-          transaction.cashierName,
-          transaction.totalAmount.toString(),
+          ).format(transaction.transactionDate),
+          transaction.cashierName ?? '',
+          transaction.grandTotal.toString(),
           transaction.paymentStatus,
         ];
         csvData.writeln(
-          row.map((cell) => '"${cell.replaceAll('"', '""')}"').join(','),
+          row.map((cell) => '"${(cell).replaceAll('"', '""')}"').join(','),
         );
       }
 
@@ -728,7 +818,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     }
   }
 
-  Widget _buildDesktopTable(List<SalesEvent> transactions) {
+  Widget _buildDesktopTable(List<Transaction> transactions) {
     final currencyFormatter = NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
@@ -737,9 +827,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     final dateFormatter = DateFormat('d MMM yyyy, HH:mm', 'id_ID');
 
     // Helper function to convert UTC to Jakarta time
-    DateTime toJakartaTime(DateTime utcDate) {
-      return utcDate.toLocal().add(const Duration(hours: 7));
-    }
 
     return SizedBox(
       width: double.infinity,
@@ -762,30 +849,57 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
               (transaction) => DataRow(
                 cells: [
                   DataCell(
+                    Text(dateFormatter.format(transaction.transactionDate)),
+                  ),
+                  DataCell(Text(transaction.cashierName ?? '')),
+                  DataCell(
                     Text(
-                      dateFormatter.format(
-                        toJakartaTime(transaction.bookingDate),
+                      currencyFormatter.format(transaction.grandTotal),
+                      style: TextStyle(
+                        decoration:
+                            (transaction.paymentStatus.toLowerCase() ==
+                                    'lunas' ||
+                                transaction.paymentStatus.toLowerCase() ==
+                                    'paid' ||
+                                transaction.paymentStatus.toLowerCase() ==
+                                    'sudah bayar')
+                            ? null
+                            : TextDecoration.lineThrough,
+                        decorationColor: Colors.red,
+                        decorationThickness: 2,
                       ),
                     ),
-                  ),
-                  DataCell(Text(transaction.cashierName)),
-                  DataCell(
-                    Text(currencyFormatter.format(transaction.totalAmount)),
                   ),
                   DataCell(_StatusBadge(status: transaction.paymentStatus)),
                   DataCell(
                     IconButton(
                       icon: const Icon(Icons.visibility_outlined),
                       onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => BlocProvider.value(
-                              value: context.read<SalesHistoryBloc>(),
-                              child: SalesDetailScreen(salesId: transaction.id),
+                        // Check if user is admin/superadmin
+                        final authState = context.read<AuthBloc>().state;
+                        if (authState is AuthAuthenticated) {
+                          // Admin/Superadmin can access all sales details
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => BlocProvider.value(
+                                value: context.read<SalesHistoryBloc>(),
+                                child: SalesDetailScreen(
+                                  salesId: transaction.id,
+                                ),
+                              ),
                             ),
-                          ),
-                        );
+                          );
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Akses ditolak: Hanya admin yang dapat melihat detail penjualan',
+                              ),
+                              backgroundColor: Colors.red,
+                            ),
+                          );
+                        }
                       },
                     ),
                   ),
@@ -799,12 +913,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
 }
 
 class _TransactionCard extends StatelessWidget {
-  final SalesEvent transaction;
+  final Transaction transaction;
   const _TransactionCard({required this.transaction});
 
   // Helper function to convert UTC to Jakarta time
   DateTime toJakartaTime(DateTime utcDate) {
-    return utcDate.toLocal().add(const Duration(hours: 7));
+    // Backend already sends Jakarta time, just return as is
+    return utcDate;
   }
 
   @override
@@ -827,20 +942,23 @@ class _TransactionCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    transaction.cashierName,
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        transaction.cashierName ?? '',
+                        style: GoogleFonts.poppins(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    dateFormatter.format(
-                      toJakartaTime(transaction.bookingDate),
-                    ),
+                    dateFormatter.format(transaction.transactionDate),
                     style: GoogleFonts.poppins(
                       fontSize: 12,
                       color: Colors.grey[600],
@@ -857,11 +975,22 @@ class _TransactionCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      currencyFormatter.format(transaction.totalAmount),
+                      currencyFormatter.format(transaction.grandTotal),
                       style: GoogleFonts.poppins(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                         color: Theme.of(context).primaryColorDark,
+                        decoration:
+                            (transaction.paymentStatus.toLowerCase() ==
+                                    'lunas' ||
+                                transaction.paymentStatus.toLowerCase() ==
+                                    'paid' ||
+                                transaction.paymentStatus.toLowerCase() ==
+                                    'sudah bayar')
+                            ? null
+                            : TextDecoration.lineThrough,
+                        decorationColor: Colors.red,
+                        decorationThickness: 2,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -903,36 +1032,85 @@ class _StatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     Color backgroundColor;
     Color textColor;
+    IconData? icon;
+    String displayText;
+
     switch (status.toLowerCase()) {
       case 'lunas':
-        backgroundColor = Colors.green;
-        textColor = Colors.green.shade300;
+      case 'paid':
+      case 'sudah bayar':
+        backgroundColor = const Color(0xFFE8F5E8); // Light green background
+        textColor = const Color(0xFF2E7D32); // Dark green text
+        icon = Icons.check_circle;
+        displayText = 'Lunas';
         break;
       case 'pending':
-        backgroundColor = Colors.orange.shade100;
-        textColor = Colors.orange.shade800;
+      case 'menunggu':
+      case 'belum bayar':
+        backgroundColor = const Color(0xFFFFF3E0); // Light orange background
+        textColor = const Color(0xFFEF6C00); // Dark orange text
+        icon = Icons.schedule;
+        displayText = 'Pending';
         break;
       case 'batal':
-        backgroundColor = Colors.red.shade100;
-        textColor = Colors.red.shade800;
+      case 'cancelled':
+      case 'dibatalkan':
+        backgroundColor = const Color(0xFFFFEBEE); // Light red background
+        textColor = const Color(0xFFC62828); // Dark red text
+        icon = Icons.cancel;
+        displayText = 'Batal';
+        break;
+      case 'processing':
+      case 'diproses':
+        backgroundColor = const Color(0xFFE3F2FD); // Light blue background
+        textColor = const Color(0xFF1565C0); // Dark blue text
+        icon = Icons.hourglass_empty;
+        displayText = 'Diproses';
+        break;
+      case 'failed':
+      case 'gagal':
+        backgroundColor = const Color(0xFFFCE4EC); // Light pink background
+        textColor = const Color(0xFFAD1457); // Dark pink text
+        icon = Icons.error;
+        displayText = 'Gagal';
         break;
       default:
-        backgroundColor = Colors.grey.shade200;
-        textColor = Colors.grey.shade800;
+        backgroundColor = const Color(0xFFF5F5F5); // Light grey background
+        textColor = const Color(0xFF616161); // Dark grey text
+        icon = Icons.help_outline;
+        displayText = status;
     }
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(20),
+        // ignore: deprecated_member_use
+        border: Border.all(color: textColor.withOpacity(0.3), width: 1),
+        boxShadow: [
+          BoxShadow(
+            // ignore: deprecated_member_use
+            color: textColor.withOpacity(0.1),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      child: Text(
-        status,
-        style: GoogleFonts.poppins(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: textColor,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ...[Icon(icon, size: 14, color: textColor), const SizedBox(width: 4)],
+          Text(
+            displayText,
+            style: GoogleFonts.poppins(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: textColor,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ],
       ),
     );
   }
