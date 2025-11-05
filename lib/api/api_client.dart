@@ -547,4 +547,25 @@ class ApiClient {
       throw ApiException(message: 'Koneksi timeout', statusCode: 408);
     }
   }
+
+  /// Get cashier daily report with shift summaries
+  Future<dynamic> getCashierDailyReport(
+    String date, {
+    String format = 'json',
+  }) async {
+    try {
+      final endpoint = '/reports/cashier-daily';
+      final queryParameters = {'date': date, 'format': format};
+      Uri url = Uri.parse('$baseUrl$endpoint');
+      url = url.replace(queryParameters: queryParameters);
+
+      final headers = await _getHeaders();
+      final response = await http.get(url, headers: headers).timeout(timeout);
+      return _handleResponse(response);
+    } on SocketException {
+      throw ApiException(message: 'Tidak dapat terhubung ke server');
+    } on TimeoutException {
+      throw ApiException(message: 'Koneksi timeout', statusCode: 408);
+    }
+  }
 }

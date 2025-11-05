@@ -32,7 +32,7 @@ class LaporanPenjualanContent extends StatefulWidget {
 
 class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
   // State variables untuk menyimpan nilai dari form
-  bool _includeKasir = false;
+  bool _includeKasir = true; // Always include kasir by default
   bool _includeLokasi = false;
   String? _selectedKasirId;
   String? _selectedLokasiId;
@@ -54,12 +54,16 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     setState(() {});
 
     try {
-      // Load users (not just cashiers, since we need all users for filtering)
+      // Load users (only cashiers for this report)
       final userRepository = context.read<UserRepository>();
-      final users = await userRepository.getUsers();
-      _users = users;
+      final allUsers = await userRepository.getUsers();
+      // Filter to only show cashiers (assuming role contains 'kasir' or similar)
+      _users = allUsers.where((user) {
+        final role = user.role.toString().toLowerCase();
+        return role.contains('kasir') || role.contains('cashier');
+      }).toList();
 
-      // Load locations
+      // Load locations (not needed but keeping for compatibility)
       // ignore: use_build_context_synchronously
       final locationRepository = context.read<EventLocationRepository>();
       final locations = await locationRepository.getEventLocations();
@@ -222,9 +226,8 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
                                     return;
                                   }
 
-                                  // Apply additional filters
-                                  if (_includeKasir &&
-                                      _selectedKasirId != null) {
+                                  // Always apply kasir filter since it's mandatory
+                                  if (_selectedKasirId != null) {
                                     filteredData = filteredData
                                         .where(
                                           (event) =>
@@ -502,13 +505,11 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
   Future<void> _exportToPDF(List<Transaction> reportData) async {
     final pdf = pw.Document();
 
-    // Build dynamic headers based on filters
-    final List<String> headers = ['No', 'Tanggal', 'Customer'];
-    if (_includeKasir) headers.add('Kasir');
-    if (_includeLokasi) headers.add('Lokasi');
+    // Build dynamic headers based on filters - always include kasir
+    final List<String> headers = ['No', 'Tanggal', 'Customer', 'Kasir'];
     headers.addAll(['Event', 'Tiket', 'Companion', 'Total', 'Status']);
 
-    // Build data rows
+    // Build data rows - always include kasir column
     final data = reportData.asMap().entries.map((entry) {
       final index = entry.key + 1;
       final e = entry.value;
@@ -519,13 +520,17 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
           'id_ID',
         ).format(e.transactionDate.toUtc().add(const Duration(hours: 7))),
         e.customerName ?? '-',
+        e.cashierName ?? '-', // Always include kasir column
       ];
-      if (_includeKasir) row.add(e.cashierName ?? '-');
       // Location column removed as Transaction model doesn't have location info
       row.addAll([
         e.eventName,
-        'N/A', // ticketQuantity not available in Transaction model
-        'N/A', // companionQuantity not available in Transaction model
+        e.details.isNotEmpty
+            ? e.details.first.qty.toString()
+            : '0', // ticket quantity
+        e.details.isNotEmpty
+            ? e.details.first.companionQty.toString()
+            : '0', // companion quantity
         NumberFormat.currency(
           locale: 'id_ID',
           symbol: 'Rp ',
@@ -561,6 +566,12 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
             pw.SizedBox(height: 4),
             pw.Text(
               'Total Data: ${reportData.length} transaksi',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+            pw.SizedBox(height: 4),
+            // Add summary totals
+            pw.Text(
+              'Total Tiket: ${_calculateTotalTickets(reportData)} | Total Pendamping: ${_calculateTotalCompanions(reportData)} | Total Pendapatan: ${_calculateTotalRevenue(reportData)}',
               style: const pw.TextStyle(fontSize: 10),
             ),
             pw.Divider(),
@@ -608,6 +619,9 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     if (kIsWeb) {
       final blob = html.Blob([bytes]);
       final url = html.Url.createObjectUrlFromBlob(blob);
+      html.AnchorElement(href: url)
+        ..setAttribute('download', 'laporan_penjualan_$dateNow.pdf')
+        ..click();
       html.Url.revokeObjectUrl(url);
     } else {
       final dir = await getTemporaryDirectory();
@@ -625,7 +639,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     }
   }
 
-  // Helper method for PDF cell alignments based on dynamic columns
+  // Helper method for PDF cell alignments based on dynamic columns - always include kasir
   Map<int, pw.Alignment> _buildPdfCellAlignments() {
     final alignments = <int, pw.Alignment>{};
     int index = 0;
@@ -633,13 +647,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     alignments[index++] = pw.Alignment.center; // No
     alignments[index++] = pw.Alignment.centerLeft; // Tanggal
     alignments[index++] = pw.Alignment.centerLeft; // Customer
-
-    if (_includeKasir) {
-      alignments[index++] = pw.Alignment.centerLeft; // Kasir
-    }
-    if (_includeLokasi) {
-      alignments[index++] = pw.Alignment.centerLeft; // Lokasi
-    }
+    alignments[index++] = pw.Alignment.centerLeft; // Kasir (always included)
 
     alignments[index++] = pw.Alignment.centerLeft; // Event
     alignments[index++] = pw.Alignment.centerRight; // Tiket
@@ -650,7 +658,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     return alignments;
   }
 
-  // Helper method for PDF column widths to prevent cutoff
+  // Helper method for PDF column widths to prevent cutoff - always include kasir
   Map<int, pw.TableColumnWidth> _buildPdfColumnWidths(int columnCount) {
     final widths = <int, pw.TableColumnWidth>{};
 
@@ -658,15 +666,9 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     widths[0] = const pw.FixedColumnWidth(25); // No
     widths[1] = const pw.FixedColumnWidth(70); // Tanggal
     widths[2] = const pw.FixedColumnWidth(60); // Customer
+    widths[3] = const pw.FixedColumnWidth(60); // Kasir (always included)
 
-    int currentIndex = 3;
-
-    if (_includeKasir) {
-      widths[currentIndex++] = const pw.FixedColumnWidth(60); // Kasir
-    }
-    if (_includeLokasi) {
-      widths[currentIndex++] = const pw.FixedColumnWidth(60); // Lokasi
-    }
+    int currentIndex = 4;
 
     // Remaining columns get flexible width
     final remainingColumns = columnCount - currentIndex;
@@ -678,8 +680,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
               25 -
               70 -
               60 - // Customer column
-              (_includeKasir ? 60 : 0) -
-              (_includeLokasi ? 60 : 0)) /
+              60) / // Kasir column (always included)
           remainingColumns; // A4 width minus margins minus fixed columns
       for (int i = currentIndex; i < columnCount; i++) {
         widths[i] = pw.FixedColumnWidth(flexibleWidth);
@@ -689,7 +690,36 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     return widths;
   }
 
-  // This method is no longer used since we download from API
+  // Helper methods for calculating totals
+  int _calculateTotalTickets(List<Transaction> data) {
+    return data.fold(0, (sum, transaction) {
+      if (transaction.details.isNotEmpty) {
+        return sum + transaction.details.first.qty;
+      }
+      return sum;
+    });
+  }
+
+  int _calculateTotalCompanions(List<Transaction> data) {
+    return data.fold(0, (sum, transaction) {
+      if (transaction.details.isNotEmpty) {
+        return sum + transaction.details.first.companionQty;
+      }
+      return sum;
+    });
+  }
+
+  String _calculateTotalRevenue(List<Transaction> data) {
+    final total = data.fold<int>(
+      0,
+      (sum, transaction) => sum + transaction.grandTotal,
+    );
+    return NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp ',
+      decimalDigits: 0,
+    ).format(total);
+  }
 
   // Widget helper untuk menampilkan field tanggal
   Widget _buildDatePicker(String label) {

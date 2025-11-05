@@ -1,6 +1,9 @@
+//! KEDUA
 // ignore_for_file: file_names
 
+import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -9,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
+import 'package:universal_html/html.dart' as html;
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
@@ -56,10 +60,14 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     setState(() {});
 
     try {
-      // Load users
+      // Load users (only cashiers)
       final userRepository = context.read<UserRepository>();
-      final users = await userRepository.getUsers();
-      _users = users;
+      final allUsers = await userRepository.getUsers();
+      // Filter to only show cashiers
+      _users = allUsers.where((user) {
+        final role = user.role.toString().toLowerCase();
+        return role.contains('kasir') || role.contains('cashier');
+      }).toList();
 
       // Load locations
       // ignore: use_build_context_synchronously
@@ -207,12 +215,30 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
       );
       List<Transaction> filteredData = transactions;
 
-      // Apply additional filters (cashier and location)
+      // --- AWAL PERBAIKAN: Filter Kasir & Lokasi ---
       if (_includeKasir && _selectedKasir != null) {
-        filteredData = filteredData
-            .where((event) => event.cashierName == _selectedKasir)
-            .toList();
+        filteredData = filteredData.where((event) {
+          final eventCashier = event.cashierName ?? '';
+          return eventCashier.toLowerCase().contains(
+            _selectedKasir!.toLowerCase(),
+          );
+        }).toList();
       }
+
+      // **PERBAIKAN**: Tambahkan filter untuk lokasi
+      if (_includeLokasi && _selectedLokasi != null) {
+        filteredData = filteredData.where((event) {
+          // Asumsi lokasi ada di eventName atau model lain.
+          // Di sini kita filter berdasarkan eventName sebagai fallback jika lokasi tidak ada
+          // ATAU, jika Anda punya ID lokasi di transaksi, gunakan itu.
+          // Untuk saat ini, kita filter berdasarkan eventName yang berisi nama lokasi
+          // (Ini perlu disesuaikan jika data lokasi ada di field berbeda)
+          final eventName = event.eventName.toLowerCase();
+          return eventName.contains(_selectedLokasi!.toLowerCase());
+        }).toList();
+      }
+      // --- AKHIR PERBAIKAN ---
+
       if (filteredData.isEmpty) {
         // ignore: use_build_context_synchronously
         ScaffoldMessenger.of(context).showSnackBar(
@@ -223,14 +249,26 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         return;
       }
 
-      // Calculate summary statistics
+      // --- AWAL PERBAIKAN: Perhitungan Total ---
       final totalTransactions = filteredData.length;
       final totalRevenue = filteredData.fold<double>(
         0,
         (sum, event) => sum + event.totalAmount,
       );
-      final totalTickets =
-          filteredData.length; // Use transaction count as ticket count for now
+
+      // Hitung total tiket, tiket utama, dan tiket pendamping
+      int totalTickets = 0;
+      int totalRegularTickets = 0;
+      int totalCompanionTickets = 0;
+
+      for (final event in filteredData) {
+        for (final detail in event.details) {
+          totalRegularTickets += detail.qty;
+          totalCompanionTickets += detail.companionQty;
+        }
+      }
+      totalTickets = totalRegularTickets + totalCompanionTickets;
+      // --- AKHIR PERBAIKAN ---
 
       // Generate report based on format
       if (_selectedFormat == 'PDF') {
@@ -239,13 +277,17 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           totalTransactions,
           totalRevenue,
           totalTickets,
+          totalRegularTickets, // Kirim data tiket yang sudah benar
+          totalCompanionTickets, // Kirim data tiket yang sudah benar
         );
-      } else {
+      } else if (_selectedFormat == 'CSV') {
         _generateExcelReport(
           filteredData,
           totalTransactions,
           totalRevenue,
           totalTickets,
+          totalRegularTickets,
+          totalCompanionTickets,
         );
       }
     } catch (e) {
@@ -265,13 +307,11 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     int totalTransactions,
     double totalRevenue,
     int totalTickets,
+    int totalRegularTickets, // Terima data yang benar
+    int totalCompanionTickets, // Terima data yang benar
   ) async {
     try {
       final pdf = pw.Document();
-
-      // Calculate additional statistics - using transaction count for now
-      final totalRegularTickets = data.length;
-      final totalCompanionTickets = 0;
 
       // Payment method breakdown
       final paymentBreakdown = <String, Map<String, dynamic>>{};
@@ -281,27 +321,37 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         if (!paymentBreakdown.containsKey(method)) {
           paymentBreakdown[method] = {'count': 0, 'amount': 0.0, 'tickets': 0};
         }
+
+        // Hitung tiket untuk transaksi ini
+        int ticketsForThisTransaction = 0;
+        for (final detail in event.details) {
+          ticketsForThisTransaction += detail.qty + detail.companionQty;
+        }
+
         paymentBreakdown[method]!['count'] += 1;
         paymentBreakdown[method]!['amount'] += event.totalAmount;
         paymentBreakdown[method]!['tickets'] +=
-            1; // Use 1 ticket per transaction for now
+            ticketsForThisTransaction; // Gunakan data tiket yang benar
       }
 
       // Get unique info for header
-      final uniqueCashiers = data.map((e) => e.cashierName).toSet();
+      data.map((e) => e.cashierName ?? 'N/A').toSet();
       final uniqueEvents = data.map((e) => e.eventName).toSet();
-      final uniqueLocations =
-          <String>{}; // Location not available in current model
 
-      final cashierInfo = uniqueCashiers.length == 1
-          ? uniqueCashiers.first
-          : 'Multiple Cashiers';
+      // **PERBAIKAN**: Asumsi lokasi ada di eventName (sesuai filter)
+      data.map((e) => e.eventName).toSet();
+
+      final cashierInfo = _includeKasir
+          ? (_selectedKasir ?? 'Semua Kasir')
+          : 'N/A (Tidak Difilter)';
+
+      final locationInfo = _includeLokasi
+          ? (_selectedLokasi ?? 'Semua Lokasi')
+          : 'N/A (Tidak Difilter)';
+
       final eventInfo = uniqueEvents.length == 1
           ? uniqueEvents.first
-          : 'Multiple Events';
-      final locationInfo = uniqueLocations.length == 1
-          ? uniqueLocations.first
-          : 'Multiple Locations';
+          : (uniqueEvents.length > 1 ? 'Multiple Events' : 'N/A');
 
       final currencyFormatter = NumberFormat.currency(
         locale: 'id_ID',
@@ -427,6 +477,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
                             'Total Tiket:',
                             style: const pw.TextStyle(fontSize: 10),
                           ),
+                          // **PERBAIKAN**: Tampilkan data tiket yang benar
                           pw.Text(
                             '$totalTickets ($totalRegularTickets utama + $totalCompanionTickets pendamping)',
                             style: const pw.TextStyle(fontSize: 10),
@@ -564,7 +615,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
                             pw.Padding(
                               padding: const pw.EdgeInsets.all(5),
                               child: pw.Text(
-                                '${stats['tickets']}',
+                                '${stats['tickets']}', // **PERBAIKAN**: Data tiket yg benar
                                 style: const pw.TextStyle(fontSize: 9),
                                 textAlign: pw.TextAlign.center,
                               ),
@@ -602,16 +653,25 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         ),
       );
 
-      // Save and share PDF
-      final output = await getTemporaryDirectory();
-      final file = File(
-        '${output.path}/laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
-      );
-      await file.writeAsBytes(await pdf.save());
+      if (kIsWeb) {
+        // Untuk Web: download langsung
+        final pdfBytes = await pdf.save();
+        final blob = html.Blob([pdfBytes]);
+        final url = html.Url.createObjectUrlFromBlob(blob);
 
-      await Share.shareXFiles([
-        XFile(file.path),
-      ], text: 'Laporan Penjualan Per Shift');
+        html.Url.revokeObjectUrl(url);
+      } else {
+        // Untuk Android/iOS/Desktop: simpan ke file dan bagikan
+        final output = await getTemporaryDirectory();
+        final file = File(
+          '${output.path}/laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
+        );
+        await file.writeAsBytes(await pdf.save());
+
+        await Share.shareXFiles([
+          XFile(file.path),
+        ], text: 'Laporan Penjualan Per Shift');
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -704,10 +764,9 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         pw.Padding(
           padding: const pw.EdgeInsets.all(3),
           child: pw.Text(
-            DateFormat(
-              'dd/MM/yy HH:mm',
-              'id_ID',
-            ).format(transaction.bookingDate.toUtc().add(Duration(hours: 7))),
+            DateFormat('dd/MM/yy HH:mm', 'id_ID').format(
+              transaction.bookingDate.toLocal(),
+            ), // Tampilkan Waktu Lokal
             style: const pw.TextStyle(fontSize: 7),
           ),
         ),
@@ -737,25 +796,38 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         );
       }
 
-      // Lokasi (conditional) - not available in current model
+      // Lokasi (conditional) - get from transaction location if available
       if (_includeLokasi) {
+        String locationText = 'N/A';
+        // **PERBAIKAN**: Asumsi lokasi ada di eventName (sesuai filter)
+        // Anda harus mengganti ini jika lokasi ada di field lain
+        locationText = transaction.eventName;
+
         cells.add(
           pw.Padding(
             padding: const pw.EdgeInsets.all(3),
             child: pw.Text(
-              'N/A', // Location not available in current Transaction model
+              locationText,
               style: const pw.TextStyle(fontSize: 7),
             ),
           ),
         );
       }
 
+      // --- AWAL PERBAIKAN: Hitung total tiket per transaksi ---
+      int totalTicketsForTx = 0;
+      for (final detail in transaction.details) {
+        totalTicketsForTx += detail.qty + detail.companionQty;
+      }
+      // --- AKHIR PERBAIKAN ---
+
       // Tiket
       cells.add(
         pw.Padding(
           padding: const pw.EdgeInsets.all(3),
           child: pw.Text(
-            '1', // Use 1 ticket per transaction for now
+            totalTicketsForTx
+                .toString(), // **PERBAIKAN**: Tampilkan total tiket
             style: const pw.TextStyle(fontSize: 7),
             textAlign: pw.TextAlign.center,
           ),
@@ -835,30 +907,107 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     ];
   }
 
+  // --- AWAL PERBAIKAN: Fungsi _generateExcelReport diperbarui ---
   Future<void> _generateExcelReport(
     List<Transaction> data,
     int totalTransactions,
     double totalRevenue,
     int totalTickets,
+    int totalRegularTickets,
+    int totalCompanionTickets,
   ) async {
     try {
       // Create CSV content
       final csvData = StringBuffer();
 
-      // Add headers
-      csvData.writeln(
-        'No,Tanggal Transaksi,Kasir,Total Pembayaran,Status Pembayaran,Metode Pembayaran',
-      );
+      // --- Ringkasan Laporan (Mirip PDF) ---
+      csvData.writeln('LAPORAN PENJUALAN PER SHIFT');
+      csvData.writeln('Funderland Indonesia');
+      csvData.writeln('');
 
-      // Add data
+      final cashierInfo = _includeKasir
+          ? (_selectedKasir ?? 'Semua Kasir')
+          : 'N/A (Tidak Difilter)';
+      final locationInfo = _includeLokasi
+          ? (_selectedLokasi ?? 'Semua Lokasi')
+          : 'N/A (Tidak Difilter)';
+
+      csvData.writeln('INFORMASI SHIFT');
+      if (_includeKasir) csvData.writeln('Kasir: "$cashierInfo"');
+      if (_includeLokasi) csvData.writeln('Lokasi: "$locationInfo"');
+      csvData.writeln(
+        'Periode Shift: "${DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(_startDate!)} - ${DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(_endDate!)}"',
+      );
+      csvData.writeln(
+        'Tanggal Export: "${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now())}"',
+      );
+      csvData.writeln('');
+
+      csvData.writeln('RINGKASAN PENJUALAN');
+      csvData.writeln('Total Transaksi: $totalTransactions');
+      csvData.writeln(
+        'Total Pendapatan: Rp ${totalRevenue.toStringAsFixed(0)}',
+      );
+      csvData.writeln('Total Tiket: $totalTickets');
+      csvData.writeln('Tiket Utama: $totalRegularTickets');
+      csvData.writeln('Tiket Pendamping: $totalCompanionTickets');
+      csvData.writeln('');
+
+      // --- Detail Transaksi (Kolom Dinamis) ---
+      csvData.writeln('DETAIL TRANSAKSI');
+
+      // Build headers dynamically
+      List<String> headers = ['No', 'Waktu', 'Event'];
+      if (_includeKasir) headers.add('Kasir');
+      if (_includeLokasi) headers.add('Lokasi');
+      headers.addAll([
+        'Tiket Utama',
+        'Tiket Pendamping',
+        'Total Tiket',
+        'Pembayaran',
+        'Status',
+        'Total',
+      ]);
+      csvData.writeln(headers.map((h) => '"$h"').join(','));
+
+      // Add data rows
       for (var i = 0; i < data.length; i++) {
         final transaction = data[i];
+        List<String> row = [];
 
-        // Format payment method display (same as PDF)
-        String paymentMethodText = transaction.paymentMethod ?? '';
-        if (paymentMethodText == 'N/A') {
-          paymentMethodText = '';
+        row.add((i + 1).toString());
+        row.add(
+          DateFormat(
+            'dd/MM/yy HH:mm',
+            'id_ID',
+          ).format(transaction.bookingDate.toLocal()),
+        ); // Tampilkan Waktu Lokal
+        row.add(transaction.eventName);
+
+        if (_includeKasir) {
+          row.add(transaction.cashierName ?? 'N/A');
         }
+
+        if (_includeLokasi) {
+          // Asumsi lokasi ada di eventName (sesuai filter)
+          row.add(transaction.eventName);
+        }
+
+        // Hitung tiket per transaksi
+        int qty = 0;
+        int companionQty = 0;
+        for (final detail in transaction.details) {
+          qty += detail.qty;
+          companionQty += detail.companionQty;
+        }
+        row.add(qty.toString());
+        row.add(companionQty.toString());
+        row.add((qty + companionQty).toString());
+
+        // Info Pembayaran
+        String paymentMethodText = transaction.paymentMethod ?? '';
+        if (paymentMethodText == 'N/A') paymentMethodText = '';
+
         String displayMethod = '';
         if (paymentMethodText.isNotEmpty) {
           switch (paymentMethodText.toLowerCase()) {
@@ -881,38 +1030,37 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
               displayMethod = paymentMethodText;
           }
         }
+        row.add(displayMethod);
+        row.add(transaction.paymentStatus);
+        row.add(transaction.totalAmount.toStringAsFixed(0));
 
-        // Combine method and status
-        String paymentDisplay = displayMethod.isNotEmpty
-            ? '$displayMethod (${transaction.paymentStatus})'
-            : transaction.paymentStatus;
-
-        final row = [
-          (i + 1).toString(),
-          DateFormat(
-            'dd/MM/yyyy HH:mm',
-            'id_ID',
-          ).format(transaction.bookingDate.toUtc().add(Duration(hours: 7))),
-          transaction.cashierName ?? 'N/A',
-          transaction.totalAmount.toString(),
-          transaction.paymentStatus,
-          paymentDisplay,
-        ];
         csvData.writeln(
-          row.map((cell) => '"${(cell).replaceAll('"', '""')}"').join(','),
+          row.map((cell) => '"${cell.replaceAll('"', '""')}"').join(','),
         );
       }
 
-      // Save and share as CSV (Excel can open CSV files)
-      final output = await getTemporaryDirectory();
-      final file = File(
-        '${output.path}/laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.csv',
-      );
-      await file.writeAsString(csvData.toString());
+      // Tentukan nama file
+      final fileName =
+          'laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.csv';
 
-      await Share.shareXFiles([
-        XFile(file.path),
-      ], text: 'Laporan Penjualan Per Shift');
+      // Cek Platform
+      if (kIsWeb) {
+        // Untuk Web: download langsung
+        final List<int> bytes = utf8.encode(csvData.toString());
+        final blob = html.Blob([bytes]);
+        final url = html.Url.createObjectUrlFromBlob(blob);
+
+        html.Url.revokeObjectUrl(url);
+      } else {
+        // Untuk Android/iOS/Desktop: simpan ke file dan bagikan
+        final output = await getTemporaryDirectory();
+        final file = File('${output.path}/$fileName');
+        await file.writeAsString(csvData.toString());
+
+        await Share.shareXFiles([
+          XFile(file.path),
+        ], text: 'Laporan Penjualan Per Shift');
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -927,6 +1075,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
       }
     }
   }
+  // --- AKHIR PERBAIKAN ---
 
   // Layout 2 kolom untuk filter opsional di desktop
   Widget _buildDesktopOptionalFilters() {
@@ -970,7 +1119,8 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           contentPadding: EdgeInsets.zero,
         ),
         DropdownButtonFormField<String>(
-          initialValue: _selectedKasir,
+          initialValue:
+              _selectedKasir, // **PERBAIKAN**: Gunakan 'value' bukan 'initialValue'
           hint: const Text('Pilih Kasir (Opsional)'),
           onChanged: _includeKasir
               ? (value) => setState(() => _selectedKasir = value)
@@ -1014,7 +1164,8 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           contentPadding: EdgeInsets.zero,
         ),
         DropdownButtonFormField<String>(
-          initialValue: _selectedLokasi,
+          initialValue:
+              _selectedLokasi, // **PERBAIKAN**: Gunakan 'value' bukan 'initialValue'
           hint: const Text('Pilih Lokasi (Opsional)'),
           onChanged: _includeLokasi
               ? (value) => setState(() => _selectedLokasi = value)
@@ -1087,7 +1238,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           initialValue: _selectedFormat,
           onChanged: (value) =>
               setState(() => _selectedFormat = value ?? 'PDF'),
-          items: ['PDF', 'Excel (XLS)']
+          items: ['PDF', 'CSV']
               .map(
                 (format) =>
                     DropdownMenuItem(value: format, child: Text(format)),

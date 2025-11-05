@@ -1,6 +1,8 @@
 // ignore_for_file: file_names
 
+import 'dart:convert'; // <-- DITAMBAHKAN
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -11,10 +13,10 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
-import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:funderland_indonesia/repositories/user_repository.dart';
-import 'package:funderland_indonesia/repositories/event_location_repository.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
+import 'package:funderland_indonesia/models/transaction.dart';
+import 'package:universal_html/html.dart' as html;
 
 // Enum untuk tipe tanggal
 enum ReportDateType { daily, range }
@@ -68,15 +70,14 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     setState(() {});
 
     try {
-      // Load users
+      // Load users (only cashiers)
       final userRepository = context.read<UserRepository>();
-      final users = await userRepository.getUsers();
-      _users = users;
-
-      // Load locations
-      // ignore: use_build_context_synchronously
-      final locationRepository = context.read<EventLocationRepository>();
-      await locationRepository.getEventLocations();
+      final allUsers = await userRepository.getUsers();
+      // Filter to only show cashiers (assuming role contains 'kasir' or similar)
+      _users = allUsers.where((user) {
+        final role = user.role.toString().toLowerCase();
+        return role.contains('kasir') || role.contains('cashier');
+      }).toList();
     } catch (e) {
       // Keep empty lists on error
     } finally {
@@ -109,9 +110,11 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
 
     try {
       final bookingRepository = context.read<BookingRepository>();
-      final transactions = await bookingRepository.getTransactions();
+      final salesEvents = await bookingRepository.getTransactions();
+      // ignore: unused_local_variable
+      for (final tx in salesEvents) {}
 
-      if (transactions.isEmpty) {
+      if (salesEvents.isEmpty) {
         // ignore: use_build_context_synchronously
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -122,12 +125,21 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       }
 
       // Filter data based on selected cashier and date criteria
-      List<Transaction> filteredData = transactions;
+      List<Transaction> filteredData = salesEvents;
 
-      // Filter by cashier
-      if (_selectedKasir != null && _selectedKasir != 'SEMUA KASIR') {
+      // Filter by cashier (always filter since only cashiers are shown)
+      if (_selectedKasir != null) {
         filteredData = filteredData.where((event) {
-          return event.cashierName == _selectedKasir;
+          final eventCashier = event.cashierName ?? '';
+          final selectedCashier = _selectedKasir ?? '';
+          final cashierMatch =
+              eventCashier.toLowerCase().contains(
+                selectedCashier.toLowerCase(),
+              ) ||
+              selectedCashier.toLowerCase().contains(
+                eventCashier.toLowerCase(),
+              );
+          return cashierMatch;
         }).toList();
       }
 
@@ -142,21 +154,25 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         final endOfDay = startOfDay.add(const Duration(days: 1));
 
         filteredData = filteredData.where((event) {
-          return event.transactionDate.isAfter(
-                startOfDay.subtract(const Duration(seconds: 1)),
-              ) &&
-              event.transactionDate.isBefore(endOfDay);
+          final eventDate = event.bookingDate;
+          final isAfter = eventDate.isAfter(
+            startOfDay.subtract(const Duration(seconds: 1)),
+          );
+          final isBefore = eventDate.isBefore(endOfDay);
+          return isAfter && isBefore;
         }).toList();
       } else if (_reportDateType == ReportDateType.range &&
           _selectedDateRange != null) {
         // For range report, include all transactions within the date range
         filteredData = filteredData.where((event) {
-          return event.transactionDate.isAfter(
-                _selectedDateRange!.start.subtract(const Duration(days: 1)),
-              ) &&
-              event.transactionDate.isBefore(
-                _selectedDateRange!.end.add(const Duration(days: 1)),
-              );
+          final eventDate = event.bookingDate;
+          final isAfter = eventDate.isAfter(
+            _selectedDateRange!.start.subtract(const Duration(days: 1)),
+          );
+          final isBefore = eventDate.isBefore(
+            _selectedDateRange!.end.add(const Duration(days: 1)),
+          );
+          return isAfter && isBefore;
         }).toList();
       }
 
@@ -174,30 +190,37 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       final totalTransactions = filteredData.length;
       final totalRevenue = filteredData.fold<double>(
         0,
-        (sum, event) => sum + event.grandTotal,
+        (sum, event) => sum + event.totalAmount,
       );
       final totalTickets = filteredData.fold<int>(
         0,
         (sum, event) =>
-            sum + 0, // Ticket quantities not available in Transaction model
+            sum +
+            event.details.fold<int>(
+              0,
+              (detailSum, detail) =>
+                  detailSum + detail.qty + detail.companionQty,
+            ),
       );
 
       // Group by date for cashier performance tracking
       final dateSummary = <String, Map<String, dynamic>>{};
       for (final event in filteredData) {
-        final dateKey = DateFormat('yyyy-MM-dd').format(event.transactionDate);
+        final dateKey = DateFormat('yyyy-MM-dd').format(event.bookingDate);
         if (!dateSummary.containsKey(dateKey)) {
           dateSummary[dateKey] = {
             'transactions': 0,
             'revenue': 0.0,
             'tickets': 0,
-            'date': event.transactionDate,
+            'date': event.bookingDate,
           };
         }
         dateSummary[dateKey]!['transactions'] += 1;
-        dateSummary[dateKey]!['revenue'] += event.grandTotal;
-        dateSummary[dateKey]!['tickets'] +=
-            0; // Ticket quantities not available
+        dateSummary[dateKey]!['revenue'] += event.totalAmount;
+        dateSummary[dateKey]!['tickets'] += event.details.fold<int>(
+          0,
+          (detailSum, detail) => detailSum + detail.qty + detail.companionQty,
+        );
       }
 
       // Generate report based on format
@@ -210,7 +233,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           totalTickets,
           _selectedKasir!,
         );
-      } else {
+      } else if (_selectedFormat == 'CSV') {
         await _generateExcelReport(
           filteredData,
           dateSummary,
@@ -252,9 +275,11 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           paymentBreakdown[method] = {'count': 0, 'amount': 0.0, 'tickets': 0};
         }
         paymentBreakdown[method]!['count'] += 1;
-        paymentBreakdown[method]!['amount'] += event.grandTotal;
-        paymentBreakdown[method]!['tickets'] +=
-            0; // Not available in Transaction model
+        paymentBreakdown[method]!['amount'] += event.totalAmount;
+        paymentBreakdown[method]!['tickets'] += event.details.fold<int>(
+          0,
+          (detailSum, detail) => detailSum + detail.qty + detail.companionQty,
+        );
       }
 
       final currencyFormatter = NumberFormat.currency(
@@ -661,16 +686,30 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         ),
       );
 
-      // Save and share PDF
-      final output = await getTemporaryDirectory();
-      final file = File(
-        '${output.path}/laporan_kasir_${cashierName.replaceAll(' ', '_')}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
-      );
-      await file.writeAsBytes(await pdf.save());
+      // --- AWAL PERBAIKAN ---
+      // Blok kode yang memanggil getTemporaryDirectory() SEBELUM if (kIsWeb) telah dihapus.
+      // --- AKHIR PERBAIKAN ---
 
-      await Share.shareXFiles([
-        XFile(file.path),
-      ], text: 'Laporan Penjualan Per Kasir - $cashierName');
+      if (kIsWeb) {
+        // Untuk Web: download langsung
+        final pdfBytes = await pdf.save();
+        final blob = html.Blob([pdfBytes]);
+        final url = html.Url.createObjectUrlFromBlob(blob);
+
+        html.Url.revokeObjectUrl(url);
+      } else {
+        // Untuk Android/iOS/Desktop: simpan ke file dan bagikan
+        // Pemanggilan getTemporaryDirectory() aman di sini karena hanya untuk native
+        final output = await getTemporaryDirectory();
+        final file = File(
+          '${output.path}/laporan_kasir_${cashierName.replaceAll(' ', '_')}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
+        );
+        await file.writeAsBytes(await pdf.save());
+
+        await Share.shareXFiles([
+          XFile(file.path),
+        ], text: 'Laporan Penjualan Per Kasir - $cashierName');
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -740,9 +779,11 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           paymentBreakdown[method] = {'count': 0, 'amount': 0.0, 'tickets': 0};
         }
         paymentBreakdown[method]!['count'] += 1;
-        paymentBreakdown[method]!['amount'] += event.grandTotal;
-        paymentBreakdown[method]!['tickets'] +=
-            0; // Not available in Transaction model
+        paymentBreakdown[method]!['amount'] += event.totalAmount;
+        paymentBreakdown[method]!['tickets'] += event.details.fold<int>(
+          0,
+          (detailSum, detail) => detailSum + detail.qty + detail.companionQty,
+        );
       }
 
       if (paymentBreakdown.isNotEmpty) {
@@ -786,16 +827,31 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         );
       }
 
-      // Save and share as CSV
-      final output = await getTemporaryDirectory();
-      final file = File(
-        '${output.path}/laporan_kasir_${cashierName.replaceAll(' ', '_')}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.csv',
-      );
-      await file.writeAsString(csvData.toString());
+      // --- AWAL PERBAIKAN ---
+      // Tentukan nama file
+      final fileName =
+          'laporan_kasir_${cashierName.replaceAll(' ', '_')}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.csv';
 
-      await Share.shareXFiles([
-        XFile(file.path),
-      ], text: 'Laporan Penjualan Per Kasir - $cashierName');
+      // Cek Platform
+      if (kIsWeb) {
+        // Untuk Web: download langsung
+        final List<int> bytes = utf8.encode(csvData.toString());
+        final blob = html.Blob([bytes]);
+        final url = html.Url.createObjectUrlFromBlob(blob);
+
+        html.Url.revokeObjectUrl(url);
+      } else {
+        // Untuk Android/iOS/Desktop: simpan ke file dan bagikan
+        // Pemanggilan getTemporaryDirectory() aman di sini karena hanya untuk native
+        final output = await getTemporaryDirectory();
+        final file = File('${output.path}/$fileName');
+        await file.writeAsString(csvData.toString());
+
+        await Share.shareXFiles([
+          XFile(file.path),
+        ], text: 'Laporan Penjualan Per Kasir - $cashierName');
+      }
+      // --- AKHIR PERBAIKAN ---
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -916,7 +972,9 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         ),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          initialValue: _selectedKasir,
+          initialValue: _users.any((u) => u.name == _selectedKasir)
+              ? _selectedKasir
+              : null, // pastikan value cocok dengan item
           hint: const Text('Pilih seorang kasir'),
           validator: (value) {
             if (value == null || value.isEmpty) {
@@ -924,24 +982,29 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
             }
             return null;
           },
-          onChanged: (value) => setState(() => _selectedKasir = value),
+          onChanged: (value) {
+            setState(() {
+              _selectedKasir = value;
+            });
+          },
           items: _users.isNotEmpty
               ? _users
                     .map(
                       (user) => DropdownMenuItem<String>(
-                        value: user.name as String,
-                        child: Text(user.name as String),
+                        value: user.name,
+                        child: Text(user.name),
                       ),
                     )
                     .toList()
-              : [
-                  const DropdownMenuItem(
+              : const [
+                  DropdownMenuItem<String>(
                     value: null,
                     child: Text('Loading...'),
                   ),
                 ],
           decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
+
         const SizedBox(height: 24),
 
         // Format Laporan
@@ -954,7 +1017,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           initialValue: _selectedFormat,
           onChanged: (value) =>
               setState(() => _selectedFormat = value ?? 'PDF'),
-          items: ['PDF', 'Excel (XLS)']
+          items: ['PDF', 'CSV']
               .map(
                 (format) =>
                     DropdownMenuItem(value: format, child: Text(format)),
