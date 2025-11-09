@@ -6,6 +6,7 @@ import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart
 import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/customer_riwayat_penjualan_content.dart';
 import 'package:funderland_indonesia/screens/landing_page.dart';
+import 'package:shimmer/shimmer.dart';
 
 class CustomerDashboard extends StatefulWidget {
   const CustomerDashboard({super.key});
@@ -155,13 +156,17 @@ class CustomerAccountPage extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          CircleAvatar(
-                            radius: 40,
-                            backgroundColor: Colors.blue.shade100,
-                            child: Icon(
-                              Icons.person,
-                              size: 40,
-                              color: Colors.blue.shade600,
+                          Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: CircleAvatar(
+                              radius: 40,
+                              backgroundColor: Colors.blue.shade100,
+                              child: Icon(
+                                Icons.person,
+                                size: 40,
+                                color: Colors.blue.shade600,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 16),

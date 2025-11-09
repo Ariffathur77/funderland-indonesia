@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shimmer/shimmer.dart';
 
 class TermAndConditionContent extends StatelessWidget {
   const TermAndConditionContent({super.key});
@@ -116,20 +117,32 @@ class TermAndConditionContent extends StatelessWidget {
                 'Jika Anda memiliki pertanyaan, keluhan, atau memerlukan bantuan, hubungi kami di:',
               ),
               const SizedBox(height: 16),
-              _buildContactItem(
-                Icons.email_outlined,
-                "Email",
-                "funderland.indo@gmail.com",
+              Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: _buildContactItem(
+                  Icons.email_outlined,
+                  "Email",
+                  "funderland.indo@gmail.com",
+                ),
               ),
-              _buildContactItem(
-                Icons.phone_outlined,
-                "Telepon",
-                "+62 821 6754 4277",
+              Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: _buildContactItem(
+                  Icons.phone_outlined,
+                  "Telepon",
+                  "+62 821 6754 4277",
+                ),
               ),
-              _buildContactItem(
-                Icons.location_on_outlined,
-                "Alamat",
-                "Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470",
+              Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: _buildContactItem(
+                  Icons.location_on_outlined,
+                  "Alamat",
+                  "Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470",
+                ),
               ),
             ],
           ),

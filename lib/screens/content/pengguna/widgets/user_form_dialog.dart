@@ -1,6 +1,7 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/bloc/user_management/user_management_bloc.dart';
 import 'package:funderland_indonesia/bloc/user_management/user_management_event.dart';
 import 'package:funderland_indonesia/bloc/user_management/user_management_state.dart';
@@ -180,10 +181,14 @@ class _UserFormDialogState extends State<UserFormDialog> {
                         decoration: InputDecoration(
                           labelText: 'Password',
                           suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_off
-                                  : Icons.visibility,
+                            icon: Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_off
+                                    : Icons.visibility,
+                              ),
                             ),
                             onPressed: isLoading
                                 ? null
@@ -203,10 +208,14 @@ class _UserFormDialogState extends State<UserFormDialog> {
                         decoration: InputDecoration(
                           labelText: 'Konfirmasi Password',
                           suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscureConfirmPassword
-                                  ? Icons.visibility_off
-                                  : Icons.visibility,
+                            icon: Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                _obscureConfirmPassword
+                                    ? Icons.visibility_off
+                                    : Icons.visibility,
+                              ),
                             ),
                             onPressed: isLoading
                                 ? null

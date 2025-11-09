@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/bloc/device/device_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_category/event_category_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dart';
@@ -377,10 +378,14 @@ class _EventFormState extends State<EventForm> {
                       ),
                       child: Row(
                         children: [
-                          Icon(
-                            Icons.info_outline,
-                            color: Colors.blue.shade600,
-                            size: 20,
+                          Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: Icon(
+                              Icons.info_outline,
+                              color: Colors.blue.shade600,
+                              size: 20,
+                            ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -435,7 +440,11 @@ class _EventFormState extends State<EventForm> {
                     ),
 
                   OutlinedButton.icon(
-                    icon: const Icon(Icons.image),
+                    icon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: const Icon(Icons.image),
+                    ),
                     label: const Text("Pilih Banner"),
                     onPressed: _pickImage,
                     style: OutlinedButton.styleFrom(
@@ -500,7 +509,11 @@ class _EventFormState extends State<EventForm> {
             : [],
         decoration: InputDecoration(
           labelText: label,
-          prefixIcon: Icon(icon),
+          prefixIcon: Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Icon(icon),
+          ),
           prefixText: isNumber ? "Rp " : null,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           filled: true,
@@ -530,7 +543,11 @@ class _EventFormState extends State<EventForm> {
           ),
           child: Row(
             children: [
-              Icon(Icons.calendar_today, color: Colors.grey.shade600),
+              Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: Icon(Icons.calendar_today, color: Colors.grey.shade600),
+              ),
               const SizedBox(width: 12),
               Text(
                 date != null
@@ -557,7 +574,11 @@ class _EventFormState extends State<EventForm> {
               initialValue: _selectedCategoryId,
               decoration: InputDecoration(
                 labelText: "Kategori",
-                prefixIcon: const Icon(Icons.category),
+                prefixIcon: Shimmer.fromColors(
+                  baseColor: Colors.grey[300]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: const Icon(Icons.category),
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -593,7 +614,11 @@ class _EventFormState extends State<EventForm> {
               initialValue: _selectedLocationId,
               decoration: InputDecoration(
                 labelText: "Lokasi",
-                prefixIcon: const Icon(Icons.location_on),
+                prefixIcon: Shimmer.fromColors(
+                  baseColor: Colors.grey[300]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: const Icon(Icons.location_on),
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),

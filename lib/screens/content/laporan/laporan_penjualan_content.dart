@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -149,7 +150,13 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
                               ),
                             ),
                           )
-                        : const Icon(Icons.download_for_offline_outlined),
+                        : Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: const Icon(
+                              Icons.download_for_offline_outlined,
+                            ),
+                          ),
                     label: Text(_isLoading ? 'Memuat...' : 'Download Laporan'),
                     onPressed: (_isLoading || !_isDateSelected())
                         ? null
@@ -784,7 +791,15 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.calendar_today, color: Colors.grey, size: 20),
+                Shimmer.fromColors(
+                  baseColor: Colors.grey[300]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: const Icon(
+                    Icons.calendar_today,
+                    color: Colors.grey,
+                    size: 20,
+                  ),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(

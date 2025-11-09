@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dart';
 import 'package:funderland_indonesia/models/event_location.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // Widget utama untuk Lokasi Event
@@ -473,7 +474,11 @@ class _LokasiEventContentState extends State<LokasiEventContent>
               ),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.search, color: Colors.white, size: 20),
+            child: Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: const Icon(Icons.search, color: Colors.white, size: 20),
+            ),
           ),
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
@@ -722,10 +727,14 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    icon: Icon(
-                      Icons.edit,
-                      color: Colors.orange.shade600,
-                      size: 20,
+                    icon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Icon(
+                        Icons.edit,
+                        color: Colors.orange.shade600,
+                        size: 20,
+                      ),
                     ),
                     onPressed: () => _showAddOrEditLocationDialog(
                       context,
@@ -734,10 +743,14 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                     tooltip: 'Edit',
                   ),
                   IconButton(
-                    icon: Icon(
-                      Icons.delete,
-                      color: Colors.red.shade600,
-                      size: 20,
+                    icon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Icon(
+                        Icons.delete,
+                        color: Colors.red.shade600,
+                        size: 20,
+                      ),
                     ),
                     onPressed: () =>
                         _showDeleteConfirmDialog(context, location),
@@ -837,10 +850,14 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                         ),
                         child: Row(
                           children: [
-                            Icon(
-                              Icons.map_outlined,
-                              size: 16,
-                              color: Colors.blue.shade600,
+                            Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                Icons.map_outlined,
+                                size: 16,
+                                color: Colors.blue.shade600,
+                              ),
                             ),
                             const SizedBox(width: 8),
                             Text(
@@ -858,10 +875,14 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                     DataCell(
                       Row(
                         children: [
-                          Icon(
-                            Icons.place_outlined,
-                            size: 16,
-                            color: _textLightColor,
+                          Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: Icon(
+                              Icons.place_outlined,
+                              size: 16,
+                              color: _textLightColor,
+                            ),
                           ),
                           const SizedBox(width: 8),
                           // Expanded agar alamat tidak overflow
@@ -889,10 +910,14 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
-                              icon: Icon(
-                                Icons.edit_outlined,
-                                color: _primaryColor,
-                                size: 20,
+                              icon: Shimmer.fromColors(
+                                baseColor: Colors.grey[300]!,
+                                highlightColor: Colors.grey[100]!,
+                                child: Icon(
+                                  Icons.edit_outlined,
+                                  color: _primaryColor,
+                                  size: 20,
+                                ),
                               ),
                               onPressed: () => _showAddOrEditLocationDialog(
                                 context,
@@ -906,10 +931,14 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                               color: Colors.grey.shade300,
                             ),
                             IconButton(
-                              icon: Icon(
-                                Icons.delete_outline,
-                                color: Colors.red.shade500,
-                                size: 20,
+                              icon: Shimmer.fromColors(
+                                baseColor: Colors.grey[300]!,
+                                highlightColor: Colors.grey[100]!,
+                                child: Icon(
+                                  Icons.delete_outline,
+                                  color: Colors.red.shade500,
+                                  size: 20,
+                                ),
                               ),
                               onPressed: () =>
                                   _showDeleteConfirmDialog(context, location),
@@ -991,7 +1020,11 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                   controller: nameController,
                   decoration: InputDecoration(
                     labelText: 'Nama Lokasi',
-                    prefixIcon: const Icon(Icons.location_city),
+                    prefixIcon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: const Icon(Icons.location_city),
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: Colors.grey.shade300),
@@ -1006,7 +1039,11 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                   controller: addressController,
                   decoration: InputDecoration(
                     labelText: 'Alamat Lengkap',
-                    prefixIcon: const Icon(Icons.location_on_outlined),
+                    prefixIcon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: const Icon(Icons.location_on_outlined),
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: Colors.grey.shade300),
@@ -1021,7 +1058,11 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                   controller: latController,
                   decoration: InputDecoration(
                     labelText: 'Latitude',
-                    prefixIcon: const Icon(Icons.explore_outlined),
+                    prefixIcon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: const Icon(Icons.explore_outlined),
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: Colors.grey.shade300),
@@ -1039,7 +1080,11 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                   controller: lonController,
                   decoration: InputDecoration(
                     labelText: 'Longitude',
-                    prefixIcon: const Icon(Icons.gps_fixed),
+                    prefixIcon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: const Icon(Icons.gps_fixed),
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: Colors.grey.shade300),
@@ -1183,10 +1228,14 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              Icons.location_on,
-                              color: Colors.orange.shade600,
-                              size: 20,
+                            Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                Icons.location_on,
+                                color: Colors.orange.shade600,
+                                size: 20,
+                              ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(

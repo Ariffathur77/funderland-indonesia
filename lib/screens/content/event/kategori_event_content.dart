@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:funderland_indonesia/models/event_category.dart';
 import 'package:funderland_indonesia/repositories/event_category_repository.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shimmer/shimmer.dart';
 
 // Widget utama untuk Kategori Event
 class KategoriEventContent extends StatefulWidget {
@@ -211,7 +212,11 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
             ),
             child: ElevatedButton.icon(
               onPressed: () => _showAddOrEditCategoryDialog(context),
-              icon: const Icon(Icons.add, size: 20),
+              icon: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(Icons.add, size: 20),
+              ),
               label: Text(
                 isMobile ? "" : "Tambah Kategori",
                 style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
@@ -318,10 +323,14 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    icon: Icon(
-                      Icons.edit,
-                      color: Colors.orange.shade600,
-                      size: 20,
+                    icon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Icon(
+                        Icons.edit,
+                        color: Colors.orange.shade600,
+                        size: 20,
+                      ),
                     ),
                     onPressed: () => _showAddOrEditCategoryDialog(
                       context,
@@ -330,10 +339,14 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                     tooltip: 'Edit',
                   ),
                   IconButton(
-                    icon: Icon(
-                      Icons.delete,
-                      color: Colors.red.shade600,
-                      size: 20,
+                    icon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Icon(
+                        Icons.delete,
+                        color: Colors.red.shade600,
+                        size: 20,
+                      ),
                     ),
                     onPressed: () =>
                         _showDeleteConfirmDialog(context, category),
@@ -487,10 +500,14 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: IconButton(
-                                  icon: Icon(
-                                    Icons.edit,
-                                    color: Colors.orange.shade700,
-                                    size: 18,
+                                  icon: Shimmer.fromColors(
+                                    baseColor: Colors.grey[300]!,
+                                    highlightColor: Colors.grey[100]!,
+                                    child: Icon(
+                                      Icons.edit,
+                                      color: Colors.orange.shade700,
+                                      size: 18,
+                                    ),
                                   ),
                                   onPressed: () => _showAddOrEditCategoryDialog(
                                     context,
@@ -506,10 +523,14 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: IconButton(
-                                  icon: Icon(
-                                    Icons.delete,
-                                    color: Colors.red.shade700,
-                                    size: 18,
+                                  icon: Shimmer.fromColors(
+                                    baseColor: Colors.grey[300]!,
+                                    highlightColor: Colors.grey[100]!,
+                                    child: Icon(
+                                      Icons.delete,
+                                      color: Colors.red.shade700,
+                                      size: 18,
+                                    ),
                                   ),
                                   onPressed: () => _showDeleteConfirmDialog(
                                     context,
@@ -602,10 +623,14 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                         ),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(
-                        isEditing ? Icons.edit : Icons.add,
-                        color: Colors.white,
-                        size: 24,
+                      child: Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: Icon(
+                          isEditing ? Icons.edit : Icons.add,
+                          color: Colors.white,
+                          size: 24,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -655,9 +680,13 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                           hintText: 'Masukkan kode unik',
                           prefixIcon: Container(
                             padding: const EdgeInsets.all(12),
-                            child: Icon(
-                              Icons.book_online_outlined,
-                              color: Colors.blue.shade600,
+                            child: Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                Icons.book_online_outlined,
+                                color: Colors.blue.shade600,
+                              ),
                             ),
                           ),
                           border: OutlineInputBorder(
@@ -698,9 +727,13 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                           hintText: 'Masukkan nama kategori',
                           prefixIcon: Container(
                             padding: const EdgeInsets.all(12),
-                            child: Icon(
-                              Icons.label_outline_rounded,
-                              color: Colors.orange.shade600,
+                            child: Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                Icons.label_outline_rounded,
+                                color: Colors.orange.shade600,
+                              ),
                             ),
                           ),
                           border: OutlineInputBorder(
@@ -906,10 +939,14 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              Icons.category,
-                              color: Colors.orange.shade600,
-                              size: 20,
+                            Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                Icons.category,
+                                color: Colors.orange.shade600,
+                                size: 20,
+                              ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(

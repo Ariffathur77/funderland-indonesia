@@ -5,6 +5,7 @@ import 'package:funderland_indonesia/bloc/device/device_bloc.dart';
 import 'package:funderland_indonesia/models/device.dart';
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shimmer/shimmer.dart';
 
 // Widget utama yang menggunakan BLoC global
 class DeviceContent extends StatefulWidget {
@@ -131,7 +132,11 @@ class DeviceView extends StatelessWidget {
         ),
         ElevatedButton.icon(
           onPressed: () => _showAddOrEditDeviceDialog(context),
-          icon: const Icon(Icons.add),
+          icon: Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: const Icon(Icons.add),
+          ),
           label: const Text("Add Device"),
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.orange,
@@ -185,10 +190,14 @@ class DeviceView extends StatelessWidget {
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(
-                            Icons.copy,
-                            size: 16,
-                            color: Colors.grey,
+                          icon: Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: const Icon(
+                              Icons.copy,
+                              size: 16,
+                              color: Colors.grey,
+                            ),
                           ),
                           tooltip: 'Salin API Key',
                           onPressed: () {
@@ -207,9 +216,13 @@ class DeviceView extends StatelessWidget {
                     Row(
                       children: [
                         IconButton(
-                          icon: const Icon(
-                            Icons.edit_outlined,
-                            color: Colors.orange,
+                          icon: Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: const Icon(
+                              Icons.edit_outlined,
+                              color: Colors.orange,
+                            ),
                           ),
                           tooltip: 'Edit Device',
                           onPressed: () => _showAddOrEditDeviceDialog(
@@ -218,9 +231,13 @@ class DeviceView extends StatelessWidget {
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            color: Colors.red,
+                          icon: Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                            ),
                           ),
                           tooltip: 'Hapus Device',
                           onPressed: () =>
@@ -283,19 +300,27 @@ class DeviceView extends StatelessWidget {
                 Row(
                   children: [
                     IconButton(
-                      icon: const Icon(
-                        Icons.edit_outlined,
-                        color: Colors.orange,
-                        size: 20,
+                      icon: Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: const Icon(
+                          Icons.edit_outlined,
+                          color: Colors.orange,
+                          size: 20,
+                        ),
                       ),
                       onPressed: () =>
                           _showAddOrEditDeviceDialog(context, device: device),
                     ),
                     IconButton(
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        color: Colors.red,
-                        size: 20,
+                      icon: Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: const Icon(
+                          Icons.delete_outline,
+                          color: Colors.red,
+                          size: 20,
+                        ),
                       ),
                       onPressed: () =>
                           _showDeleteConfirmDialog(context, device),
@@ -361,7 +386,11 @@ class DeviceView extends StatelessWidget {
                 controller: nameController,
                 decoration: InputDecoration(
                   labelText: 'Device Name',
-                  prefixIcon: const Icon(Icons.devices_other_outlined),
+                  prefixIcon: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: const Icon(Icons.devices_other_outlined),
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -374,7 +403,11 @@ class DeviceView extends StatelessWidget {
                 controller: descController,
                 decoration: InputDecoration(
                   labelText: 'Description (Optional)',
-                  prefixIcon: const Icon(Icons.description_outlined),
+                  prefixIcon: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: const Icon(Icons.description_outlined),
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),

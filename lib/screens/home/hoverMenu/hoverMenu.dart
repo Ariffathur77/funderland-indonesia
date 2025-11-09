@@ -1,6 +1,7 @@
 // ignore_for_file: file_names
 
 import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
 
 class HoverMenu extends StatelessWidget {
   final String selectedMenu;
@@ -168,7 +169,11 @@ class _HoverMenuItemState extends State<_HoverMenuItem> {
           child: TextButton.icon(
             onPressed: () => widget.onSelected(widget.title),
             icon: widget.icon != null
-                ? Icon(widget.icon, size: 18, color: activeColor)
+                ? Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Icon(widget.icon, size: 18, color: activeColor),
+                  )
                 : const SizedBox.shrink(),
             label: Text(
               widget.title,
@@ -228,7 +233,11 @@ class _HoverMenuItemState extends State<_HoverMenuItem> {
             child: Row(
               children: [
                 if (widget.icon != null)
-                  Icon(widget.icon, size: 18, color: activeColor),
+                  Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Icon(widget.icon, size: 18, color: activeColor),
+                  ),
                 const SizedBox(width: 8),
                 Text(
                   widget.title,

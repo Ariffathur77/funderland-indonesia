@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shimmer/shimmer.dart';
 
 class DashboardTile extends StatelessWidget {
   final bool isSelected;
@@ -24,16 +25,20 @@ class DashboardTile extends StatelessWidget {
             : [BoxShadow(color: Colors.grey.withOpacity(0.1), blurRadius: 4)],
       ),
       child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: isSelected ? Colors.orange : Colors.blue.shade100,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(
-            Icons.home,
-            color: isSelected ? Colors.white : Colors.blue,
-            size: 20,
+        leading: Shimmer.fromColors(
+          baseColor: Colors.grey[300]!,
+          highlightColor: Colors.grey[100]!,
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: isSelected ? Colors.orange : Colors.blue.shade100,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              Icons.home,
+              color: isSelected ? Colors.white : Colors.blue,
+              size: 20,
+            ),
           ),
         ),
         title: const Text(

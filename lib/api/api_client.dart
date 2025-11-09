@@ -17,31 +17,18 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  final String baseUrl = const bool.fromEnvironment('dart.vm.product')
-      ? "https://999a91720e59.ngrok-free.app" // produksi (Android / deploy)
-      : "http://127.0.0.1:8000"; // mode development (Flutter web di PC)
+  final String baseUrl = "https://itmsmartsafety.biz.id/api";
 
   // IP address untuk emulator Android (10.0.2.2) vs localhost untuk web
-  final String emulatorBaseUrl = const bool.fromEnvironment('dart.vm.product')
-      ? "https://999a91720e59.ngrok-free.app" // production
-      : "http://10.0.2.2:8000"; // Android emulator
+  final String emulatorBaseUrl = "https://itmsmartsafety.biz.id/api";
 
   // URL WhatsApp melalui backend API (bukan langsung ke gateway)
-  final String whatsappApiUrl = const bool.fromEnvironment('dart.vm.product')
-      ? "https://999a91720e59.ngrok-free.app/bookings/send-whatsapp" // Production
-      : "http://10.0.2.2:8000/bookings/send-whatsapp"; // Android emulator (10.0.2.2)
+  final String whatsappApiUrl =
+      "https://itmsmartsafety.biz.id/api/bookings/send-whatsapp";
   final Duration timeout = const Duration(seconds: 30);
 
-  // WhatsApp Gateway Status and QR URLs
-  final String whatsappStatusUrl = const bool.fromEnvironment('dart.vm.product')
-      ? "https://999a91720e59.ngrok-free.app/bookings/whatsapp-status" // Production
-      : "https://999a91720e59.ngrok-free.app/bookings/whatsapp-status"; // Android emulator
-
-  final String whatsappQrUrl = const bool.fromEnvironment('dart.vm.product')
-      ? "https://999a91720e59.ngrok-free.app/bookings/send-qr-only" // Production
-      : "https://999a91720e59.ngrok-free.app/bookings/send-qr-only"; // Android emulator
-
-  // final _storage = const FlutterSecureStorage();
+  final String whatsappQrUrl =
+      "https://itmsmartsafety.biz.id/api/bookings/send-qr-only";
 
   Future<Map<String, String>> _getHeaders() async {
     // PERBAIKAN: Gunakan kunci 'auth_token' agar sama dengan di repository
@@ -441,26 +428,6 @@ class ApiClient {
     } on TimeoutException {
       throw ApiException(
         message: 'Timeout mengirim pesan WhatsApp',
-        statusCode: 408,
-      );
-    }
-  }
-
-  /// Check WhatsApp Gateway Status
-  Future<dynamic> checkWhatsAppStatus() async {
-    try {
-      final statusUrl = Uri.parse(whatsappStatusUrl);
-      final headers = await _getHeaders();
-      final response = await http
-          .get(statusUrl, headers: headers)
-          .timeout(timeout);
-
-      return _handleResponse(response);
-    } on SocketException {
-      throw ApiException(message: 'Tidak dapat terhubung ke WhatsApp gateway');
-    } on TimeoutException {
-      throw ApiException(
-        message: 'Timeout checking WhatsApp status',
         statusCode: 408,
       );
     }

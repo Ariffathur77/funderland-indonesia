@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:funderland_indonesia/bloc/printer/printer_bloc.dart';
 import 'package:funderland_indonesia/repositories/printer_repository.dart';
 import 'package:funderland_indonesia/api/api_client.dart';
+import 'package:shimmer/shimmer.dart';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
@@ -587,11 +588,15 @@ class _PengaturanContentState extends State<PengaturanContent> {
                     final locationName = location['name'] ?? 'Unknown Location';
 
                     return ListTile(
-                      leading: Icon(
-                        Icons.location_on,
-                        color: _selectedLocationId == locationId
-                            ? Colors.orange
-                            : Colors.grey,
+                      leading: Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: Icon(
+                          Icons.location_on,
+                          color: _selectedLocationId == locationId
+                              ? Colors.orange
+                              : Colors.grey,
+                        ),
                       ),
                       title: Text(locationName),
                       subtitle: Text('ID: $locationId'),
@@ -1052,25 +1057,29 @@ class _PengaturanContentState extends State<PengaturanContent> {
           Divider(height: isMobile ? 16 : 24),
 
           // Tombol pilihan tipe printer
-          SegmentedButton<PrinterType>(
-            segments: const [
-              ButtonSegment(
-                value: PrinterType.usb,
-                label: Text('Printer USB'),
-                icon: Icon(Icons.usb),
-              ),
-              ButtonSegment(
-                value: PrinterType.bluetooth,
-                label: Text('Printer Bluetooth'),
-                icon: Icon(Icons.bluetooth),
-              ),
-            ],
-            selected: {_selectedPrinterType},
-            onSelectionChanged: (newSelection) {
-              setState(() {
-                _selectedPrinterType = newSelection.first;
-              });
-            },
+          Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: SegmentedButton<PrinterType>(
+              segments: const [
+                ButtonSegment(
+                  value: PrinterType.usb,
+                  label: Text('Printer USB'),
+                  icon: Icon(Icons.usb),
+                ),
+                ButtonSegment(
+                  value: PrinterType.bluetooth,
+                  label: Text('Printer Bluetooth'),
+                  icon: Icon(Icons.bluetooth),
+                ),
+              ],
+              selected: {_selectedPrinterType},
+              onSelectionChanged: (newSelection) {
+                setState(() {
+                  _selectedPrinterType = newSelection.first;
+                });
+              },
+            ),
           ),
           SizedBox(height: isMobile ? 16 : 24),
 
@@ -1156,10 +1165,14 @@ class _PengaturanContentState extends State<PengaturanContent> {
           ),
           child: Row(
             children: [
-              Icon(
-                Icons.info_outline,
-                color: Colors.blue.shade700,
-                size: isMobile ? 16 : 20,
+              Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: Icon(
+                  Icons.info_outline,
+                  color: Colors.blue.shade700,
+                  size: isMobile ? 16 : 20,
+                ),
               ),
               SizedBox(width: isMobile ? 8 : 12),
               Expanded(
@@ -1312,10 +1325,14 @@ class _PengaturanContentState extends State<PengaturanContent> {
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        color: Colors.orange.shade700,
-                        size: isMobile ? 20 : 24,
+                      Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: Icon(
+                          Icons.warning_amber_rounded,
+                          color: Colors.orange.shade700,
+                          size: isMobile ? 20 : 24,
+                        ),
                       ),
                       SizedBox(width: isMobile ? 8 : 12),
                       Expanded(
@@ -1389,10 +1406,14 @@ class _PengaturanContentState extends State<PengaturanContent> {
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.info_outline,
-                  color: Colors.blue.shade700,
-                  size: isMobile ? 20 : 24,
+                Shimmer.fromColors(
+                  baseColor: Colors.grey[300]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: Icon(
+                    Icons.info_outline,
+                    color: Colors.blue.shade700,
+                    size: isMobile ? 20 : 24,
+                  ),
                 ),
                 SizedBox(width: isMobile ? 8 : 12),
                 Expanded(
@@ -1430,7 +1451,11 @@ class _PengaturanContentState extends State<PengaturanContent> {
                 final isSelected =
                     _selectedBluetoothDevice?.remoteId == device.remoteId;
                 return ListTile(
-                  leading: Icon(Icons.print, size: isMobile ? 20 : 24),
+                  leading: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Icon(Icons.print, size: isMobile ? 20 : 24),
+                  ),
                   title: Text(
                     device.platformName.isNotEmpty
                         ? device.platformName
@@ -1456,10 +1481,14 @@ class _PengaturanContentState extends State<PengaturanContent> {
                           size: isMobile ? 20 : 24,
                         )
                       : IconButton(
-                          icon: Icon(
-                            Icons.bluetooth_connected,
-                            color: Colors.blue,
-                            size: isMobile ? 20 : 24,
+                          icon: Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: Icon(
+                              Icons.bluetooth_connected,
+                              color: Colors.blue,
+                              size: isMobile ? 20 : 24,
+                            ),
                           ),
                           onPressed: () {
                             context.read<PrinterBloc>().add(
@@ -1482,10 +1511,14 @@ class _PengaturanContentState extends State<PengaturanContent> {
             ),
             child: Column(
               children: [
-                Icon(
-                  Icons.bluetooth_searching,
-                  size: isMobile ? 32 : 48,
-                  color: Colors.grey.shade400,
+                Shimmer.fromColors(
+                  baseColor: Colors.grey[300]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: Icon(
+                    Icons.bluetooth_searching,
+                    size: isMobile ? 32 : 48,
+                    color: Colors.grey.shade400,
+                  ),
                 ),
                 SizedBox(height: isMobile ? 8 : 12),
                 Text(
@@ -1533,12 +1566,16 @@ class _PengaturanContentState extends State<PengaturanContent> {
                 return Card(
                   margin: EdgeInsets.only(bottom: isMobile ? 4 : 8),
                   child: ListTile(
-                    leading: Icon(
-                      printer['type'] == 'usb' ? Icons.usb : Icons.bluetooth,
-                      size: isMobile ? 20 : 24,
-                      color: printer['type'] == 'usb'
-                          ? Colors.blue
-                          : Colors.blue.shade700,
+                    leading: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Icon(
+                        printer['type'] == 'usb' ? Icons.usb : Icons.bluetooth,
+                        size: isMobile ? 20 : 24,
+                        color: printer['type'] == 'usb'
+                            ? Colors.blue
+                            : Colors.blue.shade700,
+                      ),
                     ),
                     title: Text(
                       printer['name'] ?? 'Unknown Printer',
@@ -1558,10 +1595,14 @@ class _PengaturanContentState extends State<PengaturanContent> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (_selectedPrinter?['name'] == printer['name'])
-                          Icon(
-                            Icons.check_circle,
-                            color: Colors.green,
-                            size: isMobile ? 20 : 24,
+                          Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: Icon(
+                              Icons.check_circle,
+                              color: Colors.green,
+                              size: isMobile ? 20 : 24,
+                            ),
                           ),
                         const SizedBox(width: 8),
                         ElevatedButton(
@@ -1627,12 +1668,16 @@ class _PengaturanContentState extends State<PengaturanContent> {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      _selectedPrinter!['type'] == 'usb'
-                          ? Icons.usb
-                          : Icons.bluetooth,
-                      color: Colors.blue.shade700,
-                      size: isMobile ? 20 : 24,
+                    Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Icon(
+                        _selectedPrinter!['type'] == 'usb'
+                            ? Icons.usb
+                            : Icons.bluetooth,
+                        color: Colors.blue.shade700,
+                        size: isMobile ? 20 : 24,
+                      ),
                     ),
                     SizedBox(width: isMobile ? 8 : 12),
                     Expanded(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/booking/booking_bloc.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/repositories/event_management_repository.dart';
@@ -144,10 +145,14 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
                 ),
                 borderRadius: BorderRadius.circular(40),
               ),
-              child: const Icon(
-                Icons.confirmation_number,
-                color: Colors.white,
-                size: 40,
+              child: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(
+                  Icons.confirmation_number,
+                  color: Colors.white,
+                  size: 40,
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -210,10 +215,14 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
                 ),
                 borderRadius: BorderRadius.circular(40),
               ),
-              child: const Icon(
-                Icons.error_outline,
-                color: Colors.white,
-                size: 40,
+              child: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(
+                  Icons.error_outline,
+                  color: Colors.white,
+                  size: 40,
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -237,7 +246,11 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
             const SizedBox(height: 24),
             ElevatedButton.icon(
               onPressed: _loadActiveEvents,
-              icon: const Icon(Icons.refresh),
+              icon: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(Icons.refresh),
+              ),
               label: const Text('Coba Lagi'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.orange,
@@ -293,10 +306,14 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
                 ),
                 borderRadius: BorderRadius.circular(40),
               ),
-              child: const Icon(
-                Icons.event_busy,
-                color: Colors.white,
-                size: 40,
+              child: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(
+                  Icons.event_busy,
+                  color: Colors.white,
+                  size: 40,
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -402,7 +419,11 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
               ),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.search, color: Colors.white, size: 20),
+            child: Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: const Icon(Icons.search, color: Colors.white, size: 20),
+            ),
           ),
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
@@ -464,10 +485,14 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
                 ),
                 borderRadius: BorderRadius.circular(40),
               ),
-              child: const Icon(
-                Icons.search_off,
-                color: Colors.white,
-                size: 40,
+              child: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(
+                  Icons.search_off,
+                  color: Colors.white,
+                  size: 40,
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -570,10 +595,14 @@ class _EventSaleCard extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _buildInfoChip(
-                          icon: Icons.star,
-                          text: "4.8",
-                          iconColor: Colors.amber,
+                        Shimmer.fromColors(
+                          baseColor: Colors.grey[300]!,
+                          highlightColor: Colors.grey[100]!,
+                          child: _buildInfoChip(
+                            icon: Icons.star,
+                            text: "4.8",
+                            iconColor: Colors.amber,
+                          ),
                         ),
                         _buildInfoChip(text: _getDisplayPrice(event)),
                       ],
@@ -600,10 +629,14 @@ class _EventSaleCard extends StatelessWidget {
                         const SizedBox(height: 4),
                         Row(
                           children: [
-                            const Icon(
-                              Icons.location_on,
-                              color: Colors.white70,
-                              size: 16,
+                            Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: const Icon(
+                                Icons.location_on,
+                                color: Colors.white70,
+                                size: 16,
+                              ),
                             ),
                             const SizedBox(width: 6),
                             Expanded(
@@ -648,7 +681,11 @@ class _EventSaleCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (icon != null)
-                Icon(icon, color: iconColor ?? Colors.white, size: 14),
+                Shimmer.fromColors(
+                  baseColor: Colors.grey[300]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: Icon(icon, color: iconColor ?? Colors.white, size: 14),
+                ),
               if (icon != null && text != null) const SizedBox(width: 4),
               if (text != null)
                 Text(

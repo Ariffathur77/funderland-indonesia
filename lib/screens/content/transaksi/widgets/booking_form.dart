@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/bloc/booking/booking_bloc.dart';
@@ -390,7 +391,11 @@ class _BookingFormState extends State<BookingForm> {
                             decoration: InputDecoration(
                               labelText: "No. HP",
                               border: const OutlineInputBorder(),
-                              prefixIcon: const Icon(Icons.phone),
+                              prefixIcon: Shimmer.fromColors(
+                                baseColor: Colors.grey[300]!,
+                                highlightColor: Colors.grey[100]!,
+                                child: const Icon(Icons.phone),
+                              ),
                               filled: true,
                               fillColor: Colors.grey.shade100,
                               helperText: _phoneController.text.isNotEmpty
@@ -531,7 +536,11 @@ class _BookingFormState extends State<BookingForm> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
             Text(DateFormat('dd MMMM yyyy', 'id_ID').format(_selectedDate)),
-            const Icon(Icons.calendar_today),
+            Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: const Icon(Icons.calendar_today),
+            ),
           ],
         ),
       ),
@@ -552,7 +561,11 @@ class _BookingFormState extends State<BookingForm> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(
-            icon: const Icon(Icons.remove_circle_outline),
+            icon: Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: const Icon(Icons.remove_circle_outline),
+            ),
             onPressed: value > (label == "Jumlah Tiket" ? 1 : 0)
                 ? () => onChanged(value - 1)
                 : null,
@@ -562,7 +575,11 @@ class _BookingFormState extends State<BookingForm> {
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
           IconButton(
-            icon: const Icon(Icons.add_circle_outline),
+            icon: Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: const Icon(Icons.add_circle_outline),
+            ),
             onPressed: () => onChanged(value + 1),
           ),
         ],

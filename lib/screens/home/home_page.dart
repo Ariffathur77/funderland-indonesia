@@ -6,6 +6,7 @@ import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/device_content.dart';
 import 'package:funderland_indonesia/screens/content/event/kategori_event_content.dart';
@@ -317,7 +318,14 @@ class _HomePageState extends State<HomePage> {
           children: [
             Container(
               padding: EdgeInsets.all(isMobile ? 6 : 8),
-              child: Image.asset(Gambar.bg, height: isMobile ? 32 : 40),
+              child: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: Container(
+                  height: isMobile ? 32 : 40,
+                  color: Colors.white,
+                ),
+              ),
             ),
             SizedBox(width: isMobile ? 8 : 12),
           ],

@@ -1,12 +1,12 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
 import 'package:funderland_indonesia/screens/customer_auth/customer_register.dart';
 import 'package:funderland_indonesia/screens/customer_dashboard.dart';
+import 'package:shimmer/shimmer.dart';
 
 class CustomerLoginPage extends StatefulWidget {
   const CustomerLoginPage({super.key});
@@ -171,7 +171,11 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Image.network(Gambar.logo),
+                  Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Container(height: 80, color: Colors.white),
+                  ),
                   const SizedBox(height: 32),
                   const Text(
                     'Funderland Indonesia',
@@ -215,7 +219,11 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
           child: Column(
             children: [
               // Logo/Icon
-              Image.asset(Gambar.logo, height: 80),
+              Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: Container(height: 80, color: Colors.white),
+              ),
               const SizedBox(height: 24),
               _buildLoginForm(),
             ],

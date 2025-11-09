@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/bloc/device/device_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_category/event_category_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dart';
@@ -287,7 +288,11 @@ class _ManagementEventContentState extends State<ManagementEventContent>
           ),
           child: IconButton(
             tooltip: "Tambah Event",
-            icon: const Icon(Icons.add, color: Colors.white, size: 20),
+            icon: Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: const Icon(Icons.add, color: Colors.white, size: 20),
+            ),
             onPressed: () => _openEventForm(context),
           ),
         ),
@@ -301,7 +306,11 @@ class _ManagementEventContentState extends State<ManagementEventContent>
           ),
           child: IconButton(
             tooltip: "Cari Event",
-            icon: const Icon(Icons.search, color: Colors.white, size: 20),
+            icon: Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: const Icon(Icons.search, color: Colors.white, size: 20),
+            ),
             onPressed: () {
               setState(() {
                 _isSearching = true;
@@ -725,7 +734,11 @@ class _ManagementEventContentState extends State<ManagementEventContent>
                       controller: _searchController,
                       decoration: InputDecoration(
                         hintText: "Cari event...",
-                        prefixIcon: const Icon(Icons.search),
+                        prefixIcon: Shimmer.fromColors(
+                          baseColor: Colors.grey[300]!,
+                          highlightColor: Colors.grey[100]!,
+                          child: const Icon(Icons.search),
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -970,10 +983,14 @@ class _EventCard extends StatelessWidget {
                           color: Colors.blue.shade600.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Icon(
-                          Icons.location_on_outlined,
-                          color: Colors.blue.shade600,
-                          size: 16,
+                        child: Shimmer.fromColors(
+                          baseColor: Colors.grey[300]!,
+                          highlightColor: Colors.grey[100]!,
+                          child: Icon(
+                            Icons.location_on_outlined,
+                            color: Colors.blue.shade600,
+                            size: 16,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1017,10 +1034,14 @@ class _EventCard extends StatelessWidget {
                           color: Colors.green.shade600.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Icon(
-                          Icons.calendar_today_outlined,
-                          color: Colors.green.shade600,
-                          size: 16,
+                        child: Shimmer.fromColors(
+                          baseColor: Colors.grey[300]!,
+                          highlightColor: Colors.grey[100]!,
+                          child: Icon(
+                            Icons.calendar_today_outlined,
+                            color: Colors.green.shade600,
+                            size: 16,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1064,10 +1085,14 @@ class _EventCard extends StatelessWidget {
                           color: Colors.purple.shade600.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Icon(
-                          Icons.category_outlined,
-                          color: Colors.purple.shade600,
-                          size: 16,
+                        child: Shimmer.fromColors(
+                          baseColor: Colors.grey[300]!,
+                          highlightColor: Colors.grey[100]!,
+                          child: Icon(
+                            Icons.category_outlined,
+                            color: Colors.purple.shade600,
+                            size: 16,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1115,12 +1140,16 @@ class _EventCard extends StatelessWidget {
                                   .withOpacity(0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Icon(
-                          Icons.people_outline,
-                          color: event.freeCompanion
-                              ? Colors.green.shade600
-                              : Colors.grey.shade600,
-                          size: 16,
+                        child: Shimmer.fromColors(
+                          baseColor: Colors.grey[300]!,
+                          highlightColor: Colors.grey[100]!,
+                          child: Icon(
+                            Icons.people_outline,
+                            color: event.freeCompanion
+                                ? Colors.green.shade600
+                                : Colors.grey.shade600,
+                            size: 16,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1191,10 +1220,14 @@ class _EventCard extends StatelessWidget {
                       ),
                       child: ElevatedButton.icon(
                         onPressed: onEdit,
-                        icon: const Icon(
-                          Icons.edit,
-                          color: Colors.white,
-                          size: 18,
+                        icon: Shimmer.fromColors(
+                          baseColor: Colors.grey[300]!,
+                          highlightColor: Colors.grey[100]!,
+                          child: const Icon(
+                            Icons.edit,
+                            color: Colors.white,
+                            size: 18,
+                          ),
                         ),
                         label: Text(
                           'Edit',
@@ -1233,10 +1266,14 @@ class _EventCard extends StatelessWidget {
                       ),
                       child: ElevatedButton.icon(
                         onPressed: onDelete,
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: Colors.white,
-                          size: 18,
+                        icon: Shimmer.fromColors(
+                          baseColor: Colors.grey[300]!,
+                          highlightColor: Colors.grey[100]!,
+                          child: const Icon(
+                            Icons.delete_outline,
+                            color: Colors.white,
+                            size: 18,
+                          ),
                         ),
                         label: Text(
                           'Hapus',

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
 import 'package:funderland_indonesia/screens/customer_auth/customer_login.dart';
@@ -173,7 +174,7 @@ class CustomAppBar extends StatelessWidget {
       titleSpacing: 0, // biar padding lebih presisi
       title: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 8.0),
-        child: Image.asset(Gambar.bg, height: 30),
+        child: Image.network(Gambar.bg, height: 30),
       ),
       centerTitle: screenWidth < 800 ? true : false,
       actions: screenWidth >= 800
@@ -265,7 +266,7 @@ class DrawerMenu extends StatelessWidget {
         children: [
           DrawerHeader(
             decoration: BoxDecoration(color: Colors.white),
-            child: Image.asset(Gambar.bg),
+            child: Image.network(Gambar.bg),
           ),
           // Hubungkan setiap ListTile dengan fungsi onTap yang sesuai
           ListTile(
@@ -611,7 +612,7 @@ class SiapaKami extends StatelessWidget {
   Widget _buildImageContent(BuildContext context) {
     return ClipPath(
       clipper: BlobClipper(), // Menggunakan clipper yang sudah kita buat
-      child: Image.asset(Gambar.gambar1, height: 400, fit: BoxFit.cover),
+      child: Image.network(Gambar.gambar1, height: 400, fit: BoxFit.cover),
     );
   }
 }
@@ -637,7 +638,7 @@ class ServiceCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Image.asset(imagePath, height: 120, width: 120),
+          Image.network(imagePath, height: 120, width: 120),
           const SizedBox(height: 16),
           Text(
             title,
@@ -925,7 +926,7 @@ class PortfolioSectionDinoLand extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 32),
-          Image.asset(
+          Image.network(
             Gambar.gambar2, // Ganti dengan path logo Anda
             height: 130,
           ),
@@ -950,7 +951,11 @@ class PortfolioSectionDinoLand extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Image.asset(portfolioImages[index], fit: BoxFit.cover),
+                  child: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Container(color: Colors.white),
+                  ),
                 );
               },
             ),
@@ -992,7 +997,7 @@ class PortfolioSectionHelloFarm extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.asset(
+          Image.network(
             Gambar.gambar11, // Ganti dengan path logo Anda
             height: 130,
           ),
@@ -1017,7 +1022,11 @@ class PortfolioSectionHelloFarm extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Image.asset(portfolioImages[index], fit: BoxFit.cover),
+                  child: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Container(color: Colors.white),
+                  ),
                 );
               },
             ),
@@ -1059,7 +1068,7 @@ class PortfolioSectionSnowLand extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.asset(
+          Image.network(
             Gambar.gambar20, // Ganti dengan path logo Anda
             height: 130,
           ),
@@ -1084,7 +1093,11 @@ class PortfolioSectionSnowLand extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Image.asset(portfolioImages[index], fit: BoxFit.cover),
+                  child: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Container(color: Colors.white),
+                  ),
                 );
               },
             ),
@@ -1126,7 +1139,7 @@ class PortfolioSectionTropicalZoo extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.asset(
+          Image.network(
             Gambar.gambar29, // Ganti dengan path logo Anda
             height: 130,
           ),
@@ -1151,7 +1164,11 @@ class PortfolioSectionTropicalZoo extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Image.asset(portfolioImages[index], fit: BoxFit.cover),
+                  child: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Container(color: Colors.white),
+                  ),
                 );
               },
             ),
@@ -1193,7 +1210,7 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.asset(
+          Image.network(
             Gambar.gambar38, // Ganti dengan path logo Anda
             height: 130,
           ),
@@ -1218,7 +1235,11 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Image.asset(portfolioImages[index], fit: BoxFit.cover),
+                  child: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Container(color: Colors.white),
+                  ),
                 );
               },
             ),
@@ -1260,7 +1281,7 @@ class PortfolioSectionTropicalLand extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.asset(
+          Image.network(
             Gambar.gambar47, // Ganti dengan path logo Anda
             height: 130,
           ),
@@ -1285,7 +1306,11 @@ class PortfolioSectionTropicalLand extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Image.asset(portfolioImages[index], fit: BoxFit.cover),
+                  child: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Container(color: Colors.white),
+                  ),
                 );
               },
             ),
@@ -1327,7 +1352,7 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.asset(
+          Image.network(
             Gambar.gambar56, // Ganti dengan path logo Anda
             height: 130,
           ),
@@ -1352,7 +1377,11 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Image.asset(portfolioImages[index], fit: BoxFit.cover),
+                  child: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Container(color: Colors.white),
+                  ),
                 );
               },
             ),
@@ -1441,9 +1470,10 @@ class PersebaranSection extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 60),
-          Image.asset(
-            Gambar.gambar65Peta, // Pastikan path ini benar
-            fit: BoxFit.contain,
+          Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Container(color: Colors.white),
           ),
           Container(
             width: double.infinity,
@@ -1562,7 +1592,7 @@ class PersebaranSection extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 40),
-          Image.asset(
+          Image.network(
             Gambar.gambar65Peta, // Pastikan path ini benar
             fit: BoxFit.contain,
           ),
@@ -1997,7 +2027,11 @@ class FinalFooterSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Kolom Kiri: Logo
-        Image.asset(Gambar.bg, height: 45),
+        Shimmer.fromColors(
+          baseColor: Colors.grey[300]!,
+          highlightColor: Colors.grey[100]!,
+          child: Container(height: 45, color: Colors.white),
+        ),
         const SizedBox(width: 80),
 
         // Kolom Tengah: Marketing Office
@@ -2038,7 +2072,7 @@ class FinalFooterSection extends StatelessWidget {
             ),
             HoverIconButton(
               onPressed: () => _launchUrl('https://www.tiktok.com/@yourpage'),
-              icon: Image.asset(Gambar.tiktok, height: 26),
+              icon: Image.network(Gambar.tiktok, height: 26),
             ),
           ],
         ),
@@ -2051,7 +2085,11 @@ class FinalFooterSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Image.asset(Gambar.bg, height: 40),
+        Shimmer.fromColors(
+          baseColor: Colors.grey[300]!,
+          highlightColor: Colors.grey[100]!,
+          child: Container(height: 40, color: Colors.white),
+        ),
         const SizedBox(height: 40),
         Text(
           'Marketing Office',
@@ -2092,7 +2130,7 @@ class FinalFooterSection extends StatelessWidget {
             ),
             HoverIconButton(
               onPressed: () => _launchUrl('https://www.tiktok.com/@yourpage'),
-              icon: Image.asset(Gambar.tiktok, height: 24),
+              icon: Image.network(Gambar.tiktok, height: 24),
               // Properti defaultColor dan hoverColor dihapus
             ),
           ],

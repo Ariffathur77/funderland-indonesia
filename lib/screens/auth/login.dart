@@ -7,6 +7,7 @@ import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/screens/auth/register.dart';
 import 'package:funderland_indonesia/screens/home/home_page.dart';
+import 'package:shimmer/shimmer.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -239,9 +240,13 @@ class _LoginPageState extends State<LoginPage> {
             decoration: InputDecoration(
               labelText: 'Username',
               hintText: 'Masukkan username Anda',
-              prefixIcon: Icon(
-                Icons.person_rounded,
-                color: Colors.orange.shade600,
+              prefixIcon: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: Icon(
+                  Icons.person_rounded,
+                  color: Colors.orange.shade600,
+                ),
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -271,9 +276,10 @@ class _LoginPageState extends State<LoginPage> {
             decoration: InputDecoration(
               labelText: 'Password',
               hintText: 'Masukkan password Anda',
-              prefixIcon: Icon(
-                Icons.lock_rounded,
-                color: Colors.orange.shade600,
+              prefixIcon: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: Icon(Icons.lock_rounded, color: Colors.orange.shade600),
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -290,11 +296,15 @@ class _LoginPageState extends State<LoginPage> {
               filled: true,
               fillColor: Colors.grey.shade50,
               suffixIcon: IconButton(
-                icon: Icon(
-                  _obscurePassword
-                      ? Icons.visibility_off_rounded
-                      : Icons.visibility_rounded,
-                  color: Colors.grey.shade600,
+                icon: Shimmer.fromColors(
+                  baseColor: Colors.grey[300]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_off_rounded
+                        : Icons.visibility_rounded,
+                    color: Colors.grey.shade600,
+                  ),
                 ),
                 onPressed: () =>
                     setState(() => _obscurePassword = !_obscurePassword),

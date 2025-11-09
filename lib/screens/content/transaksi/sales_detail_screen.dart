@@ -19,6 +19,7 @@ import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:share_plus/share_plus.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart' as path_provider;
+import 'package:shimmer/shimmer.dart';
 
 class SalesDetailScreen extends StatefulWidget {
   final String salesId;
@@ -213,10 +214,14 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                               color: Colors.blue.shade100,
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Icon(
-                              Icons.receipt_long,
-                              color: Colors.blue.shade600,
-                              size: isDesktop ? 24 : 20,
+                            child: Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                Icons.receipt_long,
+                                color: Colors.blue.shade600,
+                                size: isDesktop ? 24 : 20,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -360,10 +365,14 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                               color: Colors.green.shade100,
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Icon(
-                              Icons.event,
-                              color: Colors.green.shade600,
-                              size: isDesktop ? 24 : 20,
+                            child: Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                Icons.event,
+                                color: Colors.green.shade600,
+                                size: isDesktop ? 24 : 20,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -598,10 +607,14 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                               color: Colors.purple.shade100,
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Icon(
-                              Icons.qr_code,
-                              color: Colors.purple.shade600,
-                              size: isDesktop ? 24 : 20,
+                            child: Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: Icon(
+                                Icons.qr_code,
+                                color: Colors.purple.shade600,
+                                size: isDesktop ? 24 : 20,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -700,7 +713,11 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                           }
                         }
                       },
-                      icon: Icon(Icons.send, size: isDesktop ? 24 : 20),
+                      icon: Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: Icon(Icons.send, size: isDesktop ? 24 : 20),
+                      ),
                       label: Text(
                         'Kirim QR Code ke WhatsApp',
                         style: TextStyle(
@@ -732,7 +749,11 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                       height: 30,
                       child: ElevatedButton.icon(
                         onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.arrow_back),
+                        icon: Shimmer.fromColors(
+                          baseColor: Colors.grey[300]!,
+                          highlightColor: Colors.grey[100]!,
+                          child: const Icon(Icons.arrow_back),
+                        ),
                         label: const Text('Kembali'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.grey.shade600,
@@ -1078,7 +1099,14 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ...[Icon(icon, size: 16, color: textColor), const SizedBox(width: 6)],
+          ...[
+            Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: Icon(icon, size: 16, color: textColor),
+            ),
+            const SizedBox(width: 6),
+          ],
           Text(
             displayText,
             style: GoogleFonts.poppins(

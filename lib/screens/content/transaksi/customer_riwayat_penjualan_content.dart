@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -206,10 +207,14 @@ class _CustomerRiwayatPenjualanContentState
                 ),
                 borderRadius: BorderRadius.circular(40),
               ),
-              child: const Icon(
-                Icons.receipt_long,
-                color: Colors.white,
-                size: 40,
+              child: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(
+                  Icons.receipt_long,
+                  color: Colors.white,
+                  size: 40,
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -272,10 +277,14 @@ class _CustomerRiwayatPenjualanContentState
                 ),
                 borderRadius: BorderRadius.circular(40),
               ),
-              child: const Icon(
-                Icons.error_outline,
-                color: Colors.white,
-                size: 40,
+              child: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(
+                  Icons.error_outline,
+                  color: Colors.white,
+                  size: 40,
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -299,7 +308,11 @@ class _CustomerRiwayatPenjualanContentState
             const SizedBox(height: 24),
             ElevatedButton.icon(
               onPressed: _loadTransactions,
-              icon: const Icon(Icons.refresh),
+              icon: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(Icons.refresh),
+              ),
               label: const Text('Coba Lagi'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.blue,
@@ -395,7 +408,11 @@ class _CustomerRiwayatPenjualanContentState
               ),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.search, color: Colors.white, size: 20),
+            child: Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: const Icon(Icons.search, color: Colors.white, size: 20),
+            ),
           ),
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
@@ -525,10 +542,14 @@ class _CustomerRiwayatPenjualanContentState
                   padding: const EdgeInsets.all(32.0),
                   child: Column(
                     children: [
-                      Icon(
-                        Icons.receipt_long_outlined,
-                        size: 48,
-                        color: Colors.grey.shade400,
+                      Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: Icon(
+                          Icons.receipt_long_outlined,
+                          size: 48,
+                          color: Colors.grey.shade400,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       Text(
@@ -803,10 +824,14 @@ class _CustomerRiwayatPenjualanContentState
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: IconButton(
-                                  icon: const Icon(
-                                    Icons.visibility_outlined,
-                                    color: Colors.blue,
-                                    size: 20,
+                                  icon: Shimmer.fromColors(
+                                    baseColor: Colors.grey[300]!,
+                                    highlightColor: Colors.grey[100]!,
+                                    child: const Icon(
+                                      Icons.visibility_outlined,
+                                      color: Colors.blue,
+                                      size: 20,
+                                    ),
                                   ),
                                   onPressed: () {
                                     Navigator.push(
@@ -916,7 +941,15 @@ class _TransactionCard extends StatelessWidget {
                     ),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(Icons.event, color: Colors.white, size: 30),
+                  child: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: const Icon(
+                      Icons.event,
+                      color: Colors.white,
+                      size: 30,
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 16),
 
@@ -938,10 +971,14 @@ class _TransactionCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          Icon(
-                            Icons.calendar_today,
-                            size: 14,
-                            color: Colors.grey.shade600,
+                          Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: Icon(
+                              Icons.calendar_today,
+                              size: 14,
+                              color: Colors.grey.shade600,
+                            ),
                           ),
                           const SizedBox(width: 4),
                           Expanded(
@@ -961,10 +998,14 @@ class _TransactionCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          Icon(
-                            Icons.confirmation_number,
-                            size: 14,
-                            color: Colors.grey.shade600,
+                          Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: Icon(
+                              Icons.confirmation_number,
+                              size: 14,
+                              color: Colors.grey.shade600,
+                            ),
                           ),
                           const SizedBox(width: 4),
                           Expanded(
@@ -1012,10 +1053,14 @@ class _TransactionCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: IconButton(
-                    icon: Icon(
-                      Icons.arrow_forward_ios,
-                      color: Colors.blue.shade600,
-                      size: 20,
+                    icon: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Icon(
+                        Icons.arrow_forward_ios,
+                        color: Colors.blue.shade600,
+                        size: 20,
+                      ),
                     ),
                     onPressed: () {
                       // Customer can always access their own sales details

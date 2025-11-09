@@ -7,6 +7,7 @@ import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
+import 'package:shimmer/shimmer.dart';
 
 class GantiPasswordContent extends StatefulWidget {
   const GantiPasswordContent({super.key});
@@ -242,8 +243,12 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
         labelText: label,
         border: const OutlineInputBorder(),
         suffixIcon: IconButton(
-          icon: Icon(
-            isPasswordVisible ? Icons.visibility_off : Icons.visibility,
+          icon: Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Icon(
+              isPasswordVisible ? Icons.visibility_off : Icons.visibility,
+            ),
           ),
           onPressed: onToggleVisibility,
         ),

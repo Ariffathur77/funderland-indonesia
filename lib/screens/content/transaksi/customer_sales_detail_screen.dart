@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:share_plus/share_plus.dart';
@@ -101,10 +102,14 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(
-                        Icons.receipt_long,
-                        color: Colors.white,
-                        size: 28,
+                      Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: const Icon(
+                          Icons.receipt_long,
+                          color: Colors.white,
+                          size: 28,
+                        ),
                       ),
                       const SizedBox(width: 16),
                       Expanded(
@@ -279,10 +284,14 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
                             color: Colors.white.withOpacity(0.2),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(
-                            Icons.receipt_long,
-                            color: Colors.white,
-                            size: 24,
+                          child: Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: const Icon(
+                              Icons.receipt_long,
+                              color: Colors.white,
+                              size: 24,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 16),
@@ -425,7 +434,11 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
                       color: Colors.blue.shade100,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(icon, color: Colors.blue.shade600, size: 20),
+                    child: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Icon(icon, color: Colors.blue.shade600, size: 20),
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Text(
@@ -484,10 +497,14 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
                       color: Colors.blue.shade100,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(
-                      Icons.qr_code,
-                      color: Colors.blue.shade600,
-                      size: 20,
+                    child: Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Icon(
+                        Icons.qr_code,
+                        color: Colors.blue.shade600,
+                        size: 20,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -796,10 +813,14 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.qr_code,
-                              color: Colors.white,
-                              size: 24,
+                            Shimmer.fromColors(
+                              baseColor: Colors.grey[300]!,
+                              highlightColor: Colors.grey[100]!,
+                              child: const Icon(
+                                Icons.qr_code,
+                                color: Colors.white,
+                                size: 24,
+                              ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -883,7 +904,11 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
                             Navigator.of(context).pop();
                             _shareQRTicketsAsImages(Transaction);
                           },
-                          icon: const Icon(Icons.share),
+                          icon: Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: const Icon(Icons.share),
+                          ),
                           label: const Text('Bagikan ke WhatsApp'),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.green.shade600,

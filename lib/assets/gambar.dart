@@ -1,76 +1,140 @@
 class Gambar {
-  static const String logo = 'assets/images/logo-f.png';
-  static const String bg = 'assets/images/logo-fun.png';
-  static const String bgLp = 'assets/images/bg-lp.png';
-  static const String bgLp1 = 'assets/images/bg-lp1.png';
-  static const String gambar1 = 'assets/images/gambar1.png';
-  static const String gambar2 = 'assets/images/gambar2.png';
-  static const String gambar3 = 'assets/images/gambar3.jpeg';
-  static const String gambar4 = 'assets/images/gambar4.jpeg';
-  static const String gambar5 = 'assets/images/gambar5.jpeg';
-  static const String gambar6 = 'assets/images/gambar6.jpeg';
-  static const String gambar7 = 'assets/images/gambar7.jpeg';
-  static const String gambar8 = 'assets/images/gambar8.jpeg';
-  static const String gambar9 = 'assets/images/gambar9.jpeg';
-  static const String gambar10 = 'assets/images/gambar10.png';
-  static const String gambar11 = 'assets/images/gambar11.png';
-  static const String gambar12 = 'assets/images/gambar12.jpg';
-  static const String gambar13 = 'assets/images/gambar13.jpg';
-  static const String gambar14 = 'assets/images/gambar14.jpg';
-  static const String gambar15 = 'assets/images/gambar15.jpg';
-  static const String gambar16 = 'assets/images/gambar16.jpg';
-  static const String gambar17 = 'assets/images/gambar17.jpg';
-  static const String gambar18 = 'assets/images/gambar18.jpg';
-  static const String gambar19 = 'assets/images/gambar19.jpg';
-  static const String gambar20 = 'assets/images/gambar20.png';
-  static const String gambar21 = 'assets/images/gambar21.jpeg';
-  static const String gambar22 = 'assets/images/gambar22.jpeg';
-  static const String gambar23 = 'assets/images/gambar23.jpeg';
-  static const String gambar24 = 'assets/images/gambar24.jpeg';
-  static const String gambar25 = 'assets/images/gambar25.jpeg';
-  static const String gambar26 = 'assets/images/gambar26.jpeg';
-  static const String gambar27 = 'assets/images/gambar27.jpeg';
-  static const String gambar28 = 'assets/images/gambar28.jpeg';
-  static const String gambar29 = 'assets/images/gambar29.png';
-  static const String gambar30 = 'assets/images/gambar30.jpeg';
-  static const String gambar31 = 'assets/images/gambar31.jpeg';
-  static const String gambar32 = 'assets/images/gambar32.jpeg';
-  static const String gambar33 = 'assets/images/gambar33.jpeg';
-  static const String gambar34 = 'assets/images/gambar34.jpeg';
-  static const String gambar35 = 'assets/images/gambar35.jpeg';
-  static const String gambar36 = 'assets/images/gambar36.jpeg';
-  static const String gambar37 = 'assets/images/gambar37.jpeg';
-  static const String gambar38 = 'assets/images/gambar38.png';
-  static const String gambar39 = 'assets/images/gambar39.jpg';
-  static const String gambar40 = 'assets/images/gambar40.jpg';
-  static const String gambar41 = 'assets/images/gambar41.jpg';
-  static const String gambar42 = 'assets/images/gambar42.jpg';
-  static const String gambar43 = 'assets/images/gambar43.jpg';
-  static const String gambar44 = 'assets/images/gambar44.jpg';
-  static const String gambar45 = 'assets/images/gambar45.png';
-  static const String gambar46 = 'assets/images/gambar46.jpg';
-  static const String gambar47 = 'assets/images/gambar47.png';
-  static const String gambar48 = 'assets/images/gambar48.jpg';
-  static const String gambar49 = 'assets/images/gambar49.jpg';
-  static const String gambar50 = 'assets/images/gambar50.jpg';
-  static const String gambar51 = 'assets/images/gambar51.jpg';
-  static const String gambar52 = 'assets/images/gambar52.jpg';
-  static const String gambar53 = 'assets/images/gambar53.jpg';
-  static const String gambar54 = 'assets/images/gambar54.jpg';
-  static const String gambar55 = 'assets/images/gambar55.png';
-  static const String gambar56 = 'assets/images/gambar56.png';
-  static const String gambar57 = 'assets/images/gambar57.jpg';
-  static const String gambar58 = 'assets/images/gambar58.jpg';
-  static const String gambar59 = 'assets/images/gambar59.jpg';
-  static const String gambar60 = 'assets/images/gambar60.jpg';
-  static const String gambar61 = 'assets/images/gambar61.jpg';
-  static const String gambar62 = 'assets/images/gambar62.jpg';
-  static const String gambar63 = 'assets/images/gambar63.jpg';
-  static const String gambar64 = 'assets/images/gambar64.jpg';
-  static const String gambar65Peta = 'assets/images/gambar65-peta.png';
-  static const String ic = 'assets/images/ic.png';
-  static const String ic1 = 'assets/images/ic1.png';
-  static const String ic2 = 'assets/images/ic2.png';
-  static const String ic3 = 'assets/images/ic3.png';
-  static const String tiktok = 'assets/images/tik-tok.png';
+  static const String logo = 'https://itmsmartsafety.biz.id/api/logo-f.png';
+  static const String bg = 'https://itmsmartsafety.biz.id/api/logo-fun.png';
+  static const String bgLp = 'https://itmsmartsafety.biz.id/api/bg-lp.png';
+  static const String bgLp1 = 'https://itmsmartsafety.biz.id/api/bg-lp1.png';
+  static const String gambar1 =
+      'https://itmsmartsafety.biz.id/api/gambar1.webp';
+  static const String gambar2 = 'https://itmsmartsafety.biz.id/api/gambar2.png';
+  static const String gambar3 =
+      'https://itmsmartsafety.biz.id/api/gambar3.webp';
+  static const String gambar4 =
+      'https://itmsmartsafety.biz.id/api/gambar4.webp';
+  static const String gambar5 =
+      'https://itmsmartsafety.biz.id/api/gambar5.webp';
+  static const String gambar6 =
+      'https://itmsmartsafety.biz.id/api/gambar6.webp';
+  static const String gambar7 =
+      'https://itmsmartsafety.biz.id/api/gambar7.webp';
+  static const String gambar8 =
+      'https://itmsmartsafety.biz.id/api/gambar8.webp';
+  static const String gambar9 =
+      'https://itmsmartsafety.biz.id/api/gambar9.webp';
+  static const String gambar10 =
+      'https://itmsmartsafety.biz.id/api/gambar10.webp';
+  static const String gambar11 =
+      'https://itmsmartsafety.biz.id/api/gambar11.png';
+  static const String gambar12 =
+      'https://itmsmartsafety.biz.id/api/gambar12.webp';
+  static const String gambar13 =
+      'https://itmsmartsafety.biz.id/api/gambar13.webp';
+  static const String gambar14 =
+      'https://itmsmartsafety.biz.id/api/gambar14.webp';
+  static const String gambar15 =
+      'https://itmsmartsafety.biz.id/api/gambar15.webp';
+  static const String gambar16 =
+      'https://itmsmartsafety.biz.id/api/gambar16.webp';
+  static const String gambar17 =
+      'https://itmsmartsafety.biz.id/api/gambar17.webp';
+  static const String gambar18 =
+      'https://itmsmartsafety.biz.id/api/gambar18.webp';
+  static const String gambar19 =
+      'https://itmsmartsafety.biz.id/api/gambar19.webp';
+  static const String gambar20 =
+      'https://itmsmartsafety.biz.id/api/gambar20.png';
+  static const String gambar21 =
+      'https://itmsmartsafety.biz.id/api/gambar21.webp';
+  static const String gambar22 =
+      'https://itmsmartsafety.biz.id/api/gambar22.webp';
+  static const String gambar23 =
+      'https://itmsmartsafety.biz.id/api/gambar23.webp';
+  static const String gambar24 =
+      'https://itmsmartsafety.biz.id/api/gambar24.webp';
+  static const String gambar25 =
+      'https://itmsmartsafety.biz.id/api/gambar25.webp';
+  static const String gambar26 =
+      'https://itmsmartsafety.biz.id/api/gambar26.webp';
+  static const String gambar27 =
+      'https://itmsmartsafety.biz.id/api/gambar27.webp';
+  static const String gambar28 =
+      'https://itmsmartsafety.biz.id/api/gambar28.webp';
+  static const String gambar29 =
+      'https://itmsmartsafety.biz.id/api/gambar29.png';
+  static const String gambar30 =
+      'https://itmsmartsafety.biz.id/api/gambar30.webp';
+  static const String gambar31 =
+      'https://itmsmartsafety.biz.id/api/gambar31.webp';
+  static const String gambar32 =
+      'https://itmsmartsafety.biz.id/api/gambar32.webp';
+  static const String gambar33 =
+      'https://itmsmartsafety.biz.id/api/gambar33.webp';
+  static const String gambar34 =
+      'https://itmsmartsafety.biz.id/api/gambar34.webp';
+  static const String gambar35 =
+      'https://itmsmartsafety.biz.id/api/gambar35.webp';
+  static const String gambar36 =
+      'https://itmsmartsafety.biz.id/api/gambar36.webp';
+  static const String gambar37 =
+      'https://itmsmartsafety.biz.id/api/gambar37.webp';
+  static const String gambar38 =
+      'https://itmsmartsafety.biz.id/api/gambar38.png';
+  static const String gambar39 =
+      'https://itmsmartsafety.biz.id/api/gambar39.webp';
+  static const String gambar40 =
+      'https://itmsmartsafety.biz.id/api/gambar40.webp';
+  static const String gambar41 =
+      'https://itmsmartsafety.biz.id/api/gambar41.webp';
+  static const String gambar42 =
+      'https://itmsmartsafety.biz.id/api/gambar42.webp';
+  static const String gambar43 =
+      'https://itmsmartsafety.biz.id/api/gambar43.webp';
+  static const String gambar44 =
+      'https://itmsmartsafety.biz.id/api/gambar44.webp';
+  static const String gambar45 =
+      'https://itmsmartsafety.biz.id/api/gambar45.webp';
+  static const String gambar46 =
+      'https://itmsmartsafety.biz.id/api/gambar46.webp';
+  static const String gambar47 =
+      'https://itmsmartsafety.biz.id/api/gambar47.png';
+  static const String gambar48 =
+      'https://itmsmartsafety.biz.id/api/gambar48.jpg';
+  static const String gambar49 =
+      'https://itmsmartsafety.biz.id/api/gambar49.jpg';
+  static const String gambar50 =
+      'https://itmsmartsafety.biz.id/api/gambar50.jpg';
+  static const String gambar51 =
+      'https://itmsmartsafety.biz.id/api/gambar51.jpg';
+  static const String gambar52 =
+      'https://itmsmartsafety.biz.id/api/gambar52.jpg';
+  static const String gambar53 =
+      'https://itmsmartsafety.biz.id/api/gambar53.jpg';
+  static const String gambar54 =
+      'https://itmsmartsafety.biz.id/api/gambar54.jpg';
+  static const String gambar55 =
+      'https://itmsmartsafety.biz.id/api/gambar55.jpg';
+  static const String gambar56 =
+      'https://itmsmartsafety.biz.id/api/gambar56.png';
+  static const String gambar57 =
+      'https://itmsmartsafety.biz.id/api/gambar57.jpg';
+  static const String gambar58 =
+      'https://itmsmartsafety.biz.id/api/gambar58.jpg';
+  static const String gambar59 =
+      'https://itmsmartsafety.biz.id/api/gambar59.jpg';
+  static const String gambar60 =
+      'https://itmsmartsafety.biz.id/api/gambar60.jpg';
+  static const String gambar61 =
+      'https://itmsmartsafety.biz.id/api/gambar61.jpg';
+  static const String gambar62 =
+      'https://itmsmartsafety.biz.id/api/gambar62.jpg';
+  static const String gambar63 =
+      'https://itmsmartsafety.biz.id/api/gambar63.jpg';
+  static const String gambar64 =
+      'https://itmsmartsafety.biz.id/api/gambar64.jpg';
+  static const String gambar65Peta =
+      'https://itmsmartsafety.biz.id/api/gambar65-peta.png';
+  static const String ic = 'https://itmsmartsafety.biz.id/api/ic.png';
+  static const String ic1 = 'https://itmsmartsafety.biz.id/api/ic1.png';
+  static const String ic2 = 'https://itmsmartsafety.biz.id/api/ic2.png';
+  static const String ic3 = 'https://itmsmartsafety.biz.id/api/ic3.png';
+  static const String tiktok = 'https://itmsmartsafety.biz.id/api/tik-tok.png';
 }

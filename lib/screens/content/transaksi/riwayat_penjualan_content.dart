@@ -17,6 +17,7 @@ import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart'
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/sales_detail_screen.dart';
+import 'package:shimmer/shimmer.dart';
 
 class _SearchField extends StatelessWidget {
   final TextEditingController controller;
@@ -37,7 +38,11 @@ class _SearchField extends StatelessWidget {
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
         hintText: 'Cari kasir, telepon, atau event...',
-        prefixIcon: const Icon(Icons.search),
+        prefixIcon: Shimmer.fromColors(
+          baseColor: Colors.grey[300]!,
+          highlightColor: Colors.grey[100]!,
+          child: const Icon(Icons.search),
+        ),
         filled: true,
         fillColor: Colors.white,
         border: OutlineInputBorder(
@@ -328,9 +333,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                   ),
                 ),
                 TextButton.icon(
-                  icon: const Icon(
-                    Icons.download_for_offline_outlined,
-                    size: 18,
+                  icon: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: const Icon(
+                      Icons.download_for_offline_outlined,
+                      size: 18,
+                    ),
                   ),
                   label: const Text('Export'),
                   onPressed: () => _showExportDialog(context),
@@ -367,7 +376,14 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
               ),
             ),
             TextButton.icon(
-              icon: const Icon(Icons.download_for_offline_outlined, size: 18),
+              icon: Shimmer.fromColors(
+                baseColor: Colors.grey[300]!,
+                highlightColor: Colors.grey[100]!,
+                child: const Icon(
+                  Icons.download_for_offline_outlined,
+                  size: 18,
+                ),
+              ),
               label: const Text('Export'),
               onPressed: () => _showExportDialog(context),
             ),
@@ -382,10 +398,14 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                   padding: const EdgeInsets.all(32.0),
                   child: Column(
                     children: [
-                      Icon(
-                        Icons.receipt_long_outlined,
-                        size: 48,
-                        color: Colors.grey.shade400,
+                      Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: Icon(
+                          Icons.receipt_long_outlined,
+                          size: 48,
+                          color: Colors.grey.shade400,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       Text(
@@ -469,10 +489,14 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(
-                            Icons.calendar_today,
-                            color: Colors.grey,
-                            size: 20,
+                          Shimmer.fromColors(
+                            baseColor: Colors.grey[300]!,
+                            highlightColor: Colors.grey[100]!,
+                            child: const Icon(
+                              Icons.calendar_today,
+                              color: Colors.grey,
+                              size: 20,
+                            ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -617,7 +641,11 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               ElevatedButton.icon(
-                icon: const Icon(Icons.picture_as_pdf, color: Colors.white),
+                icon: Shimmer.fromColors(
+                  baseColor: Colors.grey[300]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: const Icon(Icons.picture_as_pdf, color: Colors.white),
+                ),
                 label: const Text("PDF"),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red,
@@ -630,7 +658,11 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
               ),
               const SizedBox(width: 8),
               ElevatedButton.icon(
-                icon: const Icon(Icons.table_chart, color: Colors.white),
+                icon: Shimmer.fromColors(
+                  baseColor: Colors.grey[300]!,
+                  highlightColor: Colors.grey[100]!,
+                  child: const Icon(Icons.table_chart, color: Colors.white),
+                ),
                 label: const Text("Excel"),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.green,
@@ -873,7 +905,11 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                   DataCell(_StatusBadge(status: transaction.paymentStatus)),
                   DataCell(
                     IconButton(
-                      icon: const Icon(Icons.visibility_outlined),
+                      icon: Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: const Icon(Icons.visibility_outlined),
+                      ),
                       onPressed: () {
                         // Check if user is admin/superadmin
                         final authState = context.read<AuthBloc>().state;
@@ -999,9 +1035,13 @@ class _TransactionCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  icon: Icon(
-                    Icons.visibility_outlined,
-                    color: Colors.blue[600],
+                  icon: Shimmer.fromColors(
+                    baseColor: Colors.grey[300]!,
+                    highlightColor: Colors.grey[100]!,
+                    child: Icon(
+                      Icons.visibility_outlined,
+                      color: Colors.blue[600],
+                    ),
                   ),
                   onPressed: () {
                     Navigator.push(
@@ -1100,7 +1140,14 @@ class _StatusBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ...[Icon(icon, size: 14, color: textColor), const SizedBox(width: 4)],
+          ...[
+            Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: Icon(icon, size: 14, color: textColor),
+            ),
+            const SizedBox(width: 4),
+          ],
           Text(
             displayText,
             style: GoogleFonts.poppins(
