@@ -2,13 +2,13 @@ import 'dart:async';
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/bloc/device/device_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_category/event_category_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_management/event_management_bloc.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/screens/content/event/widgets/event_form.dart';
+import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:intl/intl.dart';
 
 class ManagementEventContent extends StatefulWidget {
@@ -32,6 +32,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
   @override
   void initState() {
     super.initState();
+    print("ManagementEventContent: initState called");
     _fadeController = AnimationController(
       duration: const Duration(milliseconds: 800),
       vsync: this,
@@ -40,6 +41,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
       begin: 0.0,
       end: 1.0,
     ).animate(CurvedAnimation(parent: _fadeController, curve: Curves.easeOut));
+    print("ManagementEventContent: Dispatching LoadEvents");
     context.read<EventManagementBloc>().add(const LoadEvents());
     context.read<CategoryBloc>().add(FetchCategories());
     context.read<EventLocationBloc>().add(FetchLocations());
@@ -155,12 +157,17 @@ class _ManagementEventContentState extends State<ManagementEventContent>
 
   @override
   Widget build(BuildContext context) {
+    print("ManagementEventContent: Building widget");
     return LayoutBuilder(
       builder: (context, constraints) {
         final bool isMobile = constraints.maxWidth < 720;
+        print("ManagementEventContent: isMobile = $isMobile");
 
         return BlocListener<EventManagementBloc, EventManagementState>(
           listener: (context, state) {
+            print(
+              "ManagementEventContent: BlocListener received state = $state",
+            );
             if (state is EventManagementError) {
               setState(() {
                 _isSearchLoading = false;
@@ -288,11 +295,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
           ),
           child: IconButton(
             tooltip: "Tambah Event",
-            icon: Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[100]!,
-              child: const Icon(Icons.add, color: Colors.white, size: 20),
-            ),
+            icon: const Icon(Icons.add, color: Colors.white, size: 20),
             onPressed: () => _openEventForm(context),
           ),
         ),
@@ -306,11 +309,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
           ),
           child: IconButton(
             tooltip: "Cari Event",
-            icon: Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[100]!,
-              child: const Icon(Icons.search, color: Colors.white, size: 20),
-            ),
+            icon: const Icon(Icons.search, color: Colors.white, size: 20),
             onPressed: () {
               setState(() {
                 _isSearching = true;
@@ -383,65 +382,27 @@ class _ManagementEventContentState extends State<ManagementEventContent>
   }
 
   Widget _buildLoadingState() {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(32),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.white, Colors.grey.shade50],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool isMobile = constraints.maxWidth < 720;
+        debugPrint(
+          'EventManagementContent: isMobile = $isMobile, width = ${constraints.maxWidth}',
+        );
+
+        return SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Wrap(
+              spacing: 24,
+              runSpacing: 24,
+              children: List.generate(
+                isMobile ? 4 : 6,
+                (index) => ShimmerWidgets.eventCardShimmer(isMobile: isMobile),
+              ),
+            ),
           ),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              // ignore: deprecated_member_use
-              color: Colors.orange.withOpacity(0.1),
-              spreadRadius: 4,
-              blurRadius: 16,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.orange.shade400, Colors.orange.shade600],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(40),
-              ),
-              child: const Icon(Icons.event, color: Colors.white, size: 40),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Memuat Event...',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w500,
-                color: Colors.grey.shade700,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: 40,
-              height: 40,
-              child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  Colors.orange.shade600,
-                ),
-                strokeWidth: 3,
-              ),
-            ),
-          ],
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -652,9 +613,9 @@ class _ManagementEventContentState extends State<ManagementEventContent>
               // First row: Sort and Location filters
               Row(
                 children: [
-                  SizedBox(
-                    width: isVeryWide ? 200 : 160,
+                  Flexible(
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: _selectedSortBy,
                       hint: const Text("Urutkan Harga"),
                       items: const [
@@ -689,6 +650,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
                       builder: (context, state) {
                         if (state is LocationLoaded) {
                           return DropdownButtonFormField<int>(
+                            isExpanded: true,
                             initialValue: _selectedLocationId,
                             hint: const Text("Filter Lokasi"),
                             items: [
@@ -734,11 +696,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
                       controller: _searchController,
                       decoration: InputDecoration(
                         hintText: "Cari event...",
-                        prefixIcon: Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: const Icon(Icons.search),
-                        ),
+                        prefixIcon: const Icon(Icons.search),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -814,21 +772,48 @@ class _EventCard extends StatelessWidget {
     return DateFormat('d MMM yyyy', 'id_ID').format(date);
   }
 
-  String _getDisplayPrice(EventManagement event) {
-    // Check if event spans weekend days
-    bool hasWeekendDays = false;
-    DateTime current = event.startDate;
-    while (current.isBefore(event.endDate.add(const Duration(days: 1)))) {
-      if (current.weekday == 6 || current.weekday == 7) {
-        // Saturday = 6, Sunday = 7
-        hasWeekendDays = true;
-        break;
-      }
-      current = current.add(const Duration(days: 1));
-    }
+  bool _isExpired(EventManagement event) {
+    final now = DateTime.now();
 
-    // Display weekend price if event includes weekend days
-    final priceToShow = hasWeekendDays ? event.weekendPrice : event.ticketPrice;
+    // dianggap expired setelah melewati endDate (hingga 23:59:59 hari itu)
+    final endOfDay = DateTime(
+      event.endDate.year,
+      event.endDate.month,
+      event.endDate.day,
+      23,
+      59,
+      59,
+    );
+
+    return endOfDay.isBefore(now);
+  }
+
+  String _getDisplayPrice(EventManagement event) {
+    final now = DateTime.now();
+
+    final start = DateTime(
+      event.startDate.year,
+      event.startDate.month,
+      event.startDate.day,
+    );
+    final end = DateTime(
+      event.endDate.year,
+      event.endDate.month,
+      event.endDate.day,
+      23,
+      59,
+      59,
+    );
+
+    final isActiveToday =
+        now.isAfter(start.subtract(const Duration(seconds: 1))) &&
+        now.isBefore(end);
+    final isWeekendToday =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+
+    final priceToShow = (isActiveToday && isWeekendToday)
+        ? event.weekendPrice
+        : event.ticketPrice;
 
     return NumberFormat.currency(
       locale: 'id_ID',
@@ -840,13 +825,20 @@ class _EventCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final imageUrl = event.bannerImage;
+    final isExpired = _isExpired(event);
+
+    final titleColor = isExpired ? Colors.grey.shade600 : Colors.grey.shade800;
+    final valueColor = isExpired ? Colors.grey.shade600 : Colors.grey.shade800;
+    final labelColor = Colors.grey.shade600;
 
     return Container(
       width: 320,
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [Colors.white, Colors.grey.shade50],
+          colors: isExpired
+              ? [Colors.grey.shade200, Colors.grey.shade100]
+              : [Colors.white, Colors.grey.shade50],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -854,7 +846,7 @@ class _EventCard extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             // ignore: deprecated_member_use
-            color: Colors.grey.withOpacity(0.2),
+            color: (isExpired ? Colors.black : Colors.grey).withOpacity(0.15),
             spreadRadius: 2,
             blurRadius: 12,
             offset: const Offset(0, 6),
@@ -871,30 +863,58 @@ class _EventCard extends StatelessWidget {
               children: [
                 if (imageUrl != null && imageUrl.isNotEmpty)
                   AspectRatio(
-                    aspectRatio: 16 / 9, // Standard widescreen ratio
-                    child: Image.network(
-                      imageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          _buildImagePlaceholder(),
-                      loadingBuilder: (context, child, loadingProgress) {
-                        if (loadingProgress == null) return child;
-                        return Container(
-                          color: Colors.grey.shade200,
-                          child: const Center(
-                            child: CircularProgressIndicator(
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                Colors.orange,
-                              ),
+                    aspectRatio: 16 / 9,
+                    child: isExpired
+                        ? ColorFiltered(
+                            colorFilter: const ColorFilter.matrix(<double>[
+                              0.2126, 0.7152, 0.0722, 0, 0, // grayscale
+                              0.2126, 0.7152, 0.0722, 0, 0,
+                              0.2126, 0.7152, 0.0722, 0, 0,
+                              0, 0, 0, 1, 0,
+                            ]),
+                            child: Image.network(
+                              imageUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  _buildImagePlaceholder(isExpired: isExpired),
+                              loadingBuilder:
+                                  (context, child, loadingProgress) {
+                                    if (loadingProgress == null) return child;
+                                    return Container(
+                                      color: Colors.grey.shade200,
+                                      child: const Center(
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    );
+                                  },
                             ),
+                          )
+                        : Image.network(
+                            imageUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                _buildImagePlaceholder(isExpired: isExpired),
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) return child;
+                              return Container(
+                                color: Colors.grey.shade200,
+                                child: const Center(
+                                  child: CircularProgressIndicator(
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      Colors.orange,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
                   )
                 else
-                  _buildImagePlaceholder(),
-                // Gradient overlay for better text readability
+                  _buildImagePlaceholder(isExpired: isExpired),
+
+                // Gradient overlay
                 Positioned(
                   bottom: 0,
                   left: 0,
@@ -914,6 +934,7 @@ class _EventCard extends StatelessWidget {
                     ),
                   ),
                 ),
+
                 // Price badge
                 Positioned(
                   top: 12,
@@ -925,16 +946,16 @@ class _EventCard extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [
-                          Colors.orange.shade400,
-                          Colors.orange.shade600,
-                        ],
+                        colors: isExpired
+                            ? [Colors.grey.shade500, Colors.grey.shade700]
+                            : [Colors.orange.shade400, Colors.orange.shade600],
                       ),
                       borderRadius: BorderRadius.circular(20),
                       boxShadow: [
                         BoxShadow(
                           // ignore: deprecated_member_use
-                          color: Colors.orange.withOpacity(0.3),
+                          color: (isExpired ? Colors.black : Colors.orange)
+                              .withOpacity(0.25),
                           blurRadius: 8,
                           offset: const Offset(0, 4),
                         ),
@@ -942,7 +963,7 @@ class _EventCard extends StatelessWidget {
                     ),
                     child: Text(
                       _getDisplayPrice(event),
-                      style: TextStyle(
+                      style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
@@ -950,8 +971,34 @@ class _EventCard extends StatelessWidget {
                     ),
                   ),
                 ),
+
+                // Optional: Badge "Berakhir" kalau expired
+                if (isExpired)
+                  Positioned(
+                    left: 12,
+                    top: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.55),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        "Berakhir",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
+
             // Content Section
             Padding(
               padding: const EdgeInsets.all(20.0),
@@ -964,14 +1011,14 @@ class _EventCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: Colors.grey.shade800,
+                      color: titleColor,
                     ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 16),
 
-                  // Info Rows with Icons
+                  // Lokasi
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -983,14 +1030,12 @@ class _EventCard extends StatelessWidget {
                           color: Colors.blue.shade600.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: Icon(
-                            Icons.location_on_outlined,
-                            color: Colors.blue.shade600,
-                            size: 16,
-                          ),
+                        child: Icon(
+                          Icons.location_on_outlined,
+                          color: isExpired
+                              ? Colors.grey.shade600
+                              : Colors.blue.shade600,
+                          size: 16,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1002,7 +1047,7 @@ class _EventCard extends StatelessWidget {
                               "Lokasi",
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.grey.shade600,
+                                color: labelColor,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -1011,7 +1056,7 @@ class _EventCard extends StatelessWidget {
                               event.location.name,
                               style: TextStyle(
                                 fontSize: 14,
-                                color: Colors.grey.shade800,
+                                color: valueColor,
                                 fontWeight: FontWeight.w500,
                               ),
                               maxLines: 2,
@@ -1022,7 +1067,10 @@ class _EventCard extends StatelessWidget {
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 8),
+
+                  // Tanggal
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1034,14 +1082,12 @@ class _EventCard extends StatelessWidget {
                           color: Colors.green.shade600.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: Icon(
-                            Icons.calendar_today_outlined,
-                            color: Colors.green.shade600,
-                            size: 16,
-                          ),
+                        child: Icon(
+                          Icons.calendar_today_outlined,
+                          color: isExpired
+                              ? Colors.grey.shade600
+                              : Colors.green.shade600,
+                          size: 16,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1053,7 +1099,7 @@ class _EventCard extends StatelessWidget {
                               "Tanggal",
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.grey.shade600,
+                                color: labelColor,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -1062,7 +1108,7 @@ class _EventCard extends StatelessWidget {
                               "${_formatDate(event.startDate)} - ${_formatDate(event.endDate)}",
                               style: TextStyle(
                                 fontSize: 14,
-                                color: Colors.grey.shade800,
+                                color: valueColor,
                                 fontWeight: FontWeight.w500,
                               ),
                               maxLines: 2,
@@ -1073,7 +1119,10 @@ class _EventCard extends StatelessWidget {
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 8),
+
+                  // Kategori
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1085,14 +1134,12 @@ class _EventCard extends StatelessWidget {
                           color: Colors.purple.shade600.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: Icon(
-                            Icons.category_outlined,
-                            color: Colors.purple.shade600,
-                            size: 16,
-                          ),
+                        child: Icon(
+                          Icons.category_outlined,
+                          color: isExpired
+                              ? Colors.grey.shade600
+                              : Colors.purple.shade600,
+                          size: 16,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1104,7 +1151,7 @@ class _EventCard extends StatelessWidget {
                               "Kategori",
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.grey.shade600,
+                                color: labelColor,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -1113,7 +1160,7 @@ class _EventCard extends StatelessWidget {
                               event.category.name,
                               style: TextStyle(
                                 fontSize: 14,
-                                color: Colors.grey.shade800,
+                                color: valueColor,
                                 fontWeight: FontWeight.w500,
                               ),
                               maxLines: 2,
@@ -1124,7 +1171,10 @@ class _EventCard extends StatelessWidget {
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 8),
+
+                  // Pendamping
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1140,16 +1190,14 @@ class _EventCard extends StatelessWidget {
                                   .withOpacity(0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: Icon(
-                            Icons.people_outline,
-                            color: event.freeCompanion
-                                ? Colors.green.shade600
-                                : Colors.grey.shade600,
-                            size: 16,
-                          ),
+                        child: Icon(
+                          Icons.people_outline,
+                          color: isExpired
+                              ? Colors.grey.shade600
+                              : (event.freeCompanion
+                                    ? Colors.green.shade600
+                                    : Colors.grey.shade600),
+                          size: 16,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1161,7 +1209,7 @@ class _EventCard extends StatelessWidget {
                               "Pendamping",
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.grey.shade600,
+                                color: labelColor,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -1172,7 +1220,7 @@ class _EventCard extends StatelessWidget {
                                   : "Tidak Dibutuhkan",
                               style: TextStyle(
                                 fontSize: 14,
-                                color: Colors.grey.shade800,
+                                color: valueColor,
                                 fontWeight: FontWeight.w500,
                               ),
                               maxLines: 2,
@@ -1191,7 +1239,7 @@ class _EventCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.grey.shade50,
+                color: isExpired ? Colors.grey.shade200 : Colors.grey.shade50,
                 borderRadius: const BorderRadius.only(
                   bottomLeft: Radius.circular(20),
                   bottomRight: Radius.circular(20),
@@ -1203,33 +1251,33 @@ class _EventCard extends StatelessWidget {
                     child: Container(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          colors: [
-                            Colors.orange.shade400,
-                            Colors.orange.shade600,
-                          ],
+                          colors: isExpired
+                              ? [Colors.grey.shade500, Colors.grey.shade700]
+                              : [
+                                  Colors.orange.shade400,
+                                  Colors.orange.shade600,
+                                ],
                         ),
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
                             // ignore: deprecated_member_use
-                            color: Colors.orange.withOpacity(0.3),
+                            color: (isExpired ? Colors.black : Colors.orange)
+                                .withOpacity(0.25),
                             blurRadius: 8,
                             offset: const Offset(0, 4),
                           ),
                         ],
                       ),
                       child: ElevatedButton.icon(
+                        // Kalau mau expired tidak bisa di-edit: ganti jadi (isExpired ? null : onEdit)
                         onPressed: onEdit,
-                        icon: Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: const Icon(
-                            Icons.edit,
-                            color: Colors.white,
-                            size: 18,
-                          ),
+                        icon: const Icon(
+                          Icons.edit,
+                          color: Colors.white,
+                          size: 18,
                         ),
-                        label: Text(
+                        label: const Text(
                           'Edit',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
@@ -1252,30 +1300,30 @@ class _EventCard extends StatelessWidget {
                     child: Container(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          colors: [Colors.red.shade400, Colors.red.shade600],
+                          colors: isExpired
+                              ? [Colors.grey.shade600, Colors.grey.shade800]
+                              : [Colors.red.shade400, Colors.red.shade600],
                         ),
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
                           BoxShadow(
                             // ignore: deprecated_member_use
-                            color: Colors.red.withOpacity(0.3),
+                            color: (isExpired ? Colors.black : Colors.red)
+                                .withOpacity(0.25),
                             blurRadius: 8,
                             offset: const Offset(0, 4),
                           ),
                         ],
                       ),
                       child: ElevatedButton.icon(
+                        // Kalau mau expired tidak bisa dihapus: ganti jadi (isExpired ? null : onDelete)
                         onPressed: onDelete,
-                        icon: Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: const Icon(
-                            Icons.delete_outline,
-                            color: Colors.white,
-                            size: 18,
-                          ),
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: Colors.white,
+                          size: 18,
                         ),
-                        label: Text(
+                        label: const Text(
                           'Hapus',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
@@ -1302,14 +1350,14 @@ class _EventCard extends StatelessWidget {
     );
   }
 
-  Widget _buildImagePlaceholder() {
+  Widget _buildImagePlaceholder({required bool isExpired}) {
     return AspectRatio(
-      aspectRatio: 16 / 9, // Match the image aspect ratio
+      aspectRatio: 16 / 9,
       child: Container(
-        color: Colors.grey.shade300,
-        child: const Icon(
+        color: isExpired ? Colors.grey.shade300 : Colors.grey.shade300,
+        child: Icon(
           Icons.image_not_supported_outlined,
-          color: Colors.grey,
+          color: isExpired ? Colors.grey.shade600 : Colors.grey,
           size: 48,
         ),
       ),

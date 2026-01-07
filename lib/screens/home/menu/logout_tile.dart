@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shimmer/shimmer.dart';
 
 class LogoutTile extends StatelessWidget {
   final VoidCallback onTap;
@@ -19,17 +18,13 @@ class LogoutTile extends StatelessWidget {
         ],
       ),
       child: ListTile(
-        leading: Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.red.shade100,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(Icons.logout, color: Colors.red, size: 20),
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Colors.red.shade100,
+            borderRadius: BorderRadius.circular(8),
           ),
+          child: const Icon(Icons.logout, color: Colors.red, size: 20),
         ),
         title: const Text(
           "Logout",

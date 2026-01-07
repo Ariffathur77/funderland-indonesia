@@ -156,15 +156,16 @@ class CustomerAccountPage extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          Shimmer.fromColors(
-                            baseColor: Colors.grey[300]!,
-                            highlightColor: Colors.grey[100]!,
-                            child: CircleAvatar(
-                              radius: 40,
-                              backgroundColor: Colors.blue.shade100,
-                              child: Icon(
-                                Icons.person,
-                                size: 40,
+                          CircleAvatar(
+                            radius: 40,
+                            backgroundColor: Colors.blue.shade100,
+                            child: Text(
+                              user.name.isNotEmpty
+                                  ? user.name[0].toUpperCase()
+                                  : '?',
+                              style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
                                 color: Colors.blue.shade600,
                               ),
                             ),

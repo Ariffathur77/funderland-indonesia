@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:dio/dio.dart' as dio;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -17,74 +18,93 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  final String baseUrl = "https://itmsmartsafety.biz.id/api";
+  final String baseUrl = "https://796f2a53b55f.ngrok-free.app";
 
-  // IP address untuk emulator Android (10.0.2.2) vs localhost untuk web
-  final String emulatorBaseUrl = "https://itmsmartsafety.biz.id/api";
+  // (ini redundant, tapi aku biarin supaya tidak merusak kode yang sudah ada)
+  final String emulatorBaseUrl = "https://796f2a53b55f.ngrok-free.app";
 
-  // URL WhatsApp melalui backend API (bukan langsung ke gateway)
-  final String whatsappApiUrl =
-      "https://itmsmartsafety.biz.id/api/bookings/send-whatsapp";
   final Duration timeout = const Duration(seconds: 30);
 
+  // URL WhatsApp (backend)
+  final String whatsappApiUrl =
+      "https://796f2a53b55f.ngrok-free.app/bookings/send-whatsapp";
+
   final String whatsappQrUrl =
-      "https://itmsmartsafety.biz.id/api/bookings/send-qr-only";
+      "https://796f2a53b55f.ngrok-free.app/bookings/send-qr-only";
 
-  Future<Map<String, String>> _getHeaders() async {
-    // PERBAIKAN: Gunakan kunci 'auth_token' agar sama dengan di repository
+  // ===========================================================================
+  // HEADERS
+  // ===========================================================================
+  Future<Map<String, String>> _getHeaders({
+    bool useCustomerToken = false,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('auth_token');
-    // Check if customer token exists, prioritize customer token for booking operations
+
+    // staff/admin token
+    final staffToken = prefs.getString('auth_token');
+
+    // customer token
     final customerToken = prefs.getString('customer_auth_token');
-    final authToken = customerToken ?? token;
+
+    final token = useCustomerToken ? customerToken : staffToken;
+
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
-      if (authToken != null) 'Authorization': 'Bearer $authToken',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
   }
 
-  // Method khusus untuk customer auth dengan token customer
-  Future<Map<String, String>> _getCustomerHeaders() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('customer_auth_token');
-    return {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-  }
-
+  // ===========================================================================
+  // RESPONSE HANDLER (lebih robust)
+  // ===========================================================================
   dynamic _handleResponse(http.Response response) {
+    // kalau server balikin non-JSON (misal ngrok HTML), jangan crash
+    dynamic decoded;
     try {
-      final Map<String, dynamic> data = jsonDecode(response.body);
+      decoded = jsonDecode(response.body);
+    } catch (_) {
+      // non-json
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        return data;
+        return response.body; // bisa string / html tapi success
       }
+      throw ApiException(
+        message:
+            'Server mengirim respons non-JSON (status ${response.statusCode})',
+        statusCode: response.statusCode,
+      );
+    }
 
-      // Handle nested error messages (like WhatsApp gateway errors)
-      String errorMessage = 'Terjadi kesalahan';
+    // decoded JSON
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return decoded;
+    }
+
+    // Handle nested error messages
+    String errorMessage = 'Terjadi kesalahan';
+    if (decoded is Map<String, dynamic>) {
+      final data = decoded;
+
       if (data['message'] is Map<String, dynamic>) {
-        final nestedMessage = data['message'] as Map<String, dynamic>;
-        errorMessage = nestedMessage['error'] ?? nestedMessage.toString();
+        final nested = data['message'] as Map<String, dynamic>;
+        errorMessage = nested['error']?.toString() ?? nested.toString();
       } else if (data['message'] is String) {
         errorMessage = data['message'];
       } else if (data['error'] is String) {
         errorMessage = data['error'];
+      } else {
+        errorMessage = 'HTTP ${response.statusCode}';
       }
-
-      throw ApiException(
-        message: errorMessage,
-        statusCode: response.statusCode,
-      );
-    } on FormatException {
-      throw ApiException(
-        message: 'Format respons tidak valid',
-        statusCode: response.statusCode,
-      );
+    } else {
+      errorMessage = 'HTTP ${response.statusCode}';
     }
+
+    throw ApiException(message: errorMessage, statusCode: response.statusCode);
   }
 
+  // ===========================================================================
+  // HTTP METHODS (FIX: post/put/delete support customer token)
+  // ===========================================================================
   Future<dynamic> get(
     String endpoint, {
     Map<String, String>? queryParameters,
@@ -96,31 +116,7 @@ class ApiClient {
         url = url.replace(queryParameters: queryParameters);
       }
 
-      // Debug: Check which token is being used
-      final headers = useCustomerToken
-          ? await _getCustomerHeaders()
-          : await _getHeaders();
-
-      // Commented out debug prints to reduce console noise in web
-      // print('ApiClient: GET $endpoint');
-      // print('ApiClient: Using customer token: $useCustomerToken');
-      // print(
-      //   'ApiClient: Headers contain Authorization: ${headers.containsKey('Authorization')}',
-      // );
-      // if (headers.containsKey('Authorization')) {
-      //   final token = headers['Authorization']!.replaceFirst('Bearer ', '');
-      //   final isCustomerToken = token.startsWith(
-      //     'eyJ',
-      //   ); // JWT tokens start with eyJ
-      //   print(
-      //     'ApiClient: Token type: ${isCustomerToken ? 'Customer' : 'Admin'}',
-      //   );
-      //   print('ApiClient: Token preview: ${token.substring(0, 20)}...');
-      //   print('ApiClient: Full token: $token');
-      // } else {
-      //   print('ApiClient: WARNING - No Authorization header found!');
-      // }
-
+      final headers = await _getHeaders(useCustomerToken: useCustomerToken);
       final response = await http.get(url, headers: headers).timeout(timeout);
       return _handleResponse(response);
     } on SocketException {
@@ -133,12 +129,16 @@ class ApiClient {
   Future<dynamic> post(
     String endpoint, {
     required Map<String, dynamic> body,
+    bool useCustomerToken = false,
   }) async {
     try {
       final url = Uri.parse('$baseUrl$endpoint');
+      final headers = await _getHeaders(useCustomerToken: useCustomerToken);
+
       final response = await http
-          .post(url, headers: await _getHeaders(), body: jsonEncode(body))
+          .post(url, headers: headers, body: jsonEncode(body))
           .timeout(timeout);
+
       return _handleResponse(response);
     } on SocketException {
       throw ApiException(message: 'Tidak dapat terhubung ke server');
@@ -147,16 +147,23 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> put(String endpoint, {Map<String, dynamic>? body}) async {
+  Future<dynamic> put(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    bool useCustomerToken = false,
+  }) async {
     try {
       final url = Uri.parse('$baseUrl$endpoint');
+      final headers = await _getHeaders(useCustomerToken: useCustomerToken);
+
       final response = await http
           .put(
             url,
-            headers: await _getHeaders(),
+            headers: headers,
             body: body != null ? jsonEncode(body) : null,
           )
           .timeout(timeout);
+
       return _handleResponse(response);
     } on SocketException {
       throw ApiException(message: 'Tidak dapat terhubung ke server');
@@ -165,13 +172,17 @@ class ApiClient {
     }
   }
 
-  // FUNGSI BARU YANG PERLU ANDA TAMBAHKAN
   /// Mengirim request DELETE ke sebuah endpoint.
-  Future<dynamic> delete(String endpoint) async {
+  Future<dynamic> delete(
+    String endpoint, {
+    bool useCustomerToken = false,
+  }) async {
     try {
       final url = Uri.parse('$baseUrl$endpoint');
+      final headers = await _getHeaders(useCustomerToken: useCustomerToken);
+
       final response = await http
-          .delete(url, headers: await _getHeaders())
+          .delete(url, headers: headers)
           .timeout(timeout);
       return _handleResponse(response);
     } on SocketException {
@@ -181,57 +192,56 @@ class ApiClient {
     }
   }
 
-  /// Mengirim request POST dengan multipart/form-data untuk upload file menggunakan Dio.
+  // ===========================================================================
+  // MULTIPART (Dio) - tetap staff token default, tapi bisa customer juga
+  // ===========================================================================
   Future<dynamic> multipartPost(
     String endpoint, {
     required Map<String, String> fields,
     Map<String, String>? files,
+    bool useCustomerToken = false,
   }) async {
     try {
       final url = '$baseUrl$endpoint';
-      // Get auth token
       final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token');
 
-      // Create Dio instance with proper configuration
+      final token = useCustomerToken
+          ? prefs.getString('customer_auth_token')
+          : prefs.getString('auth_token');
+
       final dioClient = dio.Dio();
       dioClient.options.headers = {
         'Accept': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       };
 
-      // Prepare form data
       final formData = dio.FormData();
 
-      // Add fields
       fields.forEach((key, value) {
         formData.fields.add(MapEntry(key, value));
       });
 
-      // Add files
       if (files != null) {
         for (var entry in files.entries) {
           try {
             if (kIsWeb) {
-              // For web, we need to read the blob data
-              final response = await dioClient.get(
+              final res = await dioClient.get(
                 entry.value,
                 options: dio.Options(responseType: dio.ResponseType.bytes),
               );
-              if (response.statusCode == 200) {
+              if (res.statusCode == 200) {
                 formData.files.add(
                   MapEntry(
                     entry.key,
                     dio.MultipartFile.fromBytes(
-                      response.data,
+                      res.data,
                       filename:
-                          'banner_image.${entry.value.contains("jpeg") || entry.value.contains("jpg") ? "jpg" : "png"}',
+                          'upload.${entry.value.contains("jpeg") || entry.value.contains("jpg") ? "jpg" : "png"}',
                     ),
                   ),
                 );
               }
             } else {
-              // For mobile, use file path
               final file = File(entry.value);
               if (await file.exists()) {
                 formData.files.add(
@@ -249,8 +259,9 @@ class ApiClient {
                 );
               }
             }
-            // ignore: empty_catches
-          } catch (e) {}
+          } catch (_) {
+            // skip file gagal
+          }
         }
       }
 
@@ -259,15 +270,18 @@ class ApiClient {
         data: formData,
         options: dio.Options(contentType: 'multipart/form-data'),
       );
-      // Handle Dio response
-      if (response.statusCode! >= 200 && response.statusCode! < 300) {
+
+      if ((response.statusCode ?? 0) >= 200 &&
+          (response.statusCode ?? 0) < 300) {
         return response.data;
-      } else {
-        throw ApiException(
-          message: response.data?['message'] ?? 'Upload failed',
-          statusCode: response.statusCode,
-        );
       }
+
+      final msg =
+          (response.data is Map && (response.data as Map)['message'] != null)
+          ? (response.data as Map)['message'].toString()
+          : 'Upload failed';
+
+      throw ApiException(message: msg, statusCode: response.statusCode);
     } on dio.DioException catch (e) {
       throw ApiException(
         message: 'Upload error: ${e.message}',
@@ -280,56 +294,53 @@ class ApiClient {
     }
   }
 
-  /// Mengirim request PUT dengan multipart/form-data untuk upload file menggunakan Dio.
   Future<dynamic> multipartPut(
     String endpoint, {
     required Map<String, String> fields,
     Map<String, String>? files,
+    bool useCustomerToken = false,
   }) async {
     try {
       final url = '$baseUrl$endpoint';
-      // Get auth token
       final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('auth_token');
 
-      // Create Dio instance with proper configuration
+      final token = useCustomerToken
+          ? prefs.getString('customer_auth_token')
+          : prefs.getString('auth_token');
+
       final dioClient = dio.Dio();
       dioClient.options.headers = {
         'Accept': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       };
-      // Prepare form data
+
       final formData = dio.FormData();
 
-      // Add fields
       fields.forEach((key, value) {
         formData.fields.add(MapEntry(key, value));
       });
 
-      // Add files
       if (files != null) {
         for (var entry in files.entries) {
           try {
             if (kIsWeb) {
-              // For web, we need to read the blob data
-              final response = await dioClient.get(
+              final res = await dioClient.get(
                 entry.value,
                 options: dio.Options(responseType: dio.ResponseType.bytes),
               );
-              if (response.statusCode == 200) {
+              if (res.statusCode == 200) {
                 formData.files.add(
                   MapEntry(
                     entry.key,
                     dio.MultipartFile.fromBytes(
-                      response.data,
+                      res.data,
                       filename:
-                          'banner_image.${entry.value.contains("jpeg") || entry.value.contains("jpg") ? "jpg" : "png"}',
+                          'upload.${entry.value.contains("jpeg") || entry.value.contains("jpg") ? "jpg" : "png"}',
                     ),
                   ),
                 );
               }
             } else {
-              // For mobile, use file path
               final file = File(entry.value);
               if (await file.exists()) {
                 formData.files.add(
@@ -347,8 +358,9 @@ class ApiClient {
                 );
               }
             }
-            // ignore: empty_catches
-          } catch (e) {}
+          } catch (_) {
+            // skip file gagal
+          }
         }
       }
 
@@ -358,15 +370,17 @@ class ApiClient {
         options: dio.Options(contentType: 'multipart/form-data'),
       );
 
-      // Handle Dio response
-      if (response.statusCode! >= 200 && response.statusCode! < 300) {
+      if ((response.statusCode ?? 0) >= 200 &&
+          (response.statusCode ?? 0) < 300) {
         return response.data;
-      } else {
-        throw ApiException(
-          message: response.data?['message'] ?? 'Upload failed',
-          statusCode: response.statusCode,
-        );
       }
+
+      final msg =
+          (response.data is Map && (response.data as Map)['message'] != null)
+          ? (response.data as Map)['message'].toString()
+          : 'Upload failed';
+
+      throw ApiException(message: msg, statusCode: response.statusCode);
     } on dio.DioException catch (e) {
       throw ApiException(
         message: 'Upload error: ${e.message}',
@@ -379,17 +393,19 @@ class ApiClient {
     }
   }
 
-  /// Mengirim pesan WhatsApp melalui backend API
+  // ===========================================================================
+  // WHATSAPP HELPERS
+  // ===========================================================================
   Future<dynamic> sendWhatsAppMessage({
     required String number,
     required String message,
+    bool useCustomerToken =
+        true, // default customer, karena biasanya customer yang kirim
   }) async {
     try {
-      // Gunakan baseUrl backend langsung untuk WhatsApp
       final whatsappUrl = Uri.parse('$baseUrl/bookings/send-whatsapp');
+      final headers = await _getHeaders(useCustomerToken: useCustomerToken);
 
-      // Headers untuk backend API
-      final headers = await _getCustomerHeaders();
       final response = await http
           .post(
             whatsappUrl,
@@ -398,31 +414,7 @@ class ApiClient {
           )
           .timeout(timeout);
 
-      // Handle backend response
-      try {
-        final Map<String, dynamic> data = jsonDecode(response.body);
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          // Check for backend success format: success + data.sent
-          if (data['success'] == true && data['data']?['sent'] == true) {
-            return data;
-          }
-          // Fallback to old format
-          if (data['status'] == true || data['status'] == 'success') {
-            return data;
-          }
-        }
-
-        final errorMessage = data['message'] ?? 'Gagal mengirim pesan WhatsApp';
-        throw ApiException(
-          message: errorMessage,
-          statusCode: response.statusCode,
-        );
-      } on FormatException {
-        throw ApiException(
-          message: 'Format respons WhatsApp API tidak valid',
-          statusCode: response.statusCode,
-        );
-      }
+      return _handleResponse(response);
     } on SocketException {
       throw ApiException(message: 'Tidak dapat terhubung ke backend server');
     } on TimeoutException {
@@ -433,15 +425,16 @@ class ApiClient {
     }
   }
 
-  /// Send QR Code via WhatsApp
   Future<dynamic> sendWhatsAppQR({
     required String phoneNumber,
     required String qrData,
     String? eventName,
+    bool useCustomerToken = true, // default customer
   }) async {
     try {
       final qrUrl = Uri.parse(whatsappQrUrl);
-      final headers = await _getHeaders();
+      final headers = await _getHeaders(useCustomerToken: useCustomerToken);
+
       final body = {
         'phone_number': phoneNumber,
         'qr_data': qrData,
@@ -460,48 +453,46 @@ class ApiClient {
     }
   }
 
-  /// Get sales report from backend
-  /// Uses new endpoints: /reports/daily or /reports/range
+  // ===========================================================================
+  // REPORTS
+  // ===========================================================================
   Future<Uint8List> getSalesReport(Map<String, String> queryParameters) async {
     try {
-      // Build URL based on report type
       final type = queryParameters['type'] ?? 'daily';
       final endpoint = type == 'daily' ? '/reports/daily' : '/reports/range';
 
       Uri url = Uri.parse('$baseUrl$endpoint');
 
-      // Remove 'type' from query params since it's used for endpoint selection
-      final cleanQueryParams = Map<String, String>.from(queryParameters);
-      cleanQueryParams.remove('type');
+      final clean = Map<String, String>.from(queryParameters);
+      clean.remove('type');
 
-      if (cleanQueryParams.isNotEmpty) {
-        url = url.replace(queryParameters: cleanQueryParams);
+      if (clean.isNotEmpty) {
+        url = url.replace(queryParameters: clean);
       }
 
-      final headers = await _getHeaders();
+      // report biasanya staff/admin
+      final headers = await _getHeaders(useCustomerToken: false);
+
       final response = await http.get(url, headers: headers).timeout(timeout);
+
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        // For successful responses, return binary data directly
-        // The new endpoints return files directly, not JSON
         return response.bodyBytes;
       } else if (response.statusCode == 401) {
-        // Token expired - clear session and throw specific error
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove('auth_token');
         await prefs.remove('user_data');
         throw ApiException(message: 'Token expired', statusCode: 401);
       } else {
-        // Try to parse error message from response body
+        // coba parse error json
         try {
           final decoded = jsonDecode(response.body) as Map<String, dynamic>;
           final errorMessage =
               decoded['message'] ?? 'Failed to get sales report';
           throw ApiException(
-            message: errorMessage,
+            message: errorMessage.toString(),
             statusCode: response.statusCode,
           );
-        } catch (e) {
-          // If can't parse JSON, use raw response
+        } catch (_) {
           throw ApiException(
             message: 'Failed to get sales report: ${response.body}',
             statusCode: response.statusCode,
@@ -515,7 +506,6 @@ class ApiClient {
     }
   }
 
-  /// Get cashier daily report with shift summaries
   Future<dynamic> getCashierDailyReport(
     String date, {
     String format = 'json',
@@ -523,10 +513,11 @@ class ApiClient {
     try {
       final endpoint = '/reports/cashier-daily';
       final queryParameters = {'date': date, 'format': format};
+
       Uri url = Uri.parse('$baseUrl$endpoint');
       url = url.replace(queryParameters: queryParameters);
 
-      final headers = await _getHeaders();
+      final headers = await _getHeaders(useCustomerToken: false);
       final response = await http.get(url, headers: headers).timeout(timeout);
       return _handleResponse(response);
     } on SocketException {

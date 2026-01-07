@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
@@ -6,7 +7,6 @@ import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
-import 'package:shimmer/shimmer.dart';
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/device_content.dart';
 import 'package:funderland_indonesia/screens/content/event/kategori_event_content.dart';
@@ -98,6 +98,7 @@ class _HomePageState extends State<HomePage> {
       case 'Lokasi Event':
         return const LokasiEventContent();
       case 'Management Event':
+        print("HomePage: Returning ManagementEventContent");
         return const ManagementEventContent();
       case 'Penjualan Tiket':
         return const PenjualanTiketContent();
@@ -147,8 +148,14 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(8),
-
-                  child: Image.asset(Gambar.bg, height: 40),
+                  child: CachedNetworkImage(
+                    imageUrl: Gambar.logo,
+                    height: 40,
+                    placeholder: (context, url) =>
+                        const CircularProgressIndicator(),
+                    errorWidget: (context, url, error) =>
+                        const Icon(Icons.error),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -318,13 +325,12 @@ class _HomePageState extends State<HomePage> {
           children: [
             Container(
               padding: EdgeInsets.all(isMobile ? 6 : 8),
-              child: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Container(
-                  height: isMobile ? 32 : 40,
-                  color: Colors.white,
-                ),
+              child: CachedNetworkImage(
+                imageUrl: Gambar.logo,
+                height: isMobile ? 32 : 40,
+                placeholder: (context, url) =>
+                    const CircularProgressIndicator(),
+                errorWidget: (context, url, error) => const Icon(Icons.error),
               ),
             ),
             SizedBox(width: isMobile ? 8 : 12),

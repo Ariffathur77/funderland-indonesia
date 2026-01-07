@@ -1,25 +1,22 @@
-// ignore_for_file: file_names
+// lib/screens/content/laporan/laporan_per_kasir_content.dart
+// ignore_for_file: file_names, deprecated_member_use
 
-import 'dart:convert'; // <-- DITAMBAHKAN
-import 'dart:io';
-import 'package:flutter/foundation.dart';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:shimmer/shimmer.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:share_plus/share_plus.dart';
-import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
-import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
+import 'package:shimmer/shimmer.dart';
+
 import 'package:funderland_indonesia/repositories/user_repository.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
-import 'package:universal_html/html.dart' as html;
 
-// Enum untuk tipe tanggal
 enum ReportDateType { daily, range }
 
 class LaporanPerKasirContent extends StatefulWidget {
@@ -30,93 +27,118 @@ class LaporanPerKasirContent extends StatefulWidget {
 }
 
 class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
-  final _formKey = GlobalKey<FormState>(); // Kunci untuk validasi form
+  final _formKey = GlobalKey<FormState>();
 
-  // State variables
-  String? _selectedKasir; // Wajib diisi
-  String _selectedFormat = 'PDF';
+  String? _selectedKasir; // wajib
+  String _selectedFormat = 'PDF'; // PDF / CSV
   ReportDateType _reportDateType = ReportDateType.daily;
   DateTime? _selectedDate;
   DateTimeRange? _selectedDateRange;
 
-  // Real data from API
   List<dynamic> _users = [];
   bool _isLoading = false;
 
-  // Helper untuk format tanggal & waktu
-  String formatDateTime(DateTime? dt) {
-    if (dt == null) return 'Belum dipilih';
-    // Ensure consistent Jakarta timezone display
-    final jakartaTime = dt.toLocal();
-    return DateFormat('d MMM yyyy, HH:mm', 'id_ID').format(jakartaTime);
-  }
-
-  // Helper untuk cek apakah tanggal sudah dipilih
-  bool _isDateSelected() {
-    if (_reportDateType == ReportDateType.daily) {
-      return _selectedDate != null;
-    } else if (_reportDateType == ReportDateType.range) {
-      return _selectedDateRange != null;
-    }
-    return false;
-  }
+  final _currency = NumberFormat.currency(
+    locale: 'id_ID',
+    symbol: 'Rp ',
+    decimalDigits: 0,
+  );
 
   @override
   void initState() {
     super.initState();
-    _loadUsersAndLocations();
+    _loadUsers();
   }
 
-  Future<void> _loadUsersAndLocations() async {
-    setState(() {});
+  bool _isDateSelected() {
+    if (_reportDateType == ReportDateType.daily) return _selectedDate != null;
+    if (_reportDateType == ReportDateType.range)
+      return _selectedDateRange != null;
+    return false;
+  }
 
+  Future<void> _loadUsers() async {
     try {
-      // Load users (only cashiers)
       final userRepository = context.read<UserRepository>();
       final allUsers = await userRepository.getUsers();
-      // Filter to only show cashiers (assuming role contains 'kasir' or similar)
+
       _users = allUsers.where((user) {
         final role = user.role.toString().toLowerCase();
         return role.contains('kasir') || role.contains('cashier');
       }).toList();
-    } catch (e) {
-      // Keep empty lists on error
-    } finally {
-      setState(() {});
+    } catch (_) {
+      _users = [];
     }
+    if (mounted) setState(() {});
   }
 
-  void _generateReport() async {
-    // Validasi form sebelum download
-    if (!_formKey.currentState!.validate()) {
-      return;
+  // =========================
+  // FILTER DATE (LOCAL SAFE)
+  // =========================
+  List<Transaction> _filterByDate(List<Transaction> items) {
+    if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
+      final start = DateTime(
+        _selectedDate!.year,
+        _selectedDate!.month,
+        _selectedDate!.day,
+      );
+      final end = start.add(const Duration(days: 1));
+
+      return items.where((t) {
+        final dt = t.transactionDate.toLocal();
+        return dt.isAfter(start.subtract(const Duration(milliseconds: 1))) &&
+            dt.isBefore(end);
+      }).toList();
     }
 
-    // Validate that date is selected
+    if (_reportDateType == ReportDateType.range && _selectedDateRange != null) {
+      final start = DateTime(
+        _selectedDateRange!.start.year,
+        _selectedDateRange!.start.month,
+        _selectedDateRange!.start.day,
+      );
+      final end = DateTime(
+        _selectedDateRange!.end.year,
+        _selectedDateRange!.end.month,
+        _selectedDateRange!.end.day,
+      ).add(const Duration(days: 1));
+
+      return items.where((t) {
+        final dt = t.transactionDate.toLocal();
+        return dt.isAfter(start.subtract(const Duration(milliseconds: 1))) &&
+            dt.isBefore(end);
+      }).toList();
+    }
+
+    return items;
+  }
+
+  // =========================
+  // GENERATE
+  // =========================
+  Future<void> _generateReport() async {
+    if (_isLoading) return;
+
+    if (!_formKey.currentState!.validate()) return;
+
     if (!_isDateSelected()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Silakan pilih tanggal harian atau periode terlebih dahulu',
-          ),
+          content: Text('Silakan pilih tanggal / periode terlebih dahulu'),
         ),
       );
       return;
     }
 
-    // Show loading
-    setState(() {
-      _isLoading = true;
-    });
+    setState(() => _isLoading = true);
 
     try {
       final bookingRepository = context.read<BookingRepository>();
-      final salesEvents = await bookingRepository.getTransactions();
-      // ignore: unused_local_variable
-      for (final tx in salesEvents) {}
 
-      if (salesEvents.isEmpty) {
-        // ignore: use_build_context_synchronously
+      // ambil semua transaksi (kalau repo kamu bisa filter server-side, boleh tambahkan param tanggal)
+      final transactions = await bookingRepository.getTransactions();
+
+      if (transactions.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Tidak ada data penjualan untuk di-generate'),
@@ -125,60 +147,19 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         return;
       }
 
-      // Filter data based on selected cashier and date criteria
-      List<Transaction> filteredData = salesEvents;
+      var filtered = List<Transaction>.from(transactions);
 
-      // Filter by cashier (always filter since only cashiers are shown)
-      if (_selectedKasir != null) {
-        filteredData = filteredData.where((event) {
-          final eventCashier = event.cashierName ?? '';
-          final selectedCashier = _selectedKasir ?? '';
-          final cashierMatch =
-              eventCashier.toLowerCase().contains(
-                selectedCashier.toLowerCase(),
-              ) ||
-              selectedCashier.toLowerCase().contains(
-                eventCashier.toLowerCase(),
-              );
-          return cashierMatch;
-        }).toList();
-      }
+      // filter kasir (exact match, lower)
+      final kasirLower = _selectedKasir!.trim().toLowerCase();
+      filtered = filtered.where((t) {
+        final cashier = (t.cashierName ?? '').trim().toLowerCase();
+        return cashier == kasirLower;
+      }).toList();
 
-      // Filter by date range
-      if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-        // For daily report, include all transactions on the selected date
-        final startOfDay = DateTime(
-          _selectedDate!.year,
-          _selectedDate!.month,
-          _selectedDate!.day,
-        );
-        final endOfDay = startOfDay.add(const Duration(days: 1));
+      // filter tanggal
+      filtered = _filterByDate(filtered);
 
-        filteredData = filteredData.where((event) {
-          final eventDate = event.bookingDate;
-          final isAfter = eventDate.isAfter(
-            startOfDay.subtract(const Duration(seconds: 1)),
-          );
-          final isBefore = eventDate.isBefore(endOfDay);
-          return isAfter && isBefore;
-        }).toList();
-      } else if (_reportDateType == ReportDateType.range &&
-          _selectedDateRange != null) {
-        // For range report, include all transactions within the date range
-        filteredData = filteredData.where((event) {
-          final eventDate = event.bookingDate;
-          final isAfter = eventDate.isAfter(
-            _selectedDateRange!.start.subtract(const Duration(days: 1)),
-          );
-          final isBefore = eventDate.isBefore(
-            _selectedDateRange!.end.add(const Duration(days: 1)),
-          );
-          return isAfter && isBefore;
-        }).toList();
-      }
-
-      if (filteredData.isEmpty) {
-        // ignore: use_build_context_synchronously
+      if (filtered.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Tidak ada data yang sesuai dengan filter'),
@@ -187,834 +168,562 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         return;
       }
 
-      // Calculate summary statistics for the selected cashier
-      final totalTransactions = filteredData.length;
-      final totalRevenue = filteredData.fold<double>(
+      final totalTransactions = filtered.length;
+      final totalRevenue = filtered.fold<int>(
         0,
-        (sum, event) => sum + event.totalAmount,
-      );
-      final totalTickets = filteredData.fold<int>(
-        0,
-        (sum, event) =>
-            sum +
-            event.details.fold<int>(
-              0,
-              (detailSum, detail) =>
-                  detailSum + detail.qty + detail.companionQty,
-            ),
+        (sum, t) => sum + (t.grandTotal ?? 0),
       );
 
-      // Group by date for cashier performance tracking
+      // summary per hari
       final dateSummary = <String, Map<String, dynamic>>{};
-      for (final event in filteredData) {
-        final dateKey = DateFormat('yyyy-MM-dd').format(event.bookingDate);
-        if (!dateSummary.containsKey(dateKey)) {
-          dateSummary[dateKey] = {
-            'transactions': 0,
-            'revenue': 0.0,
-            'tickets': 0,
-            'date': event.bookingDate,
-          };
-        }
-        dateSummary[dateKey]!['transactions'] += 1;
-        dateSummary[dateKey]!['revenue'] += event.totalAmount;
-        dateSummary[dateKey]!['tickets'] += event.details.fold<int>(
-          0,
-          (detailSum, detail) => detailSum + detail.qty + detail.companionQty,
+      for (final t in filtered) {
+        final local = t.transactionDate.toLocal();
+        final dayKey = DateFormat('yyyy-MM-dd').format(local);
+
+        dateSummary.putIfAbsent(dayKey, () {
+          final d = DateTime(local.year, local.month, local.day);
+          return {'transactions': 0, 'revenue': 0, 'date': d};
+        });
+
+        dateSummary[dayKey]!['transactions'] =
+            (dateSummary[dayKey]!['transactions'] as int) + 1;
+        dateSummary[dayKey]!['revenue'] =
+            (dateSummary[dayKey]!['revenue'] as int) + (t.grandTotal ?? 0);
+      }
+
+      if (_selectedFormat == 'PDF') {
+        await _exportPdf(
+          data: filtered,
+          dateSummary: dateSummary,
+          totalTransactions: totalTransactions,
+          totalRevenue: totalRevenue,
+          cashierName: _selectedKasir!,
+        );
+      } else {
+        await _exportCsv(
+          data: filtered,
+          dateSummary: dateSummary,
+          totalTransactions: totalTransactions,
+          totalRevenue: totalRevenue,
+          cashierName: _selectedKasir!,
         );
       }
 
-      // Generate report based on format
-      if (_selectedFormat == 'PDF') {
-        await _generatePDFReport(
-          filteredData,
-          dateSummary,
-          totalTransactions,
-          totalRevenue,
-          totalTickets,
-          _selectedKasir!,
-        );
-      } else if (_selectedFormat == 'CSV') {
-        await _generateExcelReport(
-          filteredData,
-          dateSummary,
-          totalTransactions,
-          totalRevenue,
-          totalTickets,
-          _selectedKasir!,
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '✅ ${_selectedFormat.toUpperCase()} berhasil disimpan / didownload',
+            ),
+          ),
         );
       }
     } catch (e) {
       ScaffoldMessenger.of(
-        // ignore: use_build_context_synchronously
         context,
-      ).showSnackBar(SnackBar(content: Text('Error: $e')));
+      ).showSnackBar(SnackBar(content: Text('❌ Error: $e')));
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  Future<void> _generatePDFReport(
-    List<Transaction> data,
-    Map<String, Map<String, dynamic>> dateSummary,
-    int totalTransactions,
-    double totalRevenue,
-    int totalTickets,
-    String cashierName,
-  ) async {
-    try {
-      final pdf = pw.Document();
+  // =========================
+  // PERIOD TEXT
+  // =========================
+  String _periodText() {
+    if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
+      return 'Harian: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDate!)}';
+    }
+    if (_reportDateType == ReportDateType.range && _selectedDateRange != null) {
+      return 'Periode: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)}'
+          ' - ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.end)}';
+    }
+    return '-';
+  }
 
-      // Payment method breakdown
-      final paymentBreakdown = <String, Map<String, dynamic>>{};
-      for (final event in data) {
-        final method = event.paymentMethod ?? '';
-        if (method.isEmpty || method == 'N/A') continue;
-        if (!paymentBreakdown.containsKey(method)) {
-          paymentBreakdown[method] = {'count': 0, 'amount': 0.0, 'tickets': 0};
-        }
-        paymentBreakdown[method]!['count'] += 1;
-        paymentBreakdown[method]!['amount'] += event.totalAmount;
-        paymentBreakdown[method]!['tickets'] += event.details.fold<int>(
-          0,
-          (detailSum, detail) => detailSum + detail.qty + detail.companionQty,
-        );
-      }
+  // =========================
+  // EXPORT PDF (UNIVERSAL)
+  // =========================
+  Future<void> _exportPdf({
+    required List<Transaction> data,
+    required Map<String, Map<String, dynamic>> dateSummary,
+    required int totalTransactions,
+    required int totalRevenue,
+    required String cashierName,
+  }) async {
+    final pdf = pw.Document();
 
-      final currencyFormatter = NumberFormat.currency(
-        locale: 'id_ID',
-        symbol: 'Rp ',
-        decimalDigits: 0,
-      );
+    // payment breakdown
+    final paymentBreakdown = <String, Map<String, int>>{};
+    for (final t in data) {
+      final method = (t.paymentMethod ?? '').trim();
+      if (method.isEmpty) continue;
 
-      pdf.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          build: (pw.Context context) {
-            return pw.Column(
+      paymentBreakdown.putIfAbsent(method, () => {'count': 0, 'amount': 0});
+      paymentBreakdown[method]!['count'] =
+          (paymentBreakdown[method]!['count'] ?? 0) + 1;
+      paymentBreakdown[method]!['amount'] =
+          (paymentBreakdown[method]!['amount'] ?? 0) + (t.grandTotal ?? 0);
+    }
+
+    // ✅ FIX UTAMA: addPage harus dipanggil
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(30),
+        footer: (ctx) => pw.Container(
+          alignment: pw.Alignment.centerRight,
+          margin: const pw.EdgeInsets.only(top: 12),
+          child: pw.Text(
+            'Halaman ${ctx.pageNumber} dari ${ctx.pagesCount}',
+            style: const pw.TextStyle(fontSize: 8),
+          ),
+        ),
+        build: (ctx) => [
+          pw.Center(
+            child: pw.Text(
+              'LAPORAN PENJUALAN PER KASIR',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+            ),
+          ),
+          pw.SizedBox(height: 6),
+          pw.Text(
+            'Kasir: $cashierName',
+            style: const pw.TextStyle(fontSize: 10),
+          ),
+          pw.Text(_periodText(), style: const pw.TextStyle(fontSize: 10)),
+          pw.Text(
+            'Export: ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now())}',
+            style: const pw.TextStyle(fontSize: 10),
+          ),
+          pw.Divider(),
+          pw.SizedBox(height: 8),
+
+          // Ringkasan
+          pw.Container(
+            padding: const pw.EdgeInsets.all(10),
+            decoration: pw.BoxDecoration(
+              color: PdfColors.grey100,
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                // Header
-                pw.Center(
-                  child: pw.Text(
-                    'LAPORAN PENJUALAN PER KASIR',
-                    style: pw.TextStyle(
-                      fontSize: 20,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                ),
-                pw.SizedBox(height: 8),
-                pw.Center(
-                  child: pw.Text(
-                    'Funderland Indonesia',
-                    style: pw.TextStyle(
-                      fontSize: 12,
-                      fontWeight: pw.FontWeight.bold,
-                      color: PdfColors.grey700,
-                    ),
-                  ),
-                ),
-                pw.SizedBox(height: 20),
-
-                // Cashier Info
-                pw.Container(
-                  padding: const pw.EdgeInsets.all(10),
-                  decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: PdfColors.grey400),
-                    borderRadius: pw.BorderRadius.circular(5),
-                  ),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        'INFORMASI KASIR',
-                        style: pw.TextStyle(
-                          fontSize: 12,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.SizedBox(height: 5),
-                      pw.Text(
-                        'Nama Kasir: $cashierName',
-                        style: const pw.TextStyle(fontSize: 10),
-                      ),
-                      if (_reportDateType == ReportDateType.daily &&
-                          _selectedDate != null) ...[
-                        pw.Text(
-                          'Tipe: Harian',
-                          style: const pw.TextStyle(fontSize: 10),
-                        ),
-                        pw.Text(
-                          'Tanggal: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDate!)}',
-                          style: const pw.TextStyle(fontSize: 10),
-                        ),
-                      ] else if (_reportDateType == ReportDateType.range &&
-                          _selectedDateRange != null) ...[
-                        pw.Text(
-                          'Tipe: Periode',
-                          style: const pw.TextStyle(fontSize: 10),
-                        ),
-                        pw.Text(
-                          'Periode: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)} - ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.end)}',
-                          style: const pw.TextStyle(fontSize: 10),
-                        ),
-                      ],
-                      pw.Text(
-                        'Tanggal Export: ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now())}',
-                        style: const pw.TextStyle(fontSize: 10),
-                      ),
-                    ],
-                  ),
-                ),
-                pw.SizedBox(height: 15),
-
-                // Overall Summary Statistics
-                pw.Container(
-                  padding: const pw.EdgeInsets.all(10),
-                  decoration: pw.BoxDecoration(
-                    color: PdfColors.grey100,
-                    borderRadius: pw.BorderRadius.circular(5),
-                  ),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        'RINGKASAN KESELURUHAN',
-                        style: pw.TextStyle(
-                          fontSize: 12,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                      pw.SizedBox(height: 8),
-                      pw.Row(
-                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                        children: [
-                          pw.Text(
-                            'Total Transaksi:',
-                            style: const pw.TextStyle(fontSize: 10),
-                          ),
-                          pw.Text(
-                            '$totalTransactions',
-                            style: pw.TextStyle(
-                              fontSize: 10,
-                              fontWeight: pw.FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      pw.Row(
-                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                        children: [
-                          pw.Text(
-                            'Total Tiket:',
-                            style: const pw.TextStyle(fontSize: 10),
-                          ),
-                          pw.Text(
-                            '$totalTickets',
-                            style: const pw.TextStyle(fontSize: 10),
-                          ),
-                        ],
-                      ),
-                      pw.Row(
-                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                        children: [
-                          pw.Text(
-                            'Total Pendapatan:',
-                            style: const pw.TextStyle(fontSize: 10),
-                          ),
-                          pw.Text(
-                            currencyFormatter.format(totalRevenue),
-                            style: pw.TextStyle(
-                              fontSize: 10,
-                              fontWeight: pw.FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                pw.SizedBox(height: 15),
-
-                // Payment Method Breakdown
-                if (paymentBreakdown.isNotEmpty) ...[
-                  pw.Text(
-                    'BREAKDOWN METODE PEMBAYARAN',
-                    style: pw.TextStyle(
-                      fontSize: 12,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  pw.SizedBox(height: 5),
-                  pw.Table(
-                    border: pw.TableBorder.all(),
-                    columnWidths: {
-                      0: const pw.FlexColumnWidth(3),
-                      1: const pw.FlexColumnWidth(1),
-                      2: const pw.FlexColumnWidth(2),
-                      3: const pw.FlexColumnWidth(2),
-                    },
-                    children: [
-                      pw.TableRow(
-                        decoration: const pw.BoxDecoration(
-                          color: PdfColors.grey300,
-                        ),
-                        children: [
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.all(5),
-                            child: pw.Text(
-                              'Metode',
-                              style: pw.TextStyle(
-                                fontSize: 9,
-                                fontWeight: pw.FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.all(5),
-                            child: pw.Text(
-                              'Jumlah',
-                              style: pw.TextStyle(
-                                fontSize: 9,
-                                fontWeight: pw.FontWeight.bold,
-                              ),
-                              textAlign: pw.TextAlign.center,
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.all(5),
-                            child: pw.Text(
-                              'Tiket',
-                              style: pw.TextStyle(
-                                fontSize: 9,
-                                fontWeight: pw.FontWeight.bold,
-                              ),
-                              textAlign: pw.TextAlign.center,
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.all(5),
-                            child: pw.Text(
-                              'Total',
-                              style: pw.TextStyle(
-                                fontSize: 9,
-                                fontWeight: pw.FontWeight.bold,
-                              ),
-                              textAlign: pw.TextAlign.right,
-                            ),
-                          ),
-                        ],
-                      ),
-                      ...paymentBreakdown.entries.map((entry) {
-                        final method = entry.key;
-                        final stats = entry.value;
-                        String displayMethod = method;
-                        switch (displayMethod.toLowerCase()) {
-                          case 'credit_card':
-                            displayMethod = 'Credit Card';
-                            break;
-                          case 'gopay':
-                            displayMethod = 'GoPay';
-                            break;
-                          case 'qris':
-                            displayMethod = 'QRIS';
-                            break;
-                          case 'midtrans':
-                            displayMethod = 'Midtrans';
-                            break;
-                          case 'bank_transfer':
-                            displayMethod = 'Bank Transfer';
-                            break;
-                        }
-                        return pw.TableRow(
-                          children: [
-                            pw.Padding(
-                              padding: const pw.EdgeInsets.all(5),
-                              child: pw.Text(
-                                displayMethod,
-                                style: const pw.TextStyle(fontSize: 9),
-                              ),
-                            ),
-                            pw.Padding(
-                              padding: const pw.EdgeInsets.all(5),
-                              child: pw.Text(
-                                '${stats['count']}',
-                                style: const pw.TextStyle(fontSize: 9),
-                                textAlign: pw.TextAlign.center,
-                              ),
-                            ),
-                            pw.Padding(
-                              padding: const pw.EdgeInsets.all(5),
-                              child: pw.Text(
-                                '${stats['tickets']}',
-                                style: const pw.TextStyle(fontSize: 9),
-                                textAlign: pw.TextAlign.center,
-                              ),
-                            ),
-                            pw.Padding(
-                              padding: const pw.EdgeInsets.all(5),
-                              child: pw.Text(
-                                currencyFormatter.format(stats['amount']),
-                                style: const pw.TextStyle(fontSize: 9),
-                                textAlign: pw.TextAlign.right,
-                              ),
-                            ),
-                          ],
-                        );
-                      }),
-                    ],
-                  ),
-                  pw.SizedBox(height: 15),
-                ],
-
-                // Daily Performance Summary
                 pw.Text(
-                  'PERFORMA HARIAN KASIR',
+                  'RINGKASAN',
                   style: pw.TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: pw.FontWeight.bold,
                   ),
                 ),
-                pw.SizedBox(height: 5),
-                pw.Table(
-                  border: pw.TableBorder.all(),
-                  columnWidths: {
-                    0: const pw.FlexColumnWidth(2),
-                    1: const pw.FlexColumnWidth(1),
-                    2: const pw.FlexColumnWidth(2),
-                    3: const pw.FlexColumnWidth(2),
-                  },
-                  children: [
-                    pw.TableRow(
-                      decoration: const pw.BoxDecoration(
-                        color: PdfColors.grey300,
-                      ),
-                      children: [
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(5),
-                          child: pw.Text(
-                            'Tanggal',
-                            style: pw.TextStyle(
-                              fontSize: 9,
-                              fontWeight: pw.FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(5),
-                          child: pw.Text(
-                            'Transaksi',
-                            style: pw.TextStyle(
-                              fontSize: 9,
-                              fontWeight: pw.FontWeight.bold,
-                            ),
-                            textAlign: pw.TextAlign.center,
-                          ),
-                        ),
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(5),
-                          child: pw.Text(
-                            'Tiket',
-                            style: pw.TextStyle(
-                              fontSize: 9,
-                              fontWeight: pw.FontWeight.bold,
-                            ),
-                            textAlign: pw.TextAlign.center,
-                          ),
-                        ),
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(5),
-                          child: pw.Text(
-                            'Pendapatan',
-                            style: pw.TextStyle(
-                              fontSize: 9,
-                              fontWeight: pw.FontWeight.bold,
-                            ),
-                            textAlign: pw.TextAlign.right,
-                          ),
-                        ),
-                      ],
-                    ),
-                    ...dateSummary.entries.map((entry) {
-                      final stats = entry.value;
-                      return pw.TableRow(
-                        children: [
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.all(5),
-                            child: pw.Text(
-                              DateFormat(
-                                'dd/MM/yyyy',
-                                'id_ID',
-                              ).format(stats['date']),
-                              style: const pw.TextStyle(fontSize: 9),
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.all(5),
-                            child: pw.Text(
-                              '${stats['transactions']}',
-                              style: const pw.TextStyle(fontSize: 9),
-                              textAlign: pw.TextAlign.center,
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.all(5),
-                            child: pw.Text(
-                              '${stats['tickets']}',
-                              style: const pw.TextStyle(fontSize: 9),
-                              textAlign: pw.TextAlign.center,
-                            ),
-                          ),
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.all(5),
-                            child: pw.Text(
-                              currencyFormatter.format(stats['revenue']),
-                              style: const pw.TextStyle(fontSize: 9),
-                              textAlign: pw.TextAlign.right,
-                            ),
-                          ),
-                        ],
-                      );
-                    }),
-                  ],
-                ),
+                pw.SizedBox(height: 6),
+                _summaryRow('Total Transaksi', '$totalTransactions'),
+                _summaryRow('Total Pendapatan', _currency.format(totalRevenue)),
               ],
-            );
-          },
+            ),
+          ),
+          pw.SizedBox(height: 12),
+
+          // Breakdown pembayaran
+          if (paymentBreakdown.isNotEmpty) ...[
+            pw.Text(
+              'BREAKDOWN METODE PEMBAYARAN',
+              style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 6),
+            _paymentTable(paymentBreakdown),
+            pw.SizedBox(height: 12),
+          ],
+
+          // Performa harian
+          pw.Text(
+            'PERFORMA HARIAN',
+            style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          _dailyTable(dateSummary),
+
+          pw.SizedBox(height: 12),
+
+          // Detail transaksi
+          pw.Text(
+            'DETAIL TRANSAKSI',
+            style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          _transactionTable(data),
+        ],
+      ),
+    );
+
+    final bytes = await pdf.save();
+
+    final safeKasir = cashierName
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
+        .replaceAll(' ', '_');
+    final baseName =
+        'laporan_kasir_${safeKasir}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}';
+
+    await FileSaver.instance.saveFile(
+      name: baseName, // tanpa ext
+      bytes: Uint8List.fromList(bytes),
+      ext: 'pdf',
+      mimeType: MimeType.pdf,
+    );
+  }
+
+  pw.Widget _summaryRow(String left, String right) {
+    return pw.Row(
+      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+      children: [
+        pw.Text(left, style: const pw.TextStyle(fontSize: 9)),
+        pw.Text(
+          right,
+          style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
+        ),
+      ],
+    );
+  }
+
+  pw.Widget _paymentTable(Map<String, Map<String, int>> breakdown) {
+    final entries = breakdown.entries.toList()
+      ..sort(
+        (a, b) => (b.value['amount'] ?? 0).compareTo(a.value['amount'] ?? 0),
+      );
+
+    return pw.Table(
+      border: pw.TableBorder.all(width: 0.5),
+      columnWidths: {
+        0: const pw.FlexColumnWidth(3),
+        1: const pw.FlexColumnWidth(1),
+        2: const pw.FlexColumnWidth(2),
+      },
+      children: [
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+          children: [
+            _cell('Metode', bold: true),
+            _cell('Jumlah', bold: true, align: pw.TextAlign.center),
+            _cell('Total', bold: true, align: pw.TextAlign.right),
+          ],
+        ),
+        ...entries.map((e) {
+          final method = e.key;
+          final count = e.value['count'] ?? 0;
+          final amount = e.value['amount'] ?? 0;
+          return pw.TableRow(
+            children: [
+              _cell(method),
+              _cell('$count', align: pw.TextAlign.center),
+              _cell(_currency.format(amount), align: pw.TextAlign.right),
+            ],
+          );
+        }),
+      ],
+    );
+  }
+
+  pw.Widget _dailyTable(Map<String, Map<String, dynamic>> summary) {
+    final entries = summary.entries.toList()
+      ..sort(
+        (a, b) => (a.value['date'] as DateTime).compareTo(
+          b.value['date'] as DateTime,
         ),
       );
 
-      // --- AWAL PERBAIKAN ---
-      // Blok kode yang memanggil getTemporaryDirectory() SEBELUM if (kIsWeb) telah dihapus.
-      // --- AKHIR PERBAIKAN ---
-
-      if (kIsWeb) {
-        // Untuk Web: download langsung
-        final pdfBytes = await pdf.save();
-        final blob = html.Blob([pdfBytes]);
-        final url = html.Url.createObjectUrlFromBlob(blob);
-
-        html.Url.revokeObjectUrl(url);
-      } else {
-        // Untuk Android/iOS/Desktop: simpan ke file dan bagikan
-        // Pemanggilan getTemporaryDirectory() aman di sini karena hanya untuk native
-        final output = await getTemporaryDirectory();
-        final file = File(
-          '${output.path}/laporan_kasir_${cashierName.replaceAll(' ', '_')}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
-        );
-        await file.writeAsBytes(await pdf.save());
-
-        await Share.shareXFiles([
-          XFile(file.path),
-        ], text: 'Laporan Penjualan Per Kasir - $cashierName');
-      }
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ PDF berhasil di-export')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('❌ Gagal export PDF: $e')));
-      }
-    }
-  }
-
-  Future<void> _generateExcelReport(
-    List<Transaction> data,
-    Map<String, Map<String, dynamic>> dateSummary,
-    int totalTransactions,
-    double totalRevenue,
-    int totalTickets,
-    String cashierName,
-  ) async {
-    try {
-      // Create CSV content
-      final csvData = StringBuffer();
-
-      // Add report info
-      csvData.writeln('LAPORAN PENJUALAN PER KASIR');
-      csvData.writeln('Funderland Indonesia');
-      csvData.writeln('');
-
-      csvData.writeln('INFORMASI KASIR');
-      csvData.writeln('Nama Kasir: $cashierName');
-      if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-        csvData.writeln('Tipe: Harian');
-        csvData.writeln(
-          'Tanggal: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDate!)}',
-        );
-      } else if (_reportDateType == ReportDateType.range &&
-          _selectedDateRange != null) {
-        csvData.writeln('Tipe: Periode');
-        csvData.writeln(
-          'Periode: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)} - ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.end)}',
-        );
-      }
-      csvData.writeln(
-        'Tanggal Export: ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now())}',
-      );
-      csvData.writeln('');
-
-      // Overall summary
-      csvData.writeln('RINGKASAN KESELURUHAN');
-      csvData.writeln('Total Transaksi: $totalTransactions');
-      csvData.writeln('Total Tiket: $totalTickets');
-      csvData.writeln(
-        'Total Pendapatan: Rp ${totalRevenue.toStringAsFixed(0)}',
-      );
-      csvData.writeln('');
-
-      // Payment method breakdown
-      final paymentBreakdown = <String, Map<String, dynamic>>{};
-      for (final event in data) {
-        final method = event.paymentMethod ?? '';
-        if (method.isEmpty || method == 'N/A') continue;
-        if (!paymentBreakdown.containsKey(method)) {
-          paymentBreakdown[method] = {'count': 0, 'amount': 0.0, 'tickets': 0};
-        }
-        paymentBreakdown[method]!['count'] += 1;
-        paymentBreakdown[method]!['amount'] += event.totalAmount;
-        paymentBreakdown[method]!['tickets'] += event.details.fold<int>(
-          0,
-          (detailSum, detail) => detailSum + detail.qty + detail.companionQty,
-        );
-      }
-
-      if (paymentBreakdown.isNotEmpty) {
-        csvData.writeln('BREAKDOWN METODE PEMBAYARAN');
-        csvData.writeln('Metode,Jumlah,Tiket,Total');
-        for (final entry in paymentBreakdown.entries) {
-          final method = entry.key;
-          final stats = entry.value;
-          String displayMethod = method;
-          switch (displayMethod.toLowerCase()) {
-            case 'credit_card':
-              displayMethod = 'Credit Card';
-              break;
-            case 'gopay':
-              displayMethod = 'GoPay';
-              break;
-            case 'qris':
-              displayMethod = 'QRIS';
-              break;
-            case 'midtrans':
-              displayMethod = 'Midtrans';
-              break;
-            case 'bank_transfer':
-              displayMethod = 'Bank Transfer';
-              break;
-          }
-          csvData.writeln(
-            '$displayMethod,${stats['count']},${stats['tickets']},Rp ${stats['amount'].toStringAsFixed(0)}',
-          );
-        }
-        csvData.writeln('');
-      }
-
-      // Daily performance summary
-      csvData.writeln('PERFORMA HARIAN KASIR');
-      csvData.writeln('Tanggal,Transaksi,Tiket,Pendapatan');
-      for (final entry in dateSummary.entries) {
-        final stats = entry.value;
-        csvData.writeln(
-          '${DateFormat('dd/MM/yyyy', 'id_ID').format(stats['date'])},${stats['transactions']},${stats['tickets']},Rp ${stats['revenue'].toStringAsFixed(0)}',
-        );
-      }
-
-      // --- AWAL PERBAIKAN ---
-      // Tentukan nama file
-      final fileName =
-          'laporan_kasir_${cashierName.replaceAll(' ', '_')}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.csv';
-
-      // Cek Platform
-      if (kIsWeb) {
-        // Untuk Web: download langsung
-        final List<int> bytes = utf8.encode(csvData.toString());
-        final blob = html.Blob([bytes]);
-        final url = html.Url.createObjectUrlFromBlob(blob);
-
-        html.Url.revokeObjectUrl(url);
-      } else {
-        // Untuk Android/iOS/Desktop: simpan ke file dan bagikan
-        // Pemanggilan getTemporaryDirectory() aman di sini karena hanya untuk native
-        final output = await getTemporaryDirectory();
-        final file = File('${output.path}/$fileName');
-        await file.writeAsString(csvData.toString());
-
-        await Share.shareXFiles([
-          XFile(file.path),
-        ], text: 'Laporan Penjualan Per Kasir - $cashierName');
-      }
-      // --- AKHIR PERBAIKAN ---
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ Excel (CSV) berhasil di-export')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('❌ Gagal export Excel: $e')));
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocListener<SalesHistoryBloc, SalesHistoryState>(
-      listener: (context, state) {
-        if (state is SalesHistoryLoaded) {
-          setState(() {});
-        } else if (state is SalesHistoryError) {}
+    return pw.Table(
+      border: pw.TableBorder.all(width: 0.5),
+      columnWidths: {
+        0: const pw.FlexColumnWidth(2),
+        1: const pw.FlexColumnWidth(1),
+        2: const pw.FlexColumnWidth(2),
       },
-      child: BlocBuilder<SalesHistoryBloc, SalesHistoryState>(
-        builder: (context, state) {
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final bool isDesktop = constraints.maxWidth > 800;
+      children: [
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+          children: [
+            _cell('Tanggal', bold: true),
+            _cell('Transaksi', bold: true, align: pw.TextAlign.center),
+            _cell('Pendapatan', bold: true, align: pw.TextAlign.right),
+          ],
+        ),
+        ...entries.map((e) {
+          final d = e.value['date'] as DateTime;
+          final trx = e.value['transactions'] as int;
+          final rev = e.value['revenue'] as int;
 
-              Widget content = SingleChildScrollView(
-                padding: const EdgeInsets.all(24.0),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Laporan Penjualan Per Kasir',
-                        style: GoogleFonts.poppins(
-                          fontSize: 28,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-
-                      // Form Fields
-                      _buildFormFields(),
-
-                      const SizedBox(height: 32),
-
-                      // Tombol Aksi Utama
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          icon: _isLoading
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.white,
-                                    ),
-                                  ),
-                                )
-                              : Shimmer.fromColors(
-                                  baseColor: Colors.grey[300]!,
-                                  highlightColor: Colors.grey[100]!,
-                                  child: const Icon(
-                                    Icons.download_for_offline_outlined,
-                                  ),
-                                ),
-                          label: Text(
-                            _isLoading ? 'Memuat...' : 'Download Laporan',
-                          ),
-                          onPressed: (_isLoading || !_isDateSelected())
-                              ? null
-                              : _generateReport,
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            textStyle: GoogleFonts.poppins(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-
-              if (isDesktop) {
-                return Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1000),
-                    child: Card(
-                      elevation: 2,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: content,
-                    ),
-                  ),
-                );
-              }
-
-              return content;
-            },
+          return pw.TableRow(
+            children: [
+              _cell(DateFormat('dd/MM/yyyy', 'id_ID').format(d)),
+              _cell('$trx', align: pw.TextAlign.center),
+              _cell(_currency.format(rev), align: pw.TextAlign.right),
+            ],
           );
-        },
+        }),
+      ],
+    );
+  }
+
+  pw.Widget _transactionTable(List<Transaction> data) {
+    final headers = [
+      'No',
+      'Waktu',
+      'Customer',
+      'Pembayaran',
+      'Status',
+      'Total',
+    ];
+
+    return pw.Table(
+      border: pw.TableBorder.all(width: 0.5),
+      columnWidths: {
+        0: const pw.FixedColumnWidth(22),
+        1: const pw.FixedColumnWidth(72),
+        2: const pw.FlexColumnWidth(2),
+        3: const pw.FlexColumnWidth(2),
+        4: const pw.FixedColumnWidth(55),
+        5: const pw.FixedColumnWidth(70),
+      },
+      children: [
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+          children: headers.map((h) => _cell(h, bold: true)).toList(),
+        ),
+        ...data.asMap().entries.map((entry) {
+          final i = entry.key + 1;
+          final t = entry.value;
+
+          final row = <String>[
+            '$i',
+            DateFormat(
+              'dd/MM/yy HH:mm',
+              'id_ID',
+            ).format(t.transactionDate.toLocal()),
+            t.customerName ?? '-',
+            t.paymentMethod ?? '-',
+            t.paymentStatus,
+            _currency.format(t.grandTotal ?? 0),
+          ];
+
+          return pw.TableRow(
+            children: row
+                .asMap()
+                .entries
+                .map(
+                  (cell) => _cell(
+                    cell.value,
+                    align: cell.key == 0
+                        ? pw.TextAlign.center
+                        : (cell.key == 5
+                              ? pw.TextAlign.right
+                              : pw.TextAlign.left),
+                  ),
+                )
+                .toList(),
+          );
+        }),
+      ],
+    );
+  }
+
+  pw.Widget _cell(
+    String text, {
+    bool bold = false,
+    pw.TextAlign align = pw.TextAlign.left,
+  }) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(5),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(
+          fontSize: 8.5,
+          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        ),
       ),
     );
   }
 
-  // Gabungkan semua field ke dalam satu fungsi agar rapi
+  // =========================
+  // EXPORT CSV (UNIVERSAL)
+  // =========================
+  Future<void> _exportCsv({
+    required List<Transaction> data,
+    required Map<String, Map<String, dynamic>> dateSummary,
+    required int totalTransactions,
+    required int totalRevenue,
+    required String cashierName,
+  }) async {
+    final sb = StringBuffer();
+
+    sb.writeln('LAPORAN PENJUALAN PER KASIR');
+    sb.writeln('Kasir,${_csv(cashierName)}');
+    sb.writeln(_csv(_periodText()));
+    sb.writeln('Total Transaksi,$totalTransactions');
+    sb.writeln('Total Pendapatan,${_csv(_currency.format(totalRevenue))}');
+    sb.writeln('');
+
+    sb.writeln('PERFORMA HARIAN');
+    sb.writeln('Tanggal,Transaksi,Pendapatan');
+
+    final entries = dateSummary.entries.toList()
+      ..sort(
+        (a, b) => (a.value['date'] as DateTime).compareTo(
+          b.value['date'] as DateTime,
+        ),
+      );
+
+    for (final e in entries) {
+      final d = e.value['date'] as DateTime;
+      sb.writeln(
+        '${_csv(DateFormat('dd/MM/yyyy', 'id_ID').format(d))},'
+        '${e.value['transactions']},'
+        '${_csv(_currency.format(e.value['revenue']))}',
+      );
+    }
+
+    sb.writeln('');
+    sb.writeln('DETAIL TRANSAKSI');
+    sb.writeln('No,Waktu,Customer,Pembayaran,Status,Total');
+
+    for (var i = 0; i < data.length; i++) {
+      final t = data[i];
+      sb.writeln(
+        '${i + 1},'
+        '${_csv(DateFormat('dd/MM/yy HH:mm', 'id_ID').format(t.transactionDate.toLocal()))},'
+        '${_csv(t.customerName ?? '-')},'
+        '${_csv(t.paymentMethod ?? '-')},'
+        '${_csv(t.paymentStatus)},'
+        '${_csv(_currency.format(t.grandTotal ?? 0))}',
+      );
+    }
+
+    final safeKasir = cashierName
+        .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
+        .replaceAll(' ', '_');
+    final baseName =
+        'laporan_kasir_${safeKasir}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}';
+
+    final bytes = utf8.encode(sb.toString());
+
+    await FileSaver.instance.saveFile(
+      name: baseName, // tanpa ext
+      bytes: Uint8List.fromList(bytes),
+      ext: 'csv',
+      mimeType: MimeType.csv,
+    );
+  }
+
+  String _csv(String v) => '"${v.replaceAll('"', '""')}"';
+
+  // =========================
+  // UI
+  // =========================
+  @override
+  Widget build(BuildContext context) {
+    final isDesktop = MediaQuery.of(context).size.width > 800;
+
+    final content = SingleChildScrollView(
+      padding: const EdgeInsets.all(24.0),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Laporan Penjualan Per Kasir',
+              style: GoogleFonts.poppins(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 24),
+
+            _buildFormFields(),
+
+            const SizedBox(height: 32),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                icon: _isLoading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
+                        ),
+                      )
+                    : Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: const Icon(Icons.download_for_offline_outlined),
+                      ),
+                label: Text(_isLoading ? 'Memuat...' : 'Download Laporan'),
+                onPressed: (_isLoading || !_isDateSelected())
+                    ? null
+                    : _generateReport,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  textStyle: GoogleFonts.poppins(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (isDesktop) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: Card(
+            elevation: 2,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: content,
+          ),
+        ),
+      );
+    }
+
+    return content;
+  }
+
   Widget _buildFormFields() {
+    final kasirExists = _users.any((u) => u.name.toString() == _selectedKasir);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Pilih Kasir (Wajib)
         Text(
           'Pilih Kasir *',
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          initialValue: _users.any((u) => u.name == _selectedKasir)
-              ? _selectedKasir
-              : null, // pastikan value cocok dengan item
+          value: kasirExists ? _selectedKasir : null,
           hint: const Text('Pilih seorang kasir'),
-          validator: (value) {
-            if (value == null || value.isEmpty) {
-              return 'Kasir tidak boleh kosong';
-            }
-            return null;
-          },
-          onChanged: (value) {
-            setState(() {
-              _selectedKasir = value;
-            });
-          },
-          items: _users.isNotEmpty
-              ? _users
-                    .map(
-                      (user) => DropdownMenuItem<String>(
-                        value: user.name,
-                        child: Text(user.name),
-                      ),
-                    )
-                    .toList()
-              : const [
-                  DropdownMenuItem<String>(
-                    value: null,
-                    child: Text('Loading...'),
-                  ),
-                ],
+          validator: (value) => (value == null || value.isEmpty)
+              ? 'Kasir tidak boleh kosong'
+              : null,
+          onChanged: (value) => setState(() => _selectedKasir = value),
+          items: _users
+              .map(
+                (user) => DropdownMenuItem<String>(
+                  value: user.name.toString(),
+                  child: Text(user.name.toString()),
+                ),
+              )
+              .toList(),
           decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
-
         const SizedBox(height: 24),
 
-        // Format Laporan
         Text(
           'Format Laporan',
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
@@ -1024,7 +733,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           initialValue: _selectedFormat,
           onChanged: (value) =>
               setState(() => _selectedFormat = value ?? 'PDF'),
-          items: ['PDF', 'CSV']
+          items: const ['PDF', 'CSV']
               .map(
                 (format) =>
                     DropdownMenuItem(value: format, child: Text(format)),
@@ -1034,7 +743,6 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         ),
         const SizedBox(height: 24),
 
-        // Pemilihan Tipe Tanggal
         Text(
           'Tipe Laporan Tanggal',
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
@@ -1046,12 +754,16 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
             ButtonSegment(value: ReportDateType.range, label: Text('Periode')),
           ],
           selected: {_reportDateType},
-          onSelectionChanged: (newSelection) =>
-              setState(() => _reportDateType = newSelection.first),
+          onSelectionChanged: (newSelection) {
+            setState(() {
+              _reportDateType = newSelection.first;
+              _selectedDate = null;
+              _selectedDateRange = null;
+            });
+          },
         ),
         const SizedBox(height: 16),
 
-        // Date Picker yang sesuai
         if (_reportDateType == ReportDateType.daily)
           _buildDatePicker('Pilih Tanggal')
         else
@@ -1061,19 +773,21 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   }
 
   Widget _buildDatePicker(String label) {
-    String placeholderText = 'Belum dipilih';
+    String text = 'Belum dipilih';
+
     if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      // Ensure consistent Jakarta timezone display
-      final jakartaTime = _selectedDate!.toLocal();
-      placeholderText = DateFormat('d MMMM yyyy', 'id_ID').format(jakartaTime);
+      text = DateFormat('d MMMM yyyy', 'id_ID').format(_selectedDate!);
     } else if (_reportDateType == ReportDateType.range &&
         _selectedDateRange != null) {
-      // Ensure consistent Jakarta timezone display
-      final startJakarta = _selectedDateRange!.start.toLocal();
-      final endJakarta = _selectedDateRange!.end.toLocal();
-      final start = DateFormat('d MMM', 'id_ID').format(startJakarta);
-      final end = DateFormat('d MMM yyyy', 'id_ID').format(endJakarta);
-      placeholderText = '$start - $end';
+      final start = DateFormat(
+        'd MMM',
+        'id_ID',
+      ).format(_selectedDateRange!.start);
+      final end = DateFormat(
+        'd MMM yyyy',
+        'id_ID',
+      ).format(_selectedDateRange!.end);
+      text = '$start - $end';
     }
 
     return Column(
@@ -1086,7 +800,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
             if (_reportDateType == ReportDateType.daily) {
               final date = await showDatePicker(
                 context: context,
-                initialDate: DateTime.now(),
+                initialDate: _selectedDate ?? DateTime.now(),
                 firstDate: DateTime(2020),
                 lastDate: DateTime(2100),
               );
@@ -1096,6 +810,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
                 context: context,
                 firstDate: DateTime(2020),
                 lastDate: DateTime(2100),
+                initialDateRange: _selectedDateRange,
               );
               if (range != null) setState(() => _selectedDateRange = range);
             }
@@ -1118,7 +833,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Expanded(child: Text(placeholderText)),
+                Expanded(child: Text(text)),
               ],
             ),
           ),

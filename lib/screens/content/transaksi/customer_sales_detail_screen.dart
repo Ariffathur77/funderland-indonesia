@@ -1,20 +1,558 @@
+// import 'package:cached_network_image/cached_network_image.dart';
+// import 'package:flutter/material.dart';
+// import 'package:flutter_bloc/flutter_bloc.dart';
+// import 'package:funderland_indonesia/api/api_client.dart';
+// import 'package:funderland_indonesia/assets/gambar.dart';
+// import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_bloc.dart';
+// import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_event.dart';
+// import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_state.dart';
+// import 'package:funderland_indonesia/models/customer_transaction.dart';
+// import 'package:google_fonts/google_fonts.dart';
+// import 'package:intl/intl.dart';
+// import 'package:qr_flutter/qr_flutter.dart';
+// import 'package:timezone/timezone.dart' as tz;
+
+// class CustomerSalesDetailScreen extends StatefulWidget {
+//   final CustomerTransaction transaction;
+
+//   const CustomerSalesDetailScreen({super.key, required this.transaction});
+
+//   @override
+//   State<CustomerSalesDetailScreen> createState() =>
+//       _CustomerSalesDetailScreenState();
+// }
+
+// class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
+//   late CustomerTransaction _transaction;
+
+//   @override
+//   void initState() {
+//     super.initState();
+//     _transaction = widget.transaction;
+
+//     WidgetsBinding.instance.addPostFrameCallback((_) {
+//       _loadDetail();
+//     });
+//   }
+
+//   void _loadDetail() {
+//     context.read<CustomerSalesHistoryBloc>().add(
+//       LoadCustomerSalesDetail(salesId: _transaction.id),
+//     );
+//   }
+
+//   // =====================================================
+//   // HELPERS
+//   // =====================================================
+//   DateTime _toJakartaTime(DateTime utc) {
+//     final jakarta = tz.getLocation('Asia/Jakarta');
+//     return tz.TZDateTime.from(utc, jakarta);
+//   }
+
+//   String normalizeStatus(String s) {
+//     final v = s.toLowerCase().trim();
+//     if (['paid', 'lunas', 'sudah bayar', 'success', 'berhasil'].contains(v)) {
+//       return 'Sudah Bayar';
+//     }
+//     if (['pending', 'diproses', 'processing', 'menunggu'].contains(v)) {
+//       return 'Pending';
+//     }
+//     if (['failed', 'gagal', 'batal', 'cancelled', 'ditolak'].contains(v)) {
+//       return 'Gagal';
+//     }
+//     if (['expired', 'kadaluarsa'].contains(v)) {
+//       return 'Kadaluarsa';
+//     }
+//     return 'Tidak Diketahui';
+//   }
+
+//   Color statusBg(String s) {
+//     switch (normalizeStatus(s)) {
+//       case 'Sudah Bayar':
+//         return Colors.green.shade100;
+//       case 'Pending':
+//         return Colors.orange.shade100;
+//       case 'Gagal':
+//         return Colors.red.shade100;
+//       case 'Kadaluarsa':
+//         return Colors.purple.shade100;
+//       default:
+//         return Colors.grey.shade200;
+//     }
+//   }
+
+//   Color statusText(String s) {
+//     switch (normalizeStatus(s)) {
+//       case 'Sudah Bayar':
+//         return Colors.green.shade800;
+//       case 'Pending':
+//         return Colors.orange.shade800;
+//       case 'Gagal':
+//         return Colors.red.shade800;
+//       case 'Kadaluarsa':
+//         return Colors.purple.shade800;
+//       default:
+//         return Colors.grey.shade800;
+//     }
+//   }
+
+//   bool _isPaid(String s) => normalizeStatus(s) == 'Sudah Bayar';
+
+//   // =====================================================
+//   // MERGE (biar field kasir/customer gak ilang pas load detail)
+//   // =====================================================
+//   CustomerTransaction _merge(
+//     CustomerTransaction oldT,
+//     CustomerTransaction newT,
+//   ) {
+//     bool isBlank(String? v) {
+//       final s = (v ?? '').trim();
+//       if (s.isEmpty) return true;
+//       final low = s.toLowerCase();
+//       return low == '-' ||
+//           low == 'null' ||
+//           low == 'n/a' ||
+//           low == 'na' ||
+//           low == 'none';
+//     }
+
+//     String? keep(String? now, String? old) {
+//       // kalau "now" kosong/placeholder -> pakai "old"
+//       if (isBlank(now)) {
+//         return isBlank(old) ? now : old;
+//       }
+//       return now;
+//     }
+
+//     final mergedDetails = newT.details.isEmpty ? oldT.details : newT.details;
+
+//     return CustomerTransaction(
+//       id: newT.id,
+//       user: newT.user ?? oldT.user,
+//       transactionDate: newT.transactionDate,
+//       grandTotal: newT.grandTotal,
+//       paymentStatus: newT.paymentStatus,
+//       paymentMethod: keep(newT.paymentMethod, oldT.paymentMethod),
+//       customerPhone: keep(newT.customerPhone, oldT.customerPhone),
+
+//       // ✅ ini yang penting: jangan biarkan "-" menimpa nama kasir lama
+//       cashierName: keep(newT.cashierName, oldT.cashierName),
+
+//       customerName: keep(newT.customerName, oldT.customerName),
+//       createdAt: newT.createdAt,
+//       updatedAt: newT.updatedAt,
+//       details: mergedDetails,
+//       orderId: keep(newT.orderId, oldT.orderId),
+//     );
+//   }
+
+//   // =====================================================
+//   // UI ROOT
+//   // =====================================================
+//   @override
+//   Widget build(BuildContext context) {
+//     final isDesktop = MediaQuery.of(context).size.width >= 1024;
+
+//     return BlocConsumer<CustomerSalesHistoryBloc, CustomerSalesHistoryState>(
+//       listener: (context, state) {
+//         // ✅ state detail harus bawa CustomerTransaction
+//         if (state is CustomerSalesDetailLoaded) {
+//           setState(() {
+//             _transaction = _merge(_transaction, state.transaction);
+//           });
+//         }
+
+//         if (state is CustomerSalesHistoryError) {
+//           ScaffoldMessenger.of(
+//             context,
+//           ).showSnackBar(SnackBar(content: Text(state.message)));
+//         }
+//       },
+//       builder: (context, state) {
+//         return Scaffold(
+//           appBar: isDesktop
+//               ? null
+//               : AppBar(
+//                   title: const Text('Detail Pembelian'),
+//                   backgroundColor: Colors.blue.shade600,
+//                   foregroundColor: Colors.white,
+//                   centerTitle: true,
+//                 ),
+//           body: _buildContent(
+//             context,
+//             isLoading: state is CustomerSalesHistoryLoading,
+//           ),
+//         );
+//       },
+//     );
+//   }
+
+//   // =====================================================
+//   // CONTENT
+//   // =====================================================
+//   Widget _buildContent(BuildContext context, {required bool isLoading}) {
+//     final t = _transaction;
+//     final currency = NumberFormat.currency(
+//       locale: 'id_ID',
+//       symbol: 'Rp ',
+//       decimalDigits: 0,
+//     );
+//     final dateFmt = DateFormat('d MMMM yyyy, HH:mm', 'id_ID');
+//     final isDesktop = MediaQuery.of(context).size.width >= 1024;
+
+//     return Stack(
+//       children: [
+//         SingleChildScrollView(
+//           padding: const EdgeInsets.all(20),
+//           child: Column(
+//             crossAxisAlignment: CrossAxisAlignment.start,
+//             children: [
+//               if (isDesktop)
+//                 Padding(
+//                   padding: const EdgeInsets.only(bottom: 16),
+//                   child: Align(
+//                     alignment: Alignment.centerLeft,
+//                     child: IconButton(
+//                       icon: const Icon(Icons.arrow_back),
+//                       onPressed: () => Navigator.of(context).pop(),
+//                     ),
+//                   ),
+//                 ),
+//               _header(t.orderId ?? '-'),
+//               const SizedBox(height: 16),
+
+//               _infoCard('Informasi Transaksi', [
+//                 _rowKV(
+//                   'Tanggal',
+//                   dateFmt.format(_toJakartaTime(t.bookingDate)),
+//                 ),
+//                 _rowKV('Nama Kasir', t.displayCashierName), // ✅ langsung
+//                 _rowKV('Nama Customer', t.displayCustomerName), // ✅ langsung
+//                 _rowKV('Telepon', t.phoneNumber), // ✅ langsung
+//                 _rowKV('Metode', t.paymentMethod ?? 'N/A'),
+//                 _statusRow('Status', t.paymentStatus),
+//                 _rowKV(
+//                   'Total',
+//                   currency.format(t.totalAmount),
+//                   valueColor: Colors.blue.shade700,
+//                 ),
+//               ]),
+
+//               const SizedBox(height: 16),
+
+//               _infoCard('Detail Event', [
+//                 _rowKV('Event', t.eventName),
+//                 _rowKV(
+//                   'Harga',
+//                   t.details.isNotEmpty && t.details.first.priceAtTransaction > 0
+//                       ? currency.format(t.details.first.priceAtTransaction)
+//                       : 'Gratis',
+//                 ),
+//                 _rowKV(
+//                   'Tiket',
+//                   '${t.details.isNotEmpty ? t.details.first.qty : 0}',
+//                 ),
+//                 _rowKV(
+//                   'Pendamping',
+//                   '${t.details.isNotEmpty ? t.details.first.companionQty : 0}',
+//                 ),
+//               ]),
+
+//               const SizedBox(height: 16),
+
+//               _qrSection(),
+
+//               const SizedBox(height: 24),
+
+//               if (_isPaid(t.paymentStatus)) _sendWAButton(),
+
+//               const SizedBox(height: 16),
+
+//               Center(
+//                 child: CachedNetworkImage(imageUrl: Gambar.logo, height: 30),
+//               ),
+//             ],
+//           ),
+//         ),
+//         if (isLoading)
+//           Positioned.fill(
+//             child: IgnorePointer(
+//               child: Container(
+//                 color: Colors.white.withOpacity(0.35),
+//                 child: const Center(child: CircularProgressIndicator()),
+//               ),
+//             ),
+//           ),
+//       ],
+//     );
+//   }
+
+//   // =====================================================
+//   // WIDGETS
+//   // =====================================================
+//   Widget _header(String orderId) {
+//     return Card(
+//       elevation: 2,
+//       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+//       child: Container(
+//         padding: const EdgeInsets.all(20),
+//         decoration: BoxDecoration(
+//           gradient: LinearGradient(
+//             colors: [Colors.blue.shade500, Colors.blue.shade700],
+//           ),
+//           borderRadius: BorderRadius.circular(12),
+//         ),
+//         child: Row(
+//           children: [
+//             const Icon(Icons.receipt_long, color: Colors.white),
+//             const SizedBox(width: 12),
+//             Expanded(
+//               child: Text(
+//                 'Order ID: $orderId',
+//                 style: GoogleFonts.poppins(
+//                   color: Colors.white,
+//                   fontWeight: FontWeight.w600,
+//                 ),
+//               ),
+//             ),
+//           ],
+//         ),
+//       ),
+//     );
+//   }
+
+//   Widget _infoCard(String title, List<Widget> rows) {
+//     return Card(
+//       elevation: 2,
+//       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+//       child: Padding(
+//         padding: const EdgeInsets.all(16),
+//         child: Column(
+//           crossAxisAlignment: CrossAxisAlignment.start,
+//           children: [
+//             Text(
+//               title,
+//               style: GoogleFonts.poppins(
+//                 fontWeight: FontWeight.bold,
+//                 fontSize: 16,
+//               ),
+//             ),
+//             const SizedBox(height: 12),
+//             ...rows,
+//           ],
+//         ),
+//       ),
+//     );
+//   }
+
+//   Widget _rowKV(String label, String value, {Color? valueColor}) {
+//     final w = MediaQuery.of(context).size.width;
+//     final labelWidth = w >= 1024 ? 160.0 : 130.0;
+
+//     return Padding(
+//       padding: const EdgeInsets.symmetric(vertical: 6),
+//       child: Row(
+//         crossAxisAlignment: CrossAxisAlignment.start,
+//         children: [
+//           SizedBox(
+//             width: labelWidth,
+//             child: Text(
+//               label,
+//               style: GoogleFonts.poppins(color: Colors.grey.shade600),
+//             ),
+//           ),
+//           const SizedBox(width: 12),
+//           Expanded(
+//             child: Text(
+//               value,
+//               style: GoogleFonts.poppins(
+//                 fontWeight: FontWeight.w600,
+//                 color: valueColor ?? Colors.grey.shade900,
+//               ),
+//               softWrap: true,
+//             ),
+//           ),
+//         ],
+//       ),
+//     );
+//   }
+
+//   Widget _statusRow(String label, String value) {
+//     final text = normalizeStatus(value);
+//     final w = MediaQuery.of(context).size.width;
+//     final labelWidth = w >= 1024 ? 160.0 : 130.0;
+
+//     return Padding(
+//       padding: const EdgeInsets.symmetric(vertical: 6),
+//       child: Row(
+//         crossAxisAlignment: CrossAxisAlignment.start,
+//         children: [
+//           SizedBox(
+//             width: labelWidth,
+//             child: Text(
+//               label,
+//               style: GoogleFonts.poppins(color: Colors.grey.shade600),
+//             ),
+//           ),
+//           const SizedBox(width: 12),
+//           Container(
+//             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+//             decoration: BoxDecoration(
+//               color: statusBg(value),
+//               borderRadius: BorderRadius.circular(8),
+//             ),
+//             child: Text(
+//               text,
+//               style: GoogleFonts.poppins(
+//                 fontSize: 12,
+//                 fontWeight: FontWeight.w700,
+//                 color: statusText(value),
+//               ),
+//             ),
+//           ),
+//         ],
+//       ),
+//     );
+//   }
+
+//   Widget _qrSection() {
+//     final qrs = _transaction.ticketQRCodes;
+
+//     return Card(
+//       elevation: 2,
+//       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+//       child: Padding(
+//         padding: const EdgeInsets.all(16),
+//         child: Column(
+//           crossAxisAlignment: CrossAxisAlignment.start,
+//           children: [
+//             Text(
+//               'QR Tiket Masuk',
+//               style: GoogleFonts.poppins(
+//                 fontWeight: FontWeight.bold,
+//                 fontSize: 16,
+//               ),
+//             ),
+//             const SizedBox(height: 12),
+//             if (qrs.isEmpty)
+//               Center(
+//                 child: Text(
+//                   'QR belum tersedia',
+//                   style: GoogleFonts.poppins(color: Colors.grey),
+//                 ),
+//               )
+//             else
+//               GridView.builder(
+//                 shrinkWrap: true,
+//                 physics: const NeverScrollableScrollPhysics(),
+//                 itemCount: qrs.length,
+//                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+//                   crossAxisCount: 2,
+//                   crossAxisSpacing: 16,
+//                   mainAxisSpacing: 16,
+//                   mainAxisExtent: 220,
+//                 ),
+//                 itemBuilder: (_, i) => _qrCard(qrs[i], 'Tiket ${i + 1}'),
+//               ),
+//           ],
+//         ),
+//       ),
+//     );
+//   }
+
+//   Widget _qrCard(String qr, String title) {
+//     return Container(
+//       decoration: BoxDecoration(
+//         borderRadius: BorderRadius.circular(12),
+//         border: Border.all(color: Colors.blue.shade200),
+//       ),
+//       padding: const EdgeInsets.all(12),
+//       child: Column(
+//         children: [
+//           Text(
+//             title,
+//             style: GoogleFonts.poppins(
+//               fontWeight: FontWeight.w600,
+//               color: Colors.blue.shade700,
+//             ),
+//           ),
+//           const SizedBox(height: 8),
+//           QrImageView(data: qr, version: QrVersions.auto, size: 140),
+//           const SizedBox(height: 8),
+//           Text(
+//             qr,
+//             maxLines: 1,
+//             overflow: TextOverflow.ellipsis,
+//             style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey),
+//           ),
+//         ],
+//       ),
+//     );
+//   }
+
+//   Widget _sendWAButton() {
+//     return SizedBox(
+//       width: double.infinity,
+//       child: ElevatedButton.icon(
+//         icon: const Icon(Icons.send),
+//         label: const Text('Kirim Semua QR ke WhatsApp'),
+//         style: ElevatedButton.styleFrom(
+//           backgroundColor: Colors.green.shade600,
+//           foregroundColor: Colors.white,
+//         ),
+//         onPressed: _sendAllQRCodesToWhatsApp,
+//       ),
+//     );
+//   }
+
+//   Future<void> _sendAllQRCodesToWhatsApp() async {
+//     final api = context.read<ApiClient>();
+//     final qrs = _transaction.ticketQRCodes;
+//     if (qrs.isEmpty) return;
+
+//     int success = 0;
+//     for (final qr in qrs) {
+//       try {
+//         await api.sendWhatsAppQR(
+//           phoneNumber: _transaction.phoneNumber == 'N/A'
+//               ? ''
+//               : _transaction.phoneNumber,
+//           qrData: qr,
+//           eventName: _transaction.eventName,
+//         );
+//         success++;
+//       } catch (_) {}
+//     }
+
+//     ScaffoldMessenger.of(context).showSnackBar(
+//       SnackBar(
+//         content: Text(
+//           success == qrs.length
+//               ? '✅ Semua QR terkirim'
+//               : '⚠️ $success dari ${qrs.length} QR terkirim',
+//         ),
+//       ),
+//     );
+//   }
+// }
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/api/api_client.dart';
+import 'package:funderland_indonesia/assets/gambar.dart';
+import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_bloc.dart';
+import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_event.dart';
+import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_state.dart';
+import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:shimmer/shimmer.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:funderland_indonesia/models/customer_transaction.dart';
-import 'package:share_plus/share_plus.dart';
-import 'dart:io';
-import 'package:path_provider/path_provider.dart' as path_provider;
 import 'package:timezone/timezone.dart' as tz;
 
 class CustomerSalesDetailScreen extends StatefulWidget {
-  // ignore: non_constant_identifier_names
-  final CustomerTransaction Transaction;
+  final CustomerTransaction transaction;
 
-  // ignore: non_constant_identifier_names
-  const CustomerSalesDetailScreen({super.key, required this.Transaction});
+  const CustomerSalesDetailScreen({super.key, required this.transaction});
 
   @override
   State<CustomerSalesDetailScreen> createState() =>
@@ -22,733 +560,344 @@ class CustomerSalesDetailScreen extends StatefulWidget {
 }
 
 class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
+  late CustomerTransaction _transaction;
+
   @override
   void initState() {
     super.initState();
+    _transaction = widget.transaction;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadDetail();
+    });
   }
 
-  // Helper function to convert UTC to Jakarta time
-  DateTime toJakartaTime(DateTime utcDate) {
-    final jakarta = tz.getLocation('Asia/Jakarta');
-    return tz.TZDateTime.from(utcDate, jakarta);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Get screen width to determine device type
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= 1024; // Desktop breakpoint
-
-    return Scaffold(
-      appBar: !isDesktop
-          ? AppBar(
-              title: const Text('Detail Pembelian'),
-              backgroundColor: Colors.blue.shade600,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              centerTitle: true,
-            )
-          : null, // Hide AppBar on desktop
-      body: _buildCustomerDetailView(context, widget.Transaction),
+  void _loadDetail() {
+    context.read<CustomerSalesHistoryBloc>().add(
+      LoadCustomerSalesDetail(salesId: _transaction.id),
     );
   }
 
-  Widget _buildCustomerDetailView(
-    BuildContext context,
-    // ignore: non_constant_identifier_names
-    CustomerTransaction Transaction,
+  // =====================================================
+  // HELPERS
+  // =====================================================
+  DateTime _toJakartaTime(DateTime utc) {
+    final jakarta = tz.getLocation('Asia/Jakarta');
+    return tz.TZDateTime.from(utc, jakarta);
+  }
+
+  // payment status
+  String normalizeStatus(String s) {
+    final v = s.toLowerCase().trim();
+    if (['paid', 'lunas', 'sudah bayar', 'success', 'berhasil'].contains(v)) {
+      return 'Sudah Bayar';
+    }
+    if (['pending', 'diproses', 'processing', 'menunggu'].contains(v)) {
+      return 'Pending';
+    }
+    if (['failed', 'gagal', 'batal', 'cancelled', 'ditolak'].contains(v)) {
+      return 'Gagal';
+    }
+    if (['expired', 'kadaluarsa'].contains(v)) {
+      return 'Kadaluarsa';
+    }
+    return 'Tidak Diketahui';
+  }
+
+  Color statusBg(String s) {
+    switch (normalizeStatus(s)) {
+      case 'Sudah Bayar':
+        return Colors.green.shade100;
+      case 'Pending':
+        return Colors.orange.shade100;
+      case 'Gagal':
+        return Colors.red.shade100;
+      case 'Kadaluarsa':
+        return Colors.purple.shade100;
+      default:
+        return Colors.grey.shade200;
+    }
+  }
+
+  Color statusText(String s) {
+    switch (normalizeStatus(s)) {
+      case 'Sudah Bayar':
+        return Colors.green.shade800;
+      case 'Pending':
+        return Colors.orange.shade800;
+      case 'Gagal':
+        return Colors.red.shade800;
+      case 'Kadaluarsa':
+        return Colors.purple.shade800;
+      default:
+        return Colors.grey.shade800;
+    }
+  }
+
+  bool _isPaid(String s) => normalizeStatus(s) == 'Sudah Bayar';
+
+  // ✅ Gate utama: QR hanya boleh tampil kalau PAID
+  bool _canShowTickets(CustomerTransaction t) {
+    if (!_isPaid(t.paymentStatus)) return false;
+    return t.allTickets.isNotEmpty;
+  }
+
+  // ticket status
+  String normalizeTicketStatus(String s) {
+    final v = s.toLowerCase().trim();
+    if (v == 'available') return 'Available';
+    if (v == 'used') return 'Used';
+    if (v == 'expired') return 'Expired';
+    return 'Unknown';
+  }
+
+  Color ticketStatusBg(String s) {
+    switch (normalizeTicketStatus(s)) {
+      case 'Available':
+        return Colors.green.shade100;
+      case 'Used':
+        return Colors.blue.shade100;
+      case 'Expired':
+        return Colors.red.shade100;
+      default:
+        return Colors.grey.shade200;
+    }
+  }
+
+  Color ticketStatusText(String s) {
+    switch (normalizeTicketStatus(s)) {
+      case 'Available':
+        return Colors.green.shade800;
+      case 'Used':
+        return Colors.blue.shade800;
+      case 'Expired':
+        return Colors.red.shade800;
+      default:
+        return Colors.grey.shade800;
+    }
+  }
+
+  // =====================================================
+  // MERGE
+  // =====================================================
+  CustomerTransaction _merge(
+    CustomerTransaction oldT,
+    CustomerTransaction newT,
   ) {
-    final currencyFormatter = NumberFormat.currency(
+    bool isBlank(String? v) {
+      final s = (v ?? '').trim();
+      if (s.isEmpty) return true;
+      final low = s.toLowerCase();
+      return low == '-' ||
+          low == 'null' ||
+          low == 'n/a' ||
+          low == 'na' ||
+          low == 'none';
+    }
+
+    String? keep(String? now, String? old) {
+      if (isBlank(now)) return isBlank(old) ? now : old;
+      return now;
+    }
+
+    final mergedDetails = newT.details.isEmpty ? oldT.details : newT.details;
+
+    return CustomerTransaction(
+      id: newT.id,
+      user: newT.user ?? oldT.user,
+      transactionDate: newT.transactionDate,
+      grandTotal: newT.grandTotal,
+      paymentStatus: newT.paymentStatus,
+      paymentMethod: keep(newT.paymentMethod, oldT.paymentMethod),
+      customerPhone: keep(newT.customerPhone, oldT.customerPhone),
+      cashierName: keep(newT.cashierName, oldT.cashierName),
+      customerName: keep(newT.customerName, oldT.customerName),
+      createdAt: newT.createdAt,
+      updatedAt: newT.updatedAt,
+      details: mergedDetails,
+      orderId: keep(newT.orderId, oldT.orderId),
+    );
+  }
+
+  // =====================================================
+  // UI ROOT
+  // =====================================================
+  @override
+  Widget build(BuildContext context) {
+    final isDesktop = MediaQuery.of(context).size.width >= 1024;
+
+    return BlocConsumer<CustomerSalesHistoryBloc, CustomerSalesHistoryState>(
+      listener: (context, state) {
+        if (state is CustomerSalesDetailLoaded) {
+          setState(
+            () => _transaction = _merge(_transaction, state.transaction),
+          );
+        }
+        if (state is CustomerSalesHistoryError) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(state.message)));
+        }
+      },
+      builder: (context, state) {
+        return Scaffold(
+          appBar: isDesktop
+              ? null
+              : AppBar(
+                  title: const Text('Detail Pembelian'),
+                  backgroundColor: Colors.blue.shade600,
+                  foregroundColor: Colors.white,
+                  centerTitle: true,
+                ),
+          body: _buildContent(
+            context,
+            isLoading: state is CustomerSalesHistoryLoading,
+          ),
+        );
+      },
+    );
+  }
+
+  // =====================================================
+  // CONTENT
+  // =====================================================
+  Widget _buildContent(BuildContext context, {required bool isLoading}) {
+    final t = _transaction;
+    final currency = NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
       decimalDigits: 0,
     );
-    final dateFormatter = DateFormat('d MMMM yyyy, HH:mm', 'id_ID');
+    final dateFmt = DateFormat('d MMMM yyyy, HH:mm', 'id_ID');
+    final isDesktop = MediaQuery.of(context).size.width >= 1024;
 
-    // Get screen width to determine device type
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= 1024; // Desktop breakpoint
+    final canShowTickets = _canShowTickets(t);
 
-    if (isDesktop) {
-      // Minimalist layout for desktop
-      return Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.grey.shade50, Colors.white, Colors.grey.shade50],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+    return Stack(
+      children: [
+        SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Compact Header
-              Card(
-                elevation: 2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Colors.blue.shade500, Colors.blue.shade700],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+              if (isDesktop)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: IconButton(
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Shimmer.fromColors(
-                        baseColor: Colors.grey[300]!,
-                        highlightColor: Colors.grey[100]!,
-                        child: const Icon(
-                          Icons.receipt_long,
-                          color: Colors.white,
-                          size: 28,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Detail Pembelian Tiket',
-                              style: GoogleFonts.poppins(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ),
-                            Text(
-                              'Order ID: ${Transaction.orderId}',
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                // ignore: deprecated_member_use
-                                color: Colors.white.withOpacity(0.9),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ),
                 ),
-              ),
-
-              const SizedBox(height: 20),
-
-              // Two-column layout for desktop
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Left Column - Transaction & Event Info
-                  Expanded(
-                    flex: 2,
-                    child: Column(
-                      children: [
-                        // Transaction Info
-                        _buildCompactInfoCard('Informasi Transaksi', [
-                          _buildCompactInfoRow(
-                            'Tanggal',
-                            dateFormatter.format(
-                              toJakartaTime(Transaction.bookingDate),
-                            ),
-                          ),
-                          _buildCompactInfoRow(
-                            'Customer',
-                            Transaction.displayCustomerName,
-                          ),
-                          _buildCompactInfoRow(
-                            'Kasir',
-                            Transaction.displayCashierName,
-                          ),
-                          _buildCompactInfoRow(
-                            'Telepon',
-                            Transaction.phoneNumber,
-                          ),
-                          _buildCompactInfoRow(
-                            'Metode',
-                            Transaction.paymentMethod ?? 'N/A',
-                          ),
-                          _buildCompactStatusRow(
-                            'Status',
-                            Transaction.paymentStatus,
-                          ),
-                        ]),
-
-                        const SizedBox(height: 16),
-
-                        // Event Info
-                        _buildCompactInfoCard('Detail Event', [
-                          _buildCompactInfoRow('Event', Transaction.eventName),
-                          _buildCompactInfoRow(
-                            'Harga',
-                            Transaction.details.isNotEmpty &&
-                                    Transaction
-                                            .details
-                                            .first
-                                            .priceAtTransaction >
-                                        0
-                                ? currencyFormatter.format(
-                                    Transaction
-                                        .details
-                                        .first
-                                        .priceAtTransaction,
-                                  )
-                                : 'Gratis',
-                          ),
-                          _buildCompactInfoRow(
-                            'Tiket',
-                            '${Transaction.details.isNotEmpty ? Transaction.details.first.qty : 0} tiket',
-                          ),
-                          _buildCompactInfoRow(
-                            'Pendamping',
-                            '${Transaction.details.isNotEmpty ? Transaction.details.first.companionQty : 0} orang',
-                          ),
-                          _buildCompactInfoRow(
-                            'Total',
-                            currencyFormatter.format(Transaction.totalAmount),
-                          ),
-                        ]),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(width: 24),
-
-                  // Right Column - QR Codes
-                  Expanded(
-                    flex: 3,
-                    child: _buildCustomerQRSection(Transaction),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 24),
-
-              // Action Buttons
-              _buildCustomerActionButtons(Transaction),
-            ],
-          ),
-        ),
-      );
-    } else {
-      // Original mobile layout
-      return Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.grey.shade50, Colors.white, Colors.grey.shade50],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header dengan design khusus customer
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.blue.shade500, Colors.blue.shade700],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      // ignore: deprecated_member_use
-                      color: Colors.blue.shade200.withOpacity(0.5),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            // ignore: deprecated_member_use
-                            color: Colors.white.withOpacity(0.2),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Shimmer.fromColors(
-                            baseColor: Colors.grey[300]!,
-                            highlightColor: Colors.grey[100]!,
-                            child: const Icon(
-                              Icons.receipt_long,
-                              color: Colors.white,
-                              size: 24,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Detail Pembelian Tiket',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              Text(
-                                'Order ID: ${Transaction.orderId}',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14,
-                                  // ignore: deprecated_member_use
-                                  color: Colors.white.withOpacity(0.9),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // Informasi Transaksi
-              _buildCustomerInfoCard(
-                'Informasi Transaksi',
-                Icons.info_outline,
-                [
-                  _buildInfoRow(
-                    'Tanggal Pembelian',
-                    dateFormatter.format(
-                      toJakartaTime(Transaction.bookingDate),
-                    ),
-                  ),
-                  _buildInfoRow(
-                    'Nama Customer',
-                    Transaction.displayCustomerName,
-                  ),
-                  _buildInfoRow('Nomor Telepon', Transaction.phoneNumber),
-                  _buildInfoRow('Nama Kasir', Transaction.displayCashierName),
-                  _buildInfoRow(
-                    'Total Pembayaran',
-                    currencyFormatter.format(Transaction.totalAmount),
-                  ),
-                  _buildInfoRow(
-                    'Metode Pembayaran',
-                    Transaction.paymentMethod ?? 'N/A',
-                  ),
-                  _buildStatusRow(
-                    'Status Pembayaran',
-                    Transaction.paymentStatus,
-                  ),
-                ],
-              ),
-
+              _header(t.orderId ?? '-'),
               const SizedBox(height: 16),
 
-              // Detail Event
-              _buildCustomerInfoCard('Detail Event', Icons.event, [
-                _buildInfoRow('Nama Event', Transaction.eventName),
-                _buildInfoRow(
-                  'Deskripsi',
-                  Transaction.details.isNotEmpty
-                      ? Transaction.details.first.saleEvent.description
-                      : 'Tidak ada deskripsi',
+              _infoCard('Informasi Transaksi', [
+                _rowKV(
+                  'Tanggal',
+                  dateFmt.format(_toJakartaTime(t.bookingDate)),
                 ),
-                _buildInfoRow(
-                  'Harga Tiket',
-                  Transaction.details.isNotEmpty &&
-                          Transaction.details.first.priceAtTransaction > 0
-                      ? currencyFormatter.format(
-                          Transaction.details.first.priceAtTransaction,
-                        )
-                      : 'Gratis',
+                _rowKV('Nama Kasir', t.displayCashierName),
+                _rowKV('Nama Customer', t.displayCustomerName),
+                _rowKV('Telepon', t.phoneNumber),
+                _rowKV('Metode', t.paymentMethod ?? 'N/A'),
+                _statusRow('Status', t.paymentStatus),
+
+                // monitor tiket (boleh tetap tampil walau belum bayar)
+                _rowKV(
+                  'Tiket',
+                  'Available: ${t.ticketAvailableCount} • '
+                      'Used: ${t.ticketUsedCount} • '
+                      'Expired: ${t.ticketExpiredCount}',
                 ),
-                _buildInfoRow(
-                  'Jumlah Tiket',
-                  '${Transaction.details.isNotEmpty ? Transaction.details.first.qty : 0} tiket',
-                ),
-                _buildInfoRow(
-                  'Jumlah Pendamping',
-                  '${Transaction.details.isNotEmpty ? Transaction.details.first.companionQty : 0} orang',
+
+                _rowKV(
+                  'Total',
+                  currency.format(t.totalAmount),
+                  valueColor: Colors.blue.shade700,
                 ),
               ]),
 
               const SizedBox(height: 16),
 
-              // QR Codes Section - khusus untuk customer
-              _buildCustomerQRSection(Transaction),
+              _infoCard('Detail Event', [
+                _rowKV('Event', t.eventName),
+                _rowKV(
+                  'Harga',
+                  t.details.isNotEmpty && t.details.first.priceAtTransaction > 0
+                      ? currency.format(t.details.first.priceAtTransaction)
+                      : 'Gratis',
+                ),
+                _rowKV(
+                  'Tiket',
+                  '${t.details.isNotEmpty ? t.details.first.qty : 0}',
+                ),
+                _rowKV(
+                  'Pendamping',
+                  '${t.details.isNotEmpty ? t.details.first.companionQty : 0}',
+                ),
+              ]),
+
+              const SizedBox(height: 16),
+
+              // ✅ QR cuma muncul kalau sudah bayar
+              if (canShowTickets) _qrSection() else _ticketLockedNote(),
 
               const SizedBox(height: 24),
 
-              // Action Buttons - khusus customer
-              _buildCustomerActionButtons(Transaction),
-            ],
-          ),
-        ),
-      );
-    }
-  }
+              // ✅ tombol WA juga cuma kalau sudah bayar + ada ticket available
+              if (canShowTickets && t.ticketAvailableCount > 0) _sendWAButton(),
 
-  Widget _buildCustomerInfoCard(
-    String title,
-    IconData icon,
-    List<Widget> children,
-  ) {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.white, Colors.grey.shade50],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade100,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Icon(icon, color: Colors.blue.shade600, size: 20),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    title,
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.grey.shade800,
-                    ),
-                  ),
-                ],
-              ),
               const SizedBox(height: 16),
-              ...children,
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
-  // ignore: non_constant_identifier_names
-  Widget _buildCustomerQRSection(CustomerTransaction Transaction) {
-    // Get screen width to determine device type
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= 1024; // Desktop breakpoint
-
-    // Adjust grid layout based on screen size
-    final crossAxisCount = isDesktop
-        ? 3
-        : 2; // 3 columns for desktop, 2 for mobile/tablet
-    final qrSize = isDesktop ? 60.0 : 80.0; // Smaller QR for desktop
-
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.white, Colors.blue.shade50],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade100,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Icon(
-                        Icons.qr_code,
-                        color: Colors.blue.shade600,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    'QR Code Tiket Masuk',
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.grey.shade800,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Scan QR code di bawah ini saat masuk ke event',
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  color: Colors.grey.shade600,
-                ),
-              ),
-              const SizedBox(height: 16),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: crossAxisCount,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                  childAspectRatio: 1,
-                ),
-                itemCount: Transaction.ticketQRCodes.length,
-                itemBuilder: (context, index) {
-                  final qrData = Transaction.ticketQRCodes[index];
-                  final isCompanion = qrData.contains('COMPANION');
-                  return _buildCustomerQRCard(
-                    qrData,
-                    isCompanion
-                        ? 'Pendamping ${index + 1}'
-                        : 'Tiket ${index + 1}',
-                    qrSize,
-                  );
-                },
+              Center(
+                child: CachedNetworkImage(imageUrl: Gambar.logo, height: 30),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  // ignore: non_constant_identifier_names
-  Widget _buildCustomerActionButtons(CustomerTransaction Transaction) {
-    return Column(
-      children: [
-        // Logo untuk semua device
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                // ignore: deprecated_member_use
-                color: Colors.grey.withOpacity(0.1),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
+        if (isLoading)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Container(
+                color: Colors.white.withOpacity(0.35),
+                child: const Center(child: CircularProgressIndicator()),
               ),
-            ],
+            ),
           ),
-          child: Image.asset(
-            'assets/images/logo-f.png', // Use the logo from assets
-            height: 40,
-            fit: BoxFit.contain,
-          ),
-        ),
       ],
     );
   }
 
-  Widget _buildInfoRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 140,
-            child: Text(
-              label,
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Colors.grey[600],
-              ),
-            ),
+  // =====================================================
+  // WIDGETS
+  // =====================================================
+  Widget _header(String orderId) {
+    return Card(
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Colors.blue.shade500, Colors.blue.shade700],
           ),
-          const Text(': ', style: TextStyle(color: Colors.grey)),
-          Expanded(
-            child: Text(
-              value,
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                color: Colors.black87,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatusRow(String label, String status) {
-    Color backgroundColor;
-    Color textColor;
-    switch (status.toLowerCase()) {
-      case 'lunas':
-      case 'paid':
-      case 'sudah bayar':
-      case 'berhasil':
-      case 'success':
-        backgroundColor = Colors.green.shade100;
-        textColor = Colors.green.shade800;
-        break;
-      case 'pending':
-      case 'diproses':
-      case 'processing':
-      case 'menunggu':
-        backgroundColor = Colors.orange.shade100;
-        textColor = Colors.orange.shade800;
-        break;
-      case 'batal':
-      case 'cancelled':
-      case 'gagal':
-      case 'failed':
-      case 'ditolak':
-        backgroundColor = Colors.red.shade100;
-        textColor = Colors.red.shade800;
-        break;
-      case 'expired':
-      case 'kadaluarsa':
-        backgroundColor = Colors.purple.shade100;
-        textColor = Colors.purple.shade800;
-        break;
-      default:
-        backgroundColor = Colors.grey.shade200;
-        textColor = Colors.grey.shade800;
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 140,
-            child: Text(
-              label,
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Colors.grey[600],
-              ),
-            ),
-          ),
-          const Text(': ', style: TextStyle(color: Colors.grey)),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              status,
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: textColor,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCustomerQRCard(
-    String qrData,
-    String type, [
-    double qrSize = 80.0,
-  ]) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.white, Colors.blue.shade50],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          borderRadius: BorderRadius.circular(12),
         ),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.blue.shade200),
-        boxShadow: [
-          BoxShadow(
-            // ignore: deprecated_member_use
-            color: Colors.blue.withOpacity(0.1),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+        child: Row(
           children: [
-            Text(
-              type,
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.blue.shade700,
+            const Icon(Icons.receipt_long, color: Colors.white),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Order ID: $orderId',
+                style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: QrImageView(
-                data: qrData,
-                version: QrVersions.auto,
-                size: qrSize,
-                backgroundColor: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              qrData.split('_').last,
-              style: GoogleFonts.poppins(fontSize: 10, color: Colors.grey[600]),
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
@@ -756,262 +905,55 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
     );
   }
 
-  void _showQRTicketsDialog(
-    BuildContext context,
-    // ignore: non_constant_identifier_names
-    CustomerTransaction Transaction,
-  ) {
-    // Get screen width to determine device type for dialog sizing
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= 1024;
-
-    // Adjust dialog layout based on screen size
-    final dialogCrossAxisCount = isDesktop ? 3 : 2;
-    final dialogQrSize = isDesktop ? 60.0 : 80.0;
-
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (BuildContext context) {
-        return Dialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.8,
-              maxWidth: MediaQuery.of(context).size.width * 0.9,
-            ),
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.white, Colors.blue.shade50],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(20.0),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Header
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.blue.shade500,
-                              Colors.blue.shade700,
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            Shimmer.fromColors(
-                              baseColor: Colors.grey[300]!,
-                              highlightColor: Colors.grey[100]!,
-                              child: const Icon(
-                                Icons.qr_code,
-                                color: Colors.white,
-                                size: 24,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'QR Code Tiket',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  Text(
-                                    Transaction.eventName,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 14,
-                                      // ignore: deprecated_member_use
-                                      color: Colors.white.withOpacity(0.9),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.blue.shade200),
-                        ),
-                        child: Text(
-                          'Order ID: ${Transaction.orderId}',
-                          style: GoogleFonts.poppins(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.blue.shade700,
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: dialogCrossAxisCount,
-                          crossAxisSpacing: 16,
-                          mainAxisSpacing: 16,
-                          childAspectRatio: 1,
-                        ),
-                        itemCount: Transaction.ticketQRCodes.length,
-                        itemBuilder: (context, index) {
-                          final qrData = Transaction.ticketQRCodes[index];
-                          final isCompanion = qrData.contains('COMPANION');
-                          return _buildCustomerQRCard(
-                            qrData,
-                            isCompanion
-                                ? 'Pendamping ${index + 1}'
-                                : 'Tiket ${index + 1}',
-                            dialogQrSize,
-                          );
-                        },
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      // Share Button
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                            _shareQRTicketsAsImages(Transaction);
-                          },
-                          icon: Shimmer.fromColors(
-                            baseColor: Colors.grey[300]!,
-                            highlightColor: Colors.grey[100]!,
-                            child: const Icon(Icons.share),
-                          ),
-                          label: const Text('Bagikan ke WhatsApp'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.green.shade600,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      // Close Button
-                      SizedBox(
-                        width: double.infinity,
-                        child: TextButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          child: Text(
-                            'Tutup',
-                            style: GoogleFonts.poppins(
-                              fontWeight: FontWeight.w500,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  // Compact widgets for desktop layout
-  Widget _buildCompactInfoCard(String title, List<Widget> children) {
+  Widget _infoCard(String title, List<Widget> rows) {
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.white, Colors.grey.shade50],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey.shade800,
-                ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: GoogleFonts.poppins(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
               ),
-              const SizedBox(height: 16),
-              ...children,
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+            ...rows,
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildCompactInfoRow(String label, String value) {
+  Widget _rowKV(String label, String value, {Color? valueColor}) {
+    final w = MediaQuery.of(context).size.width;
+    final labelWidth = w >= 1024 ? 160.0 : 130.0;
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 100,
+            width: labelWidth,
             child: Text(
               label,
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Colors.grey[600],
-              ),
+              style: GoogleFonts.poppins(color: Colors.grey.shade600),
             ),
           ),
-          const Text(': ', style: TextStyle(color: Colors.grey)),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               value,
               style: GoogleFonts.poppins(
-                fontSize: 14,
-                color: Colors.black87,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
+                color: valueColor ?? Colors.grey.shade900,
               ),
+              softWrap: true,
             ),
           ),
         ],
@@ -1019,71 +961,36 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
     );
   }
 
-  Widget _buildCompactStatusRow(String label, String status) {
-    Color backgroundColor;
-    Color textColor;
-    switch (status.toLowerCase()) {
-      case 'lunas':
-      case 'paid':
-      case 'sudah bayar':
-      case 'berhasil':
-      case 'success':
-        backgroundColor = Colors.green.shade100;
-        textColor = Colors.green.shade800;
-        break;
-      case 'pending':
-      case 'diproses':
-      case 'processing':
-      case 'menunggu':
-        backgroundColor = Colors.orange.shade100;
-        textColor = Colors.orange.shade800;
-        break;
-      case 'batal':
-      case 'cancelled':
-      case 'gagal':
-      case 'failed':
-      case 'ditolak':
-        backgroundColor = Colors.red.shade100;
-        textColor = Colors.red.shade800;
-        break;
-      case 'expired':
-      case 'kadaluarsa':
-        backgroundColor = Colors.purple.shade100;
-        textColor = Colors.purple.shade800;
-        break;
-      default:
-        backgroundColor = Colors.grey.shade200;
-        textColor = Colors.grey.shade800;
-    }
+  Widget _statusRow(String label, String value) {
+    final text = normalizeStatus(value);
+    final w = MediaQuery.of(context).size.width;
+    final labelWidth = w >= 1024 ? 160.0 : 130.0;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 100,
+            width: labelWidth,
             child: Text(
               label,
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Colors.grey[600],
-              ),
+              style: GoogleFonts.poppins(color: Colors.grey.shade600),
             ),
           ),
-          const Text(': ', style: TextStyle(color: Colors.grey)),
+          const SizedBox(width: 12),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(6),
+              color: statusBg(value),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              status,
+              text,
               style: GoogleFonts.poppins(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: textColor,
+                fontWeight: FontWeight.w700,
+                color: statusText(value),
               ),
             ),
           ),
@@ -1092,87 +999,191 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
     );
   }
 
-  // ignore: non_constant_identifier_names
-  Future<void> _shareQRTicketsAsImages(CustomerTransaction Transaction) async {
-    try {
-      // For desktop/web platforms, show QR codes in dialog instead of sharing
-      // Check if we're on a platform that supports file operations
-      bool isDesktopPlatform = false;
-      try {
-        isDesktopPlatform =
-            Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-      } catch (e) {
-        // If Platform check fails, assume it's a web/desktop environment
-        isDesktopPlatform = true;
-      }
+  // ✅ Card info kalau belum bayar / status tidak diketahui
+  Widget _ticketLockedNote() {
+    return Card(
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline, color: Colors.orange.shade700),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'QR tiket hanya muncul setelah pembayaran berhasil (Sudah Bayar).',
+                style: GoogleFonts.poppins(
+                  color: Colors.grey.shade800,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-      if (isDesktopPlatform) {
-        // On desktop/web platforms, show QR codes in dialog instead of sharing
-        _showQRTicketsDialog(context, Transaction);
-        return;
-      }
+  // ✅ show tickets with status badges
+  Widget _qrSection() {
+    final tickets = _transaction.allTickets;
 
-      List<XFile> qrImages = [];
+    return Card(
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'QR Tiket Masuk',
+              style: GoogleFonts.poppins(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (tickets.isEmpty)
+              Center(
+                child: Text(
+                  'QR belum tersedia',
+                  style: GoogleFonts.poppins(color: Colors.grey),
+                ),
+              )
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: tickets.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 16,
+                  mainAxisSpacing: 16,
+                  mainAxisExtent: 245,
+                ),
+                itemBuilder: (_, i) =>
+                    _qrCardTicket(tickets[i], 'Tiket ${i + 1}'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
-      for (int i = 0; i < Transaction.ticketQRCodes.length; i++) {
-        final qrData = Transaction.ticketQRCodes[i];
-        final isCompanion = qrData.contains('COMPANION');
+  Widget _qrCardTicket(CustomerTicket t, String title) {
+    final statusLabel = normalizeTicketStatus(t.status);
 
-        // Create QR image bytes with higher resolution
-        final qrPainter = QrPainter(
-          data: qrData,
-          version: QrVersions.auto,
-          gapless: false,
-        );
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.blue.shade200),
+      ),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600,
+                    color: Colors.blue.shade700,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: ticketStatusBg(t.status),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: ticketStatusText(t.status),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          QrImageView(data: t.qrCode, version: QrVersions.auto, size: 140),
+          const SizedBox(height: 8),
+          Text(
+            t.qrCode,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey),
+          ),
+        ],
+      ),
+    );
+  }
 
-        // Use higher resolution for better quality
-        final picData = await qrPainter.toImageData(300);
-        if (picData != null) {
-          final bytes = picData.buffer.asUint8List();
-          // Save to temporary file first
-          final tempDir = await path_provider.getTemporaryDirectory();
-          final fileName =
-              '${Transaction.orderId}_${isCompanion ? 'pendamping' : 'tiket'}_${i + 1}.png';
-          final filePath = '${tempDir.path}/$fileName';
-          final file = File(filePath);
-          await file.writeAsBytes(bytes);
-          qrImages.add(XFile(filePath, mimeType: 'image/png'));
-        }
-      }
+  Widget _sendWAButton() {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        icon: const Icon(Icons.send),
+        label: const Text('Kirim QR Available ke WhatsApp'),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.green.shade600,
+          foregroundColor: Colors.white,
+        ),
+        onPressed: _sendAllQRCodesToWhatsApp,
+      ),
+    );
+  }
 
-      if (qrImages.isNotEmpty) {
-        // Share all images at once with descriptive text
-        await Share.shareXFiles(
-          qrImages,
-          text:
-              '🎫 Tiket Event ${Transaction.eventName}\n📋 Order ID: ${Transaction.orderId}\n\nSilakan scan QR code untuk masuk ke event.',
-          subject: 'QR Code Tiket Event',
-        );
+  Future<void> _sendAllQRCodesToWhatsApp() async {
+    final api = context.read<ApiClient>();
 
-        // Clean up temp files
-        for (final image in qrImages) {
-          try {
-            await File(image.path).delete();
-            // ignore: empty_catches
-          } catch (e) {}
-        }
-      } else {
-        // Show error message
-        ScaffoldMessenger.of(
-          // ignore: use_build_context_synchronously
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Gagal membuat QR code')));
-      }
-    } catch (e) {
-      // Fallback: show QR codes in dialog if sharing fails
-      if (e.toString().contains('path_provider') ||
-          e.toString().contains('MissingPluginException')) {
-        // ignore: use_build_context_synchronously
-        _showQRTicketsDialog(context, Transaction);
-      } else {
-        // ignore: use_build_context_synchronously
-        _showQRTicketsDialog(context, Transaction);
-      }
+    // hanya kirim yang available
+    final qrs = _transaction.allTickets
+        .where((t) => t.status == 'available')
+        .map((t) => t.qrCode)
+        .where((qr) => qr.trim().isNotEmpty)
+        .toList();
+
+    if (qrs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tidak ada tiket available untuk dikirim'),
+        ),
+      );
+      return;
     }
+
+    int success = 0;
+    for (final qr in qrs) {
+      try {
+        await api.sendWhatsAppQR(
+          phoneNumber: _transaction.phoneNumber == 'N/A'
+              ? ''
+              : _transaction.phoneNumber,
+          qrData: qr,
+          eventName: _transaction.eventName,
+        );
+        success++;
+      } catch (_) {}
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success == qrs.length
+              ? '✅ Semua QR available terkirim'
+              : '⚠️ $success dari ${qrs.length} QR available terkirim',
+        ),
+      ),
+    );
   }
 }

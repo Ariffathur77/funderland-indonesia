@@ -1,32 +1,207 @@
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class CustomerAuthRepository {
   final ApiClient _apiClient;
+
   static const String _tokenKey = 'customer_auth_token';
   static const String _userDataKey = 'customer_user_data';
 
-  CustomerAuthRepository({required ApiClient apiClient})
+  /// Optional debug flag
+  final bool debug;
+
+  CustomerAuthRepository({required ApiClient apiClient, this.debug = false})
     : _apiClient = apiClient;
 
+  // ===========================================================================
+  // DEBUG
+  // ===========================================================================
+  void _d(String msg) {
+    if (debug) {
+      // ignore: avoid_print
+      print(msg);
+    }
+  }
+
+  // ===========================================================================
+  // JSON HELPERS (robust)
+  // ===========================================================================
+  Map<String, dynamic>? _asMap(dynamic v) {
+    if (v is Map<String, dynamic>) return v;
+    if (v is Map) return Map<String, dynamic>.from(v);
+    return null;
+  }
+
+  List? _asList(dynamic v) {
+    if (v is List) return v;
+    return null;
+  }
+
+  // ===========================================================================
+  // SESSION HELPERS
+  // ===========================================================================
+  Future<void> _saveToken(String token) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tokenKey, token);
+  }
+
+  Future<void> _saveUserJson(Map<String, dynamic> userJson) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_userDataKey, jsonEncode(userJson));
+  }
+
+  Future<void> _saveSessionFromTokenUser({
+    required String token,
+    required Map<String, dynamic> userJson,
+  }) async {
+    await _saveToken(token);
+    await _saveUserJson(userJson);
+  }
+
+  Future<void> _clearSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokenKey);
+    await prefs.remove(_userDataKey);
+  }
+
+  Future<String?> getCustomerToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_tokenKey);
+  }
+
+  // ===========================================================================
+  // PARSING HELPERS
+  // ===========================================================================
+  bool _isSuccess(Map<String, dynamic> root) {
+    final success = root['success'];
+    final status = root['status'];
+
+    if (success == true) return true;
+    if (status == true) return true;
+    if (status is String && status.toLowerCase() == 'success') return true;
+
+    // fallback: kalau ada data/token/user biasanya success
+    if (_extractToken(root) != null) return true;
+    if (_extractUserJson(root) != null) return true;
+
+    return false;
+  }
+
+  String? _extractToken(Map<String, dynamic> root) {
+    final data = _asMap(root['data']);
+
+    final t1 = data?['token'];
+    if (t1 is String && t1.trim().isNotEmpty) return t1.trim();
+
+    final t2 = root['token'];
+    if (t2 is String && t2.trim().isNotEmpty) return t2.trim();
+
+    final t3 = data?['access_token'];
+    if (t3 is String && t3.trim().isNotEmpty) return t3.trim();
+
+    final t4 = root['access_token'];
+    if (t4 is String && t4.trim().isNotEmpty) return t4.trim();
+
+    return null;
+  }
+
+  Map<String, dynamic>? _extractUserJson(Map<String, dynamic> root) {
+    final data = _asMap(root['data']);
+
+    // common: { data: { user: {...} } }
+    final u1 = _asMap(data?['user']);
+    if (u1 != null && u1.isNotEmpty) return u1;
+
+    // alt: { user: {...} }
+    final u2 = _asMap(root['user']);
+    if (u2 != null && u2.isNotEmpty) return u2;
+
+    // alt: data langsung user fields
+    if (data != null) {
+      if (data.containsKey('id') ||
+          data.containsKey('phone') ||
+          data.containsKey('username')) {
+        return data;
+      }
+    }
+
+    // alt: root langsung user fields
+    if (root.containsKey('id') ||
+        root.containsKey('phone') ||
+        root.containsKey('username')) {
+      return root;
+    }
+
+    return null;
+  }
+
+  String _extractMessage(
+    Map<String, dynamic> root, {
+    String fallback = 'Error',
+  }) {
+    final m = root['message'];
+    if (m is String && m.trim().isNotEmpty) return m;
+    if (m is Map) return m.toString();
+    return fallback;
+  }
+
+  // ===========================================================================
+  // AUTH
+  // ===========================================================================
   Future<User> login({required String phone, required String password}) async {
     final response = await _apiClient.post(
       '/customer/auth/login',
       body: {'phone': phone, 'password': password},
+      // login tidak butuh token
     );
-    // Parse the response - it has status, message, data structure
-    if (response is Map<String, dynamic>) {
-      final loginData = response['data'];
-      if (loginData is Map<String, dynamic>) {
-        final loginResponse = LoginResponse.fromJson(response);
-        await _saveSession(loginResponse);
-        return loginResponse.user;
+
+    final root = _asMap(response);
+    if (root == null) {
+      throw Exception('Invalid response format from customer login');
+    }
+
+    if (!_isSuccess(root)) {
+      throw Exception(_extractMessage(root, fallback: 'Customer login failed'));
+    }
+
+    // 1) ambil token
+    final token = _extractToken(root);
+    if (token == null || token.isEmpty) {
+      // fallback: coba parse lewat LoginResponse kalau struktur sesuai
+      try {
+        final lr = LoginResponse.fromJson(root);
+        await _saveSession(lr);
+        // pastikan user valid dari /me
+        final me = await tryAutoLogin();
+        if (me != null) return me;
+        return lr.user;
+      } catch (_) {
+        throw Exception('Token tidak ditemukan pada response login customer');
       }
     }
 
-    throw Exception('Invalid response format from customer login');
+    // 2) simpan token dulu (penting untuk panggil /me)
+    await _saveToken(token);
+
+    // 3) user json kalau ada
+    final userJson = _extractUserJson(root);
+    if (userJson != null && userJson.isNotEmpty) {
+      await _saveUserJson(userJson);
+    }
+
+    // 4) selalu ambil /me agar data user konsisten
+    final me = await tryAutoLogin();
+    if (me != null) return me;
+
+    // fallback terakhir: pakai userJson kalau ada
+    if (userJson != null && userJson.isNotEmpty) {
+      return User.fromJson(userJson);
+    }
+
+    throw Exception('User tidak ditemukan setelah login');
   }
 
   Future<User> register({
@@ -47,43 +222,97 @@ class CustomerAuthRepository {
       },
     );
 
-    // Parse the response - it has status, message, data structure
-    if (response is Map<String, dynamic>) {
-      final loginData = response['data'];
-      if (loginData is Map<String, dynamic>) {
-        final loginResponse = LoginResponse.fromJson(response);
-        await _saveSession(loginResponse);
-        return loginResponse.user;
+    final root = _asMap(response);
+    if (root == null) {
+      throw Exception('Invalid response format from customer register');
+    }
+
+    if (!_isSuccess(root)) {
+      throw Exception(
+        _extractMessage(root, fallback: 'Customer register failed'),
+      );
+    }
+
+    final token = _extractToken(root);
+    if (token == null || token.isEmpty) {
+      // fallback: LoginResponse
+      try {
+        final lr = LoginResponse.fromJson(root);
+        await _saveSession(lr);
+        final me = await tryAutoLogin();
+        if (me != null) return me;
+        return lr.user;
+      } catch (_) {
+        throw Exception(
+          'Token tidak ditemukan pada response register customer',
+        );
       }
     }
 
-    throw Exception('Invalid response format from customer register');
+    // simpan token dulu
+    await _saveToken(token);
+
+    final userJson = _extractUserJson(root);
+    if (userJson != null && userJson.isNotEmpty) {
+      await _saveUserJson(userJson);
+    }
+
+    // selalu fetch /me
+    final me = await tryAutoLogin();
+    if (me != null) return me;
+
+    if (userJson != null && userJson.isNotEmpty) {
+      return User.fromJson(userJson);
+    }
+
+    throw Exception('User tidak ditemukan setelah register');
   }
 
+  /// Auto-login: token ada → GET /customer/auth/me (pakai customer token)
   Future<User?> tryAutoLogin() async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString(_tokenKey);
-    if (token == null) return null;
+    if (token == null || token.trim().isEmpty) return null;
+
     try {
-      // Add timeout to prevent hanging
-      final response = await _apiClient
-          .get(
-            '/customer/auth/me',
-            useCustomerToken: true,
-          ) // Use customer-specific endpoint for auto-login
-          .timeout(
-            const Duration(seconds: 8),
-            onTimeout: () {
-              throw Exception("Customer auto-login timeout");
-            },
-          );
-      final user =
-          response is Map<String, dynamic> && response.containsKey('data')
-          ? User.fromJson(response['data'])
-          : User.fromJson(response);
-      await prefs.setString(_userDataKey, jsonEncode(user.toJson()));
-      return user;
+      final response = await _apiClient.get(
+        '/customer/auth/me',
+        useCustomerToken: true,
+      );
+
+      final root = _asMap(response);
+      if (root == null) {
+        await _clearSession();
+        return null;
+      }
+
+      // /me bisa: {data:{...user...}} atau {...user...} atau {data:{user:{...}}}
+      Map<String, dynamic>? userJson;
+
+      final data = _asMap(root['data']);
+      if (data != null) {
+        // data.user
+        final u = _asMap(data['user']);
+        if (u != null && u.isNotEmpty) {
+          userJson = u;
+        } else if (data.containsKey('id') ||
+            data.containsKey('phone') ||
+            data.containsKey('username')) {
+          userJson = data;
+        }
+      }
+
+      userJson ??= _extractUserJson(root);
+
+      if (userJson == null || userJson.isEmpty) {
+        await _clearSession();
+        return null;
+      }
+
+      await _saveUserJson(userJson);
+      return User.fromJson(userJson);
     } catch (e) {
+      _d('tryAutoLogin error: $e');
       await _clearSession();
       return null;
     }
@@ -91,44 +320,51 @@ class CustomerAuthRepository {
 
   Future<void> logout() async {
     try {
-      // Try to call customer logout API
-      await _apiClient.post('/customer/auth/logout', body: {});
-    } catch (e) {
-      // Ignore error from API, proceed with local cleanup
+      await _apiClient.post(
+        '/customer/auth/logout',
+        body: {},
+        useCustomerToken: true, // ✅ penting
+      );
+    } catch (_) {
+      // ignore
     } finally {
-      // Always clear local session
       await _clearSession();
     }
-  }
-
-  Future<void> _saveSession(LoginResponse loginResponse) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_tokenKey, loginResponse.token);
-    await prefs.setString(
-      _userDataKey,
-      jsonEncode(loginResponse.user.toJson()),
-    );
-  }
-
-  Future<void> _clearSession() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_tokenKey);
-    await prefs.remove(_userDataKey);
   }
 
   Future<User?> getCurrentUser() async {
     final prefs = await SharedPreferences.getInstance();
     final userData = prefs.getString(_userDataKey);
-    if (userData == null) return null;
+
+    if (userData == null || userData.trim().isEmpty) {
+      // auto repair: kalau token ada tapi user kosong, coba /me
+      final token = prefs.getString(_tokenKey);
+      if (token != null && token.trim().isNotEmpty) {
+        return await tryAutoLogin();
+      }
+      return null;
+    }
 
     try {
-      final userJson = jsonDecode(userData);
-      return User.fromJson(userJson);
-    } catch (e) {
+      final decoded = jsonDecode(userData);
+      final m = _asMap(decoded);
+      if (m == null) return null;
+      return User.fromJson(m);
+    } catch (_) {
       return null;
     }
   }
 
+  Future<void> _saveSession(LoginResponse loginResponse) async {
+    await _saveSessionFromTokenUser(
+      token: loginResponse.token,
+      userJson: loginResponse.user.toJson(),
+    );
+  }
+
+  // ===========================================================================
+  // CHANGE PASSWORD
+  // ===========================================================================
   Future<void> changePassword({
     required String oldPassword,
     required String newPassword,
@@ -142,155 +378,167 @@ class CustomerAuthRepository {
           'new_password': newPassword,
           'confirm_new_password': confirmNewPassword,
         },
+        useCustomerToken: true, // ✅ penting
       );
-      // Check if response indicates success
-      if (response is Map<String, dynamic>) {
-        final status = response['status'];
-        final message = response['message'];
 
-        if (status == 'success' || status == true) {
-          return;
-        } else {
-          final errorMessage = message ?? 'Failed to change customer password';
-          throw Exception(errorMessage);
-        }
-      } else {
-        throw Exception(
-          'Invalid response format from customer change password server',
-        );
+      final root = _asMap(response);
+      if (root == null) {
+        throw Exception('Invalid response format from change password');
       }
+
+      if (_isSuccess(root)) return;
+
+      throw Exception(
+        _extractMessage(root, fallback: 'Failed to change password'),
+      );
     } catch (e) {
-      // If it's an ApiException from the API client, extract the message
       if (e is ApiException) {
-        final errorMessage = e.message;
-        throw Exception(errorMessage);
+        throw Exception(e.message);
       }
-
-      // Re-throw other exceptions
       rethrow;
     }
   }
 
-  /// Mengirim QR code tiket melalui WhatsApp menggunakan endpoint yang benar
+  // ===========================================================================
+  // WHATSAPP SEND
+  // ===========================================================================
+  /// Default `useCustomerToken=false` karena endpoint gateway seringnya staff/admin.
+  /// Kalau endpoint /send-message kamu customer-protected, panggil dengan useCustomerToken:true.
   Future<Map<String, dynamic>> sendTicketBarcodeViaWhatsApp({
     required String transactionId,
     required String customerPhone,
     required String barcodeMessage,
+    bool useCustomerToken = false,
   }) async {
-    try {
-      // Gunakan endpoint yang sudah diperbaiki backend: /send-message dengan qrCode parameter
-      final response = await _apiClient.post(
-        '/send-message',
-        body: {
-          'number': customerPhone,
-          'message': barcodeMessage, // Event name as caption
-          'qrCode': transactionId, // Send transaction ID as QR code data
-        },
-      );
+    final response = await _apiClient.post(
+      '/send-message',
+      body: {
+        'number': customerPhone,
+        'message': barcodeMessage,
+        'qrCode': transactionId,
+      },
+      useCustomerToken: useCustomerToken,
+    );
 
-      return response;
-    } catch (e) {
-      rethrow;
+    final root = _asMap(response);
+    if (root == null) {
+      throw Exception('Invalid response format from /send-message');
     }
+    return root;
   }
 
-  // Customer Transactions methods - using dedicated /customer/transactions endpoint
+  // ===========================================================================
+  // CUSTOMER TRANSACTIONS
+  // ===========================================================================
   Future<List<Map<String, dynamic>>> getCustomerTransactions({
     String? searchQuery,
     DateTime? startDate,
     DateTime? endDate,
   }) async {
-    try {
-      final response = await _apiClient.get(
-        '/customer/transactions',
-        useCustomerToken: true,
-        queryParameters: {
-          if (searchQuery != null && searchQuery.isNotEmpty)
-            'search': searchQuery,
-          if (startDate != null)
-            'start_date': startDate.toIso8601String().split('T')[0],
-          if (endDate != null)
-            'end_date': endDate.toIso8601String().split('T')[0],
-        },
-      );
-      List<Map<String, dynamic>> transactions = [];
-      if (response is Map<String, dynamic>) {
-        // Check for success field first (standard backend format)
-        final success = response['success'];
-        final status = response['status'];
+    final response = await _apiClient.get(
+      '/customer/transactions',
+      useCustomerToken: true,
+      queryParameters: {
+        if (searchQuery != null && searchQuery.trim().isNotEmpty)
+          'search': searchQuery.trim(),
+        if (startDate != null)
+          'start_date': startDate.toIso8601String().split('T')[0],
+        if (endDate != null)
+          'end_date': endDate.toIso8601String().split('T')[0],
+      },
+    );
 
-        if (success == true || status == 'success') {
-          if (response.containsKey('data')) {
-            final data = response['data'];
-            if (data is List) {
-              transactions = data
-                  .map((item) => item as Map<String, dynamic>)
-                  .toList();
-            } else if (data is Map<String, dynamic> &&
-                data.containsKey('transactions')) {
-              // Handle nested structure: data.transactions
-              final nestedTransactions = data['transactions'];
-              if (nestedTransactions is List) {
-                transactions = nestedTransactions
-                    .map((item) => item as Map<String, dynamic>)
-                    .toList();
-              }
-            } else {}
-          } else {}
-        } else {
-          final message = response['message'] ?? 'Unknown error';
-          throw Exception('API Error: $message');
+    final out = <Map<String, dynamic>>[];
+
+    // 1) response map: {data:[...]} atau {data:{transactions:[...]}}
+    final root = _asMap(response);
+    if (root != null) {
+      if (!_isSuccess(root)) {
+        throw Exception(_extractMessage(root, fallback: 'API Error'));
+      }
+
+      final data = root['data'];
+
+      final listA = _asList(data);
+      if (listA != null) {
+        for (final item in listA) {
+          final m = _asMap(item);
+          if (m != null) out.add(m);
         }
-      } else if (response is List) {
-        transactions = response
-            .map((item) => item as Map<String, dynamic>)
-            .toList();
-      } else {}
+        _d('CustomerTransactions: ${out.length} items (data list)');
+        return out;
+      }
 
-      if (transactions.isNotEmpty) {
-      } else {}
+      final dataMap = _asMap(data);
+      if (dataMap != null) {
+        final nested = _asList(dataMap['transactions']);
+        if (nested != null) {
+          for (final item in nested) {
+            final m = _asMap(item);
+            if (m != null) out.add(m);
+          }
+          _d('CustomerTransactions: ${out.length} items (data.transactions)');
+          return out;
+        }
+      }
 
-      return transactions;
-    } catch (e) {
-      rethrow;
+      // kalau tidak ada list di data, bisa jadi backend return list langsung tapi dibungkus aneh
+      _d('CustomerTransactions: no list found in map response');
+      return out;
     }
+
+    // 2) response list langsung
+    final listRoot = _asList(response);
+    if (listRoot != null) {
+      for (final item in listRoot) {
+        final m = _asMap(item);
+        if (m != null) out.add(m);
+      }
+      _d('CustomerTransactions: ${out.length} items (root list)');
+      return out;
+    }
+
+    throw Exception('Invalid response format for customer transactions');
   }
 
   Future<Map<String, dynamic>> getCustomerTransactionById(
     String transactionId,
   ) async {
+    // 1) coba endpoint detail
     try {
-      // Use the dedicated /customer/transactions/<id> endpoint for customer transaction details
-      String apiEndpoint = '/customer/transactions/$transactionId';
-
       final response = await _apiClient.get(
-        apiEndpoint,
+        '/customer/transactions/$transactionId',
         useCustomerToken: true,
       );
 
-      if (response is Map<String, dynamic>) {
-        // Check for success field first (standard backend format)
-        final success = response['success'];
-        final status = response['status'];
-
-        if (success == true || status == 'success') {
-          if (response.containsKey('data')) {
-            final data = response['data'];
-            if (data is Map<String, dynamic>) {
-              return data;
-            }
-          } else {
-            return response;
-          }
-        } else {
-          final message = response['message'] ?? 'Unknown error';
-          throw Exception('API Error: $message');
+      final root = _asMap(response);
+      if (root != null) {
+        if (!_isSuccess(root)) {
+          throw Exception(_extractMessage(root, fallback: 'API Error'));
         }
-      }
 
-      throw Exception('Invalid response format for transaction detail');
+        // common: {data:{...}}
+        final data = _asMap(root['data']);
+        if (data != null && data.isNotEmpty) return data;
+
+        // sometimes return object directly
+        if (root.containsKey('id')) return root;
+      }
     } catch (e) {
-      rethrow;
+      _d('Detail endpoint failed, fallback list. err=$e');
     }
+
+    // 2) fallback: cari dari list (sering list berisi nested tickets)
+    final list = await getCustomerTransactions();
+    for (final item in list) {
+      final id = item['id']?.toString();
+      final orderId = item['order_id']?.toString();
+
+      if (id == transactionId || orderId == transactionId) {
+        return item;
+      }
+    }
+
+    throw Exception('Transaksi tidak ditemukan');
   }
 }

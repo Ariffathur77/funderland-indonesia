@@ -270,6 +270,9 @@ class _EventFormState extends State<EventForm> {
       listeners: [
         BlocListener<CategoryBloc, EventCategoryState>(
           listener: (context, state) {
+            if (state is CategoryInitial) {
+              context.read<CategoryBloc>().add(FetchCategories());
+            }
             if (!_isEditMode &&
                 _selectedCategoryId == null &&
                 state is CategoryLoaded &&
@@ -282,6 +285,9 @@ class _EventFormState extends State<EventForm> {
         ),
         BlocListener<EventLocationBloc, EventLocationState>(
           listener: (context, state) {
+            if (state is LocationInitial) {
+              context.read<EventLocationBloc>().add(FetchLocations());
+            }
             if (!_isEditMode &&
                 _selectedLocationId == null &&
                 state is LocationLoaded &&
@@ -289,6 +295,13 @@ class _EventFormState extends State<EventForm> {
               setState(() {
                 _selectedLocationId = state.locations.first.id;
               });
+            }
+          },
+        ),
+        BlocListener<DeviceBloc, DeviceState>(
+          listener: (context, state) {
+            if (state is DeviceInitial) {
+              context.read<DeviceBloc>().add(FetchDevices());
             }
           },
         ),
@@ -378,14 +391,10 @@ class _EventFormState extends State<EventForm> {
                       ),
                       child: Row(
                         children: [
-                          Shimmer.fromColors(
-                            baseColor: Colors.grey[300]!,
-                            highlightColor: Colors.grey[100]!,
-                            child: Icon(
-                              Icons.info_outline,
-                              color: Colors.blue.shade600,
-                              size: 20,
-                            ),
+                          Icon(
+                            Icons.info_outline,
+                            color: Colors.blue.shade600,
+                            size: 20,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -440,11 +449,7 @@ class _EventFormState extends State<EventForm> {
                     ),
 
                   OutlinedButton.icon(
-                    icon: Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: const Icon(Icons.image),
-                    ),
+                    icon: const Icon(Icons.image),
                     label: const Text("Pilih Banner"),
                     onPressed: _pickImage,
                     style: OutlinedButton.styleFrom(
@@ -509,11 +514,7 @@ class _EventFormState extends State<EventForm> {
             : [],
         decoration: InputDecoration(
           labelText: label,
-          prefixIcon: Shimmer.fromColors(
-            baseColor: Colors.grey[300]!,
-            highlightColor: Colors.grey[100]!,
-            child: Icon(icon),
-          ),
+          prefixIcon: Icon(icon, color: Colors.grey.shade600),
           prefixText: isNumber ? "Rp " : null,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           filled: true,
@@ -543,11 +544,7 @@ class _EventFormState extends State<EventForm> {
           ),
           child: Row(
             children: [
-              Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Icon(Icons.calendar_today, color: Colors.grey.shade600),
-              ),
+              Icon(Icons.calendar_today, color: Colors.grey.shade600),
               const SizedBox(width: 12),
               Text(
                 date != null
@@ -574,11 +571,7 @@ class _EventFormState extends State<EventForm> {
               initialValue: _selectedCategoryId,
               decoration: InputDecoration(
                 labelText: "Kategori",
-                prefixIcon: Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: const Icon(Icons.category),
-                ),
+                prefixIcon: const Icon(Icons.category),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -614,11 +607,7 @@ class _EventFormState extends State<EventForm> {
               initialValue: _selectedLocationId,
               decoration: InputDecoration(
                 labelText: "Lokasi",
-                prefixIcon: Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: const Icon(Icons.location_on),
-                ),
+                prefixIcon: const Icon(Icons.location_on),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),

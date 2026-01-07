@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -174,7 +175,16 @@ class CustomAppBar extends StatelessWidget {
       titleSpacing: 0, // biar padding lebih presisi
       title: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 8.0),
-        child: Image.network(Gambar.bg, height: 30),
+        child: CachedNetworkImage(
+          imageUrl: Gambar.logo,
+          height: 30,
+          placeholder: (context, url) => const SizedBox(
+            width: 30,
+            height: 30,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          errorWidget: (context, url, error) => const Icon(Icons.broken_image),
+        ),
       ),
       centerTitle: screenWidth < 800 ? true : false,
       actions: screenWidth >= 800
@@ -266,7 +276,17 @@ class DrawerMenu extends StatelessWidget {
         children: [
           DrawerHeader(
             decoration: BoxDecoration(color: Colors.white),
-            child: Image.network(Gambar.bg),
+            // child: Image.network(Gambar.bg),
+            child: CachedNetworkImage(
+              imageUrl: Gambar.logo,
+              placeholder: (context, url) => const SizedBox(
+                width: 30,
+                height: 30,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              errorWidget: (context, url, error) =>
+                  const Icon(Icons.broken_image),
+            ),
           ),
           // Hubungkan setiap ListTile dengan fungsi onTap yang sesuai
           ListTile(
@@ -369,7 +389,7 @@ class Home extends StatelessWidget {
       height: (w > 1024) ? h * 1 : h * 1,
       decoration: BoxDecoration(
         image: DecorationImage(
-          image: AssetImage(Gambar.bgLp),
+          image: CachedNetworkImageProvider(Gambar.bg),
           fit: BoxFit.cover,
         ),
       ),
@@ -420,7 +440,7 @@ class Home extends StatelessWidget {
       height: (w > 1024) ? h * 1 : h * 1,
       decoration: BoxDecoration(
         image: DecorationImage(
-          image: AssetImage(Gambar.bgLp),
+          image: CachedNetworkImageProvider(Gambar.bg),
           fit: BoxFit.cover,
         ),
       ),
@@ -612,7 +632,14 @@ class SiapaKami extends StatelessWidget {
   Widget _buildImageContent(BuildContext context) {
     return ClipPath(
       clipper: BlobClipper(), // Menggunakan clipper yang sudah kita buat
-      child: Image.network(Gambar.gambar1, height: 400, fit: BoxFit.cover),
+      child: CachedNetworkImage(
+        imageUrl: Gambar.tz8,
+        height: 400,
+        fit: BoxFit.cover,
+        placeholder: (context, url) => const CircularProgressIndicator(),
+        errorWidget: (context, url, error) =>
+            const Icon(Icons.broken_image_outlined),
+      ),
     );
   }
 }
@@ -638,7 +665,13 @@ class ServiceCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Image.network(imagePath, height: 120, width: 120),
+          CachedNetworkImage(
+            imageUrl: imagePath,
+            height: 120,
+            width: 120,
+            placeholder: (context, url) => const CircularProgressIndicator(),
+            errorWidget: (context, url, error) => const Icon(Icons.error),
+          ),
           const SizedBox(height: 16),
           Text(
             title,
@@ -691,7 +724,9 @@ class Pelayanan extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         image: DecorationImage(
-          image: AssetImage(Gambar.bgLp1), // Pastikan path ini benar
+          image: CachedNetworkImageProvider(
+            Gambar.bg2,
+          ), // Pastikan path ini benar
           fit: BoxFit.cover,
         ),
       ),
@@ -749,25 +784,25 @@ class Pelayanan extends StatelessWidget {
               childAspectRatio: 1.2,
               children: const [
                 ServiceCard(
-                  imagePath: Gambar.ic,
+                  imagePath: Gambar.balon,
                   title: 'Event Yang Tak Terlupakan',
                   description:
                       'Kami ciptakan event spektakuler untuk setiap\nkesempatan, memastikan momen yang tak\nterlupakan untuk Anda.',
                 ),
                 ServiceCard(
-                  imagePath: Gambar.ic1,
+                  imagePath: Gambar.wahana,
                   title: 'Taman Bermain Kreatif',
                   description:
                       'Temukan taman bermain kreatif kami, dilengkapi\ndengan permainan untuk segala usia dan minat.',
                 ),
                 ServiceCard(
-                  imagePath: Gambar.ic2,
+                  imagePath: Gambar.dino,
                   title: 'Sensasi Showcase Beragam',
                   description:
                       'Telusuri showcase yang menakjubkan dengan replika\ndinosaurus, animatronik, dan interaksi hewan eksotis\nyang mendidik.',
                 ),
                 ServiceCard(
-                  imagePath: Gambar.ic3,
+                  imagePath: Gambar.love,
                   title: 'Pelayanan Profesional',
                   description:
                       'Tim kami siap membantu merencanakan dan\nmelaksanakan setiap detail event Anda dengan\npelayanan ramah dan profesional.',
@@ -788,9 +823,7 @@ class Pelayanan extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 60),
       decoration: BoxDecoration(
         image: DecorationImage(
-          image: AssetImage(
-            Gambar.bgLp1,
-          ), // Ganti dengan background yang sesuai
+          image: AssetImage(Gambar.bg2), // Ganti dengan background yang sesuai
           fit: BoxFit.cover,
         ),
       ),
@@ -833,28 +866,28 @@ class Pelayanan extends StatelessWidget {
           const SizedBox(height: 60),
           // Kartu disusun secara vertikal di mobile
           const ServiceCard(
-            imagePath: Gambar.ic,
+            imagePath: Gambar.balon,
             title: 'Event Yang Tak Terlupakan',
             description:
                 'Kami ciptakan event spektakuler untuk setiap kesempatan, memastikan momen yang tak terlupakan untuk Anda.',
           ),
           const SizedBox(height: 40),
           const ServiceCard(
-            imagePath: Gambar.ic1,
+            imagePath: Gambar.wahana,
             title: 'Taman Bermain Kreatif',
             description:
                 'Temukan taman bermain kreatif kami, dilengkapi dengan permainan untuk segala usia dan minat.',
           ),
           const SizedBox(height: 40),
           const ServiceCard(
-            imagePath: Gambar.ic2,
+            imagePath: Gambar.dino,
             title: 'Sensasi Showcase Beragam',
             description:
                 'Telusuri showcase yang menakjubkan dengan replika dinosaurus, animatronik, dan interaksi hewan eksotis yang mendidik.',
           ),
           const SizedBox(height: 40),
           const ServiceCard(
-            imagePath: Gambar.ic3,
+            imagePath: Gambar.love,
             title: 'Pelayanan Profesional',
             description:
                 'Tim kami siap membantu merencanakan dan melaksanakan setiap detail event Anda dengan pelayanan ramah dan profesional.',
@@ -868,14 +901,14 @@ class Pelayanan extends StatelessWidget {
 // Portofolio 1
 class PortfolioSectionDinoLand extends StatelessWidget {
   final List<String> portfolioImages = const [
-    Gambar.gambar3,
-    Gambar.gambar4,
-    Gambar.gambar5,
-    Gambar.gambar6,
-    Gambar.gambar7,
-    Gambar.gambar8,
-    Gambar.gambar9,
-    Gambar.gambar10,
+    Gambar.dl1,
+    Gambar.dl2,
+    Gambar.dl3,
+    Gambar.dl4,
+    Gambar.dl5,
+    Gambar.dl6,
+    Gambar.dl7,
+    Gambar.dl8,
   ];
 
   const PortfolioSectionDinoLand({super.key});
@@ -926,10 +959,13 @@ class PortfolioSectionDinoLand extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 32),
-          Image.network(
-            Gambar.gambar2, // Ganti dengan path logo Anda
+          CachedNetworkImage(
+            imageUrl: Gambar.dinoland,
             height: 130,
+            placeholder: (context, url) => const CircularProgressIndicator(),
+            errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
+
           const SizedBox(height: 40),
 
           // 3. GridView yang sudah dimodifikasi
@@ -951,10 +987,16 @@ class PortfolioSectionDinoLand extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Container(color: Colors.white),
+                  child: CachedNetworkImage(
+                    imageUrl: portfolioImages[index],
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Container(color: Colors.white),
+                    ),
+                    errorWidget: (context, url, error) =>
+                        const Icon(Icons.error),
                   ),
                 );
               },
@@ -969,14 +1011,14 @@ class PortfolioSectionDinoLand extends StatelessWidget {
 // Portofolio 2
 class PortfolioSectionHelloFarm extends StatelessWidget {
   final List<String> portfolioImages = const [
-    Gambar.gambar12,
-    Gambar.gambar13,
-    Gambar.gambar14,
-    Gambar.gambar15,
-    Gambar.gambar16,
-    Gambar.gambar17,
-    Gambar.gambar18,
-    Gambar.gambar19,
+    Gambar.hf1,
+    Gambar.hf2,
+    Gambar.hf3,
+    Gambar.hf4,
+    Gambar.hf5,
+    Gambar.hf6,
+    Gambar.hf7,
+    Gambar.hf8,
   ];
 
   const PortfolioSectionHelloFarm({super.key});
@@ -997,9 +1039,11 @@ class PortfolioSectionHelloFarm extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.network(
-            Gambar.gambar11, // Ganti dengan path logo Anda
+          CachedNetworkImage(
+            imageUrl: Gambar.helloFarm,
             height: 130,
+            placeholder: (context, url) => const CircularProgressIndicator(),
+            errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
           const SizedBox(height: 40),
 
@@ -1022,10 +1066,16 @@ class PortfolioSectionHelloFarm extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Container(color: Colors.white),
+                  child: CachedNetworkImage(
+                    imageUrl: portfolioImages[index],
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Container(color: Colors.white),
+                    ),
+                    errorWidget: (context, url, error) =>
+                        const Icon(Icons.error),
                   ),
                 );
               },
@@ -1040,14 +1090,14 @@ class PortfolioSectionHelloFarm extends StatelessWidget {
 // Portofolio 3
 class PortfolioSectionSnowLand extends StatelessWidget {
   final List<String> portfolioImages = const [
-    Gambar.gambar21,
-    Gambar.gambar22,
-    Gambar.gambar23,
-    Gambar.gambar24,
-    Gambar.gambar25,
-    Gambar.gambar26,
-    Gambar.gambar27,
-    Gambar.gambar28,
+    Gambar.sl1,
+    Gambar.sl2,
+    Gambar.sl3,
+    Gambar.sl4,
+    Gambar.sl5,
+    Gambar.sl6,
+    Gambar.sl6,
+    Gambar.sl7,
   ];
 
   const PortfolioSectionSnowLand({super.key});
@@ -1068,9 +1118,11 @@ class PortfolioSectionSnowLand extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.network(
-            Gambar.gambar20, // Ganti dengan path logo Anda
+          CachedNetworkImage(
+            imageUrl: Gambar.snowLand,
             height: 130,
+            placeholder: (context, url) => const CircularProgressIndicator(),
+            errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
           const SizedBox(height: 40),
 
@@ -1093,10 +1145,16 @@ class PortfolioSectionSnowLand extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Container(color: Colors.white),
+                  child: CachedNetworkImage(
+                    imageUrl: portfolioImages[index],
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Container(color: Colors.white),
+                    ),
+                    errorWidget: (context, url, error) =>
+                        const Icon(Icons.error),
                   ),
                 );
               },
@@ -1111,14 +1169,14 @@ class PortfolioSectionSnowLand extends StatelessWidget {
 // Portofolio 4
 class PortfolioSectionTropicalZoo extends StatelessWidget {
   final List<String> portfolioImages = const [
-    Gambar.gambar30,
-    Gambar.gambar31,
-    Gambar.gambar32,
-    Gambar.gambar33,
-    Gambar.gambar34,
-    Gambar.gambar35,
-    Gambar.gambar36,
-    Gambar.gambar37,
+    Gambar.tz1,
+    Gambar.tz2,
+    Gambar.tz3,
+    Gambar.tz4,
+    Gambar.tz5,
+    Gambar.tz6,
+    Gambar.tz7,
+    Gambar.tz8,
   ];
 
   const PortfolioSectionTropicalZoo({super.key});
@@ -1139,9 +1197,11 @@ class PortfolioSectionTropicalZoo extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.network(
-            Gambar.gambar29, // Ganti dengan path logo Anda
+          CachedNetworkImage(
+            imageUrl: Gambar.tropicalZoo,
             height: 130,
+            placeholder: (context, url) => const CircularProgressIndicator(),
+            errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
           const SizedBox(height: 40),
 
@@ -1164,10 +1224,16 @@ class PortfolioSectionTropicalZoo extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Container(color: Colors.white),
+                  child: CachedNetworkImage(
+                    imageUrl: portfolioImages[index],
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Container(color: Colors.white),
+                    ),
+                    errorWidget: (context, url, error) =>
+                        const Icon(Icons.error),
                   ),
                 );
               },
@@ -1182,14 +1248,14 @@ class PortfolioSectionTropicalZoo extends StatelessWidget {
 // Portofolio 5
 class PortfolioSectionJungleZoo extends StatelessWidget {
   final List<String> portfolioImages = const [
-    Gambar.gambar39,
-    Gambar.gambar40,
-    Gambar.gambar41,
-    Gambar.gambar42,
-    Gambar.gambar43,
-    Gambar.gambar44,
-    Gambar.gambar45,
-    Gambar.gambar46,
+    Gambar.jz1,
+    Gambar.jz2,
+    Gambar.jz3,
+    Gambar.jz4,
+    Gambar.jz5,
+    Gambar.jz6,
+    Gambar.jz7,
+    Gambar.jz8,
   ];
 
   const PortfolioSectionJungleZoo({super.key});
@@ -1210,9 +1276,11 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.network(
-            Gambar.gambar38, // Ganti dengan path logo Anda
+          CachedNetworkImage(
+            imageUrl: Gambar.jungleZoo,
             height: 130,
+            placeholder: (context, url) => const CircularProgressIndicator(),
+            errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
           const SizedBox(height: 40),
 
@@ -1235,10 +1303,16 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Container(color: Colors.white),
+                  child: CachedNetworkImage(
+                    imageUrl: portfolioImages[index],
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Container(color: Colors.white),
+                    ),
+                    errorWidget: (context, url, error) =>
+                        const Icon(Icons.error),
                   ),
                 );
               },
@@ -1253,14 +1327,14 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
 // Portofolio 6
 class PortfolioSectionTropicalLand extends StatelessWidget {
   final List<String> portfolioImages = const [
-    Gambar.gambar48,
-    Gambar.gambar49,
-    Gambar.gambar50,
-    Gambar.gambar51,
-    Gambar.gambar52,
-    Gambar.gambar53,
-    Gambar.gambar54,
-    Gambar.gambar55,
+    Gambar.tl1,
+    Gambar.tl2,
+    Gambar.tl3,
+    Gambar.tl4,
+    Gambar.tl5,
+    Gambar.tl6,
+    Gambar.tl7,
+    Gambar.tl8,
   ];
 
   const PortfolioSectionTropicalLand({super.key});
@@ -1281,9 +1355,11 @@ class PortfolioSectionTropicalLand extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.network(
-            Gambar.gambar47, // Ganti dengan path logo Anda
+          CachedNetworkImage(
+            imageUrl: Gambar.tropicalLand,
             height: 130,
+            placeholder: (context, url) => const CircularProgressIndicator(),
+            errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
           const SizedBox(height: 40),
 
@@ -1306,10 +1382,16 @@ class PortfolioSectionTropicalLand extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Container(color: Colors.white),
+                  child: CachedNetworkImage(
+                    imageUrl: portfolioImages[index],
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Container(color: Colors.white),
+                    ),
+                    errorWidget: (context, url, error) =>
+                        const Icon(Icons.error),
                   ),
                 );
               },
@@ -1324,14 +1406,14 @@ class PortfolioSectionTropicalLand extends StatelessWidget {
 // Portofolio 7
 class PortfolioSectionDinoFriends extends StatelessWidget {
   final List<String> portfolioImages = const [
-    Gambar.gambar57,
-    Gambar.gambar58,
-    Gambar.gambar59,
-    Gambar.gambar60,
-    Gambar.gambar61,
-    Gambar.gambar62,
-    Gambar.gambar63,
-    Gambar.gambar64,
+    Gambar.df1,
+    Gambar.df2,
+    Gambar.df3,
+    Gambar.df4,
+    Gambar.df5,
+    Gambar.df6,
+    Gambar.df7,
+    Gambar.df8,
   ];
 
   const PortfolioSectionDinoFriends({super.key});
@@ -1352,9 +1434,11 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(height: 32),
-          Image.network(
-            Gambar.gambar56, // Ganti dengan path logo Anda
+          CachedNetworkImage(
+            imageUrl: Gambar.dinoFriend,
             height: 130,
+            placeholder: (context, url) => const CircularProgressIndicator(),
+            errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
           const SizedBox(height: 40),
 
@@ -1377,10 +1461,16 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
               itemBuilder: (context, index) {
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(8.0),
-                  child: Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Container(color: Colors.white),
+                  child: CachedNetworkImage(
+                    imageUrl: portfolioImages[index],
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: Container(color: Colors.white),
+                    ),
+                    errorWidget: (context, url, error) =>
+                        const Icon(Icons.error),
                   ),
                 );
               },
@@ -1470,10 +1560,15 @@ class PersebaranSection extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 60),
-          Shimmer.fromColors(
-            baseColor: Colors.grey[300]!,
-            highlightColor: Colors.grey[100]!,
-            child: Container(color: Colors.white),
+          CachedNetworkImage(
+            imageUrl: Gambar.peta,
+            fit: BoxFit.contain,
+            placeholder: (context, url) => Shimmer.fromColors(
+              baseColor: Colors.grey[300]!,
+              highlightColor: Colors.grey[100]!,
+              child: Container(color: Colors.white),
+            ),
+            errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
           Container(
             width: double.infinity,
@@ -1592,10 +1687,7 @@ class PersebaranSection extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 40),
-          Image.network(
-            Gambar.gambar65Peta, // Pastikan path ini benar
-            fit: BoxFit.contain,
-          ),
+          CachedNetworkImage(imageUrl: Gambar.peta, fit: BoxFit.contain),
           Container(
             width: double.infinity,
             color: const Color(0xFF3B2F5C), // Warna latar belakang ungu tua
@@ -1686,14 +1778,22 @@ class _ContactSectionState extends State<ContactSection> {
   void initState() {
     super.initState();
 
-    // WebView initialization is handled automatically by the plugin
-    // Only initialize WebViewController for non-web platforms
-    if (!kIsWeb) {
-      _controller = WebViewController();
-      if (Platform.isIOS || Platform.isAndroid) {
+    // Initialize WebViewController safely
+    _initializeWebView();
+  }
+
+  Future<void> _initializeWebView() async {
+    // Only initialize WebViewController for platforms that support it
+    if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
+      try {
+        _controller = WebViewController();
         _controller!.setJavaScriptMode(JavaScriptMode.unrestricted);
+        await _controller!.loadRequest(Uri.parse(_mapUrl));
+      } catch (e) {
+        // Handle WebView initialization error gracefully
+        debugPrint('WebView initialization failed: $e');
+        _controller = null;
       }
-      _controller!.loadRequest(Uri.parse(_mapUrl));
     }
   }
 
@@ -1725,13 +1825,37 @@ class _ContactSectionState extends State<ContactSection> {
   Widget _buildMapWidget() {
     if (kIsWeb) {
       return MapIframe(mapUrl: _mapUrl);
-    } else if (Platform.isIOS || Platform.isWindows) {
-      return _controller != null
-          ? WebViewWidget(controller: _controller!)
-          : const SizedBox.shrink();
-    } else if (Platform.isAndroid) {
-      // For Android, show a static map image instead of WebView
-      // since Google Maps embed requires iframe which WebView doesn't support well
+    } else if (Platform.isIOS) {
+      if (_controller != null) {
+        return WebViewWidget(controller: _controller!);
+      } else {
+        // Show loading or fallback while WebView initializes
+        return Container(
+          color: Colors.grey[200],
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  Colors.orange.shade600,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Memuat peta...',
+                style: GoogleFonts.openSans(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.grey[700],
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+    } else if (Platform.isAndroid || Platform.isWindows) {
+      // For Android and Windows, show a static map image instead of WebView
+      // since Google Maps embed requires iframe which WebView doesn't support well on these platforms
       return Container(
         color: Colors.grey[200],
         child: Column(
@@ -2072,7 +2196,7 @@ class FinalFooterSection extends StatelessWidget {
             ),
             HoverIconButton(
               onPressed: () => _launchUrl('https://www.tiktok.com/@yourpage'),
-              icon: Image.network(Gambar.tiktok, height: 26),
+              icon: CachedNetworkImage(imageUrl: Gambar.tiktok, height: 26),
             ),
           ],
         ),
@@ -2130,7 +2254,7 @@ class FinalFooterSection extends StatelessWidget {
             ),
             HoverIconButton(
               onPressed: () => _launchUrl('https://www.tiktok.com/@yourpage'),
-              icon: Image.network(Gambar.tiktok, height: 24),
+              icon: CachedNetworkImage(imageUrl: Gambar.tiktok, height: 24),
               // Properti defaultColor dan hoverColor dihapus
             ),
           ],

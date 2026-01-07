@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 import 'package:funderland_indonesia/models/event_category.dart';
 import 'package:funderland_indonesia/repositories/event_category_repository.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shimmer/shimmer.dart';
 
 // Widget utama untuk Kategori Event
 class KategoriEventContent extends StatefulWidget {
@@ -105,7 +104,324 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final bool isMobile = constraints.maxWidth < 600;
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header shimmer
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Colors.white, Colors.blue.shade50],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.blue.withOpacity(0.1),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            height: 24,
+                            width: 150,
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade200,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            height: 14,
+                            width: 200,
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade200,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.orange.shade400,
+                              Colors.orange.shade600,
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Container(
+                          height: 16,
+                          width: 80,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.3),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                // List items shimmer
+                if (isMobile)
+                  ...List.generate(
+                    5,
+                    (index) => Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Colors.white, Colors.grey.shade50],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.grey.withOpacity(0.1),
+                            blurRadius: 8,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.all(16),
+                        leading: Container(
+                          width: 50,
+                          height: 50,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade200,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        title: Container(
+                          height: 16,
+                          width: 120,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade200,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                        subtitle: Container(
+                          margin: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade200,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Container(
+                            height: 12,
+                            width: 60,
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade300,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                        trailing: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade200,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.edit,
+                                  color: Colors.orange,
+                                  size: 20,
+                                ),
+                                onPressed: null,
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.delete,
+                                  color: Colors.red,
+                                  size: 20,
+                                ),
+                                onPressed: null,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  // Desktop table shimmer
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Colors.white, Colors.grey.shade50],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.grey.withOpacity(0.1),
+                          blurRadius: 12,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        // Table Header
+                        Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                Colors.blue.shade600,
+                                Colors.blue.shade800,
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: const BorderRadius.only(
+                              topLeft: Radius.circular(16),
+                              topRight: Radius.circular(16),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              _buildTableHeaderCell('No', flex: 1),
+                              _buildTableHeaderCell('Kode Kategori', flex: 2),
+                              _buildTableHeaderCell('Nama Kategori', flex: 3),
+                              _buildTableHeaderCell('Aksi', flex: 2),
+                            ],
+                          ),
+                        ),
+                        // Table Body shimmer rows
+                        ...List.generate(
+                          5,
+                          (index) => Container(
+                            decoration: BoxDecoration(
+                              color: index.isEven
+                                  ? Colors.white
+                                  : Colors.grey.shade50,
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: Colors.grey.shade200,
+                                  width: 1,
+                                ),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 12,
+                                horizontal: 20,
+                              ),
+                              child: Row(
+                                children: [
+                                  _buildTableCell(
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey.shade200,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                    flex: 1,
+                                  ),
+                                  _buildTableCell(
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey.shade200,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Container(
+                                        height: 14,
+                                        width: 80,
+                                        decoration: BoxDecoration(
+                                          color: Colors.grey.shade300,
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    flex: 2,
+                                  ),
+                                  _buildTableCell(
+                                    Container(
+                                      height: 14,
+                                      width: 120,
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey.shade200,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                    ),
+                                    flex: 3,
+                                  ),
+                                  _buildTableCell(
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.edit,
+                                            color: Colors.orange,
+                                            size: 18,
+                                          ),
+                                          onPressed: null,
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.delete,
+                                            color: Colors.red,
+                                            size: 18,
+                                          ),
+                                          onPressed: null,
+                                        ),
+                                      ],
+                                    ),
+                                    flex: 2,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
     }
 
     if (_error != null) {
@@ -119,40 +435,118 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
     BuildContext context,
     List<EventCategory> categories,
   ) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Colors.orange.shade50, Colors.white, Colors.blue.shade50],
-        ),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final bool isMobile = constraints.maxWidth < 600;
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool isMobile = constraints.maxWidth < 600;
+        final content = Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.orange.shade50,
+                Colors.white,
+                Colors.blue.shade50,
+              ],
+            ),
+          ),
+          child: SingleChildScrollView(
+            padding: isMobile ? EdgeInsets.zero : const EdgeInsets.all(24.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeader(context, isMobile),
-                const SizedBox(height: 24),
-                isMobile
-                    ? _buildMobileList(context, categories)
-                    : _buildStylishDesktopTable(
-                        context,
-                        categories,
-                        constraints,
-                      ),
+                if (!isMobile) const SizedBox(height: 24),
+                Padding(
+                  padding: isMobile
+                      ? const EdgeInsets.all(24.0)
+                      : EdgeInsets.zero,
+                  child: _buildHeader(context, isMobile),
+                ),
+                if (!isMobile) const SizedBox(height: 24),
+                if (isMobile)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                    child: _buildMobileList(context, categories),
+                  )
+                else
+                  _buildStylishDesktopTable(context, categories, constraints),
               ],
             ),
+          ),
+        );
+        if (isMobile) {
+          return Stack(
+            children: [
+              content,
+              Positioned(
+                bottom: 16,
+                right: 16,
+                child: FloatingActionButton(
+                  onPressed: () => _showAddOrEditCategoryDialog(context),
+                  child: const Icon(Icons.add),
+                  backgroundColor: Colors.orange,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
           );
-        },
-      ),
+        } else {
+          return content;
+        }
+      },
     );
   }
 
   Widget _buildHeader(BuildContext context, bool isMobile) {
+    return isMobile
+        ? _buildMobileHeader(context)
+        : _buildDesktopHeader(context);
+  }
+
+  Widget _buildMobileHeader(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.white, Colors.blue.shade50],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            // ignore: deprecated_member_use
+            color: Colors.blue.withOpacity(0.1),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "Kategori Event",
+            style: GoogleFonts.poppins(
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+            ),
+          ),
+          Text(
+            "Kelola kategori event dengan mudah",
+            style: GoogleFonts.poppins(
+              fontSize: 14,
+              color: Colors.grey.shade600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopHeader(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -212,21 +606,17 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
             ),
             child: ElevatedButton.icon(
               onPressed: () => _showAddOrEditCategoryDialog(context),
-              icon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: const Icon(Icons.add, size: 20),
-              ),
+              icon: const Icon(Icons.add, size: 20),
               label: Text(
-                isMobile ? "" : "Tambah Kategori",
+                "Tambah Kategori",
                 style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.transparent,
                 foregroundColor: Colors.white,
                 shadowColor: Colors.transparent,
-                padding: EdgeInsets.symmetric(
-                  horizontal: isMobile ? 12 : 20,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
                   vertical: 12,
                 ),
                 shape: RoundedRectangleBorder(
@@ -323,14 +713,10 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    icon: Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Icon(
-                        Icons.edit,
-                        color: Colors.orange.shade600,
-                        size: 20,
-                      ),
+                    icon: Icon(
+                      Icons.edit,
+                      color: Colors.orange.shade600,
+                      size: 20,
                     ),
                     onPressed: () => _showAddOrEditCategoryDialog(
                       context,
@@ -339,14 +725,10 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                     tooltip: 'Edit',
                   ),
                   IconButton(
-                    icon: Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Icon(
-                        Icons.delete,
-                        color: Colors.red.shade600,
-                        size: 20,
-                      ),
+                    icon: Icon(
+                      Icons.delete,
+                      color: Colors.red.shade600,
+                      size: 20,
                     ),
                     onPressed: () =>
                         _showDeleteConfirmDialog(context, category),
@@ -500,14 +882,10 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: IconButton(
-                                  icon: Shimmer.fromColors(
-                                    baseColor: Colors.grey[300]!,
-                                    highlightColor: Colors.grey[100]!,
-                                    child: Icon(
-                                      Icons.edit,
-                                      color: Colors.orange.shade700,
-                                      size: 18,
-                                    ),
+                                  icon: Icon(
+                                    Icons.edit,
+                                    color: Colors.orange.shade700,
+                                    size: 18,
                                   ),
                                   onPressed: () => _showAddOrEditCategoryDialog(
                                     context,
@@ -523,14 +901,10 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: IconButton(
-                                  icon: Shimmer.fromColors(
-                                    baseColor: Colors.grey[300]!,
-                                    highlightColor: Colors.grey[100]!,
-                                    child: Icon(
-                                      Icons.delete,
-                                      color: Colors.red.shade700,
-                                      size: 18,
-                                    ),
+                                  icon: Icon(
+                                    Icons.delete,
+                                    color: Colors.red.shade700,
+                                    size: 18,
                                   ),
                                   onPressed: () => _showDeleteConfirmDialog(
                                     context,
@@ -623,14 +997,10 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                         ),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Shimmer.fromColors(
-                        baseColor: Colors.grey[300]!,
-                        highlightColor: Colors.grey[100]!,
-                        child: Icon(
-                          isEditing ? Icons.edit : Icons.add,
-                          color: Colors.white,
-                          size: 24,
-                        ),
+                      child: Icon(
+                        isEditing ? Icons.edit : Icons.add,
+                        color: Colors.white,
+                        size: 24,
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -678,16 +1048,9 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                         decoration: InputDecoration(
                           labelText: 'Kode Kategori',
                           hintText: 'Masukkan kode unik',
-                          prefixIcon: Container(
-                            padding: const EdgeInsets.all(12),
-                            child: Shimmer.fromColors(
-                              baseColor: Colors.grey[300]!,
-                              highlightColor: Colors.grey[100]!,
-                              child: Icon(
-                                Icons.book_online_outlined,
-                                color: Colors.blue.shade600,
-                              ),
-                            ),
+                          prefixIcon: Icon(
+                            Icons.book_online_outlined,
+                            color: Colors.blue.shade600,
                           ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -725,16 +1088,9 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                         decoration: InputDecoration(
                           labelText: 'Nama Kategori',
                           hintText: 'Masukkan nama kategori',
-                          prefixIcon: Container(
-                            padding: const EdgeInsets.all(12),
-                            child: Shimmer.fromColors(
-                              baseColor: Colors.grey[300]!,
-                              highlightColor: Colors.grey[100]!,
-                              child: Icon(
-                                Icons.label_outline_rounded,
-                                color: Colors.orange.shade600,
-                              ),
-                            ),
+                          prefixIcon: Icon(
+                            Icons.label_outline_rounded,
+                            color: Colors.orange.shade600,
                           ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -939,14 +1295,10 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Shimmer.fromColors(
-                              baseColor: Colors.grey[300]!,
-                              highlightColor: Colors.grey[100]!,
-                              child: Icon(
-                                Icons.category,
-                                color: Colors.orange.shade600,
-                                size: 20,
-                              ),
+                            Icon(
+                              Icons.category,
+                              color: Colors.orange.shade600,
+                              size: 20,
                             ),
                             const SizedBox(width: 8),
                             Expanded(

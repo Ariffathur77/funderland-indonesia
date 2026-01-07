@@ -143,13 +143,9 @@ class _RegisterPageState extends State<RegisterPage> {
                           ],
                         ),
                         child: IconButton(
-                          icon: Shimmer.fromColors(
-                            baseColor: Colors.grey[300]!,
-                            highlightColor: Colors.grey[100]!,
-                            child: Icon(
-                              Icons.arrow_back_rounded,
-                              color: Colors.orange.shade600,
-                            ),
+                          icon: Icon(
+                            Icons.arrow_back_rounded,
+                            color: Colors.orange.shade600,
                           ),
                           onPressed: () => Navigator.pop(context),
                         ),
@@ -206,7 +202,7 @@ class _RegisterPageState extends State<RegisterPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Image.network(Gambar.logo),
+                  Image.network(Gambar.logo, height: 80),
                   const SizedBox(height: 32),
                   const Text(
                     'Bergabunglah\nBersama Kami',
@@ -255,7 +251,7 @@ class _RegisterPageState extends State<RegisterPage> {
           child: Column(
             children: [
               // Logo/Icon
-              Image.network(Gambar.logo),
+              Image.network(Gambar.logo, height: 80),
               const SizedBox(height: 24),
               _buildRegisterForm(),
             ],
@@ -294,13 +290,9 @@ class _RegisterPageState extends State<RegisterPage> {
             decoration: InputDecoration(
               labelText: 'Nama Lengkap',
               hintText: 'Masukkan nama lengkap Anda',
-              prefixIcon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Icon(
-                  Icons.person_rounded,
-                  color: Colors.orange.shade600,
-                ),
+              prefixIcon: Icon(
+                Icons.person_rounded,
+                color: Colors.orange.shade600,
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -328,13 +320,9 @@ class _RegisterPageState extends State<RegisterPage> {
             decoration: InputDecoration(
               labelText: 'Username',
               hintText: 'Pilih username unik Anda',
-              prefixIcon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Icon(
-                  Icons.alternate_email_rounded,
-                  color: Colors.orange.shade600,
-                ),
+              prefixIcon: Icon(
+                Icons.alternate_email_rounded,
+                color: Colors.orange.shade600,
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -362,10 +350,9 @@ class _RegisterPageState extends State<RegisterPage> {
             decoration: InputDecoration(
               labelText: 'Email',
               hintText: 'nama@email.com',
-              prefixIcon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Icon(Icons.email_rounded, color: Colors.orange.shade600),
+              prefixIcon: Icon(
+                Icons.email_rounded,
+                color: Colors.orange.shade600,
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -399,10 +386,9 @@ class _RegisterPageState extends State<RegisterPage> {
             decoration: InputDecoration(
               labelText: 'Nomor Telepon',
               hintText: '08xxxxxxxxxx',
-              prefixIcon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Icon(Icons.phone_rounded, color: Colors.orange.shade600),
+              prefixIcon: Icon(
+                Icons.phone_rounded,
+                color: Colors.orange.shade600,
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -432,10 +418,9 @@ class _RegisterPageState extends State<RegisterPage> {
             decoration: InputDecoration(
               labelText: 'Password',
               hintText: 'Minimal 6 karakter',
-              prefixIcon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Icon(Icons.lock_rounded, color: Colors.orange.shade600),
+              prefixIcon: Icon(
+                Icons.lock_rounded,
+                color: Colors.orange.shade600,
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -452,15 +437,11 @@ class _RegisterPageState extends State<RegisterPage> {
               filled: true,
               fillColor: Colors.grey.shade50,
               suffixIcon: IconButton(
-                icon: Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: Icon(
-                    _obscurePassword
-                        ? Icons.visibility_off_rounded
-                        : Icons.visibility_rounded,
-                    color: Colors.grey.shade600,
-                  ),
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  color: Colors.grey.shade600,
                 ),
                 onPressed: () =>
                     setState(() => _obscurePassword = !_obscurePassword),
@@ -481,13 +462,9 @@ class _RegisterPageState extends State<RegisterPage> {
             decoration: InputDecoration(
               labelText: 'Konfirmasi Password',
               hintText: 'Masukkan password yang sama',
-              prefixIcon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Icon(
-                  Icons.lock_outline_rounded,
-                  color: Colors.orange.shade600,
-                ),
+              prefixIcon: Icon(
+                Icons.lock_outline_rounded,
+                color: Colors.orange.shade600,
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -504,15 +481,11 @@ class _RegisterPageState extends State<RegisterPage> {
               filled: true,
               fillColor: Colors.grey.shade50,
               suffixIcon: IconButton(
-                icon: Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: Icon(
-                    _obscureConfirmPassword
-                        ? Icons.visibility_off_rounded
-                        : Icons.visibility_rounded,
-                    color: Colors.grey.shade600,
-                  ),
+                icon: Icon(
+                  _obscureConfirmPassword
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  color: Colors.grey.shade600,
                 ),
                 onPressed: () => setState(
                   () => _obscureConfirmPassword = !_obscureConfirmPassword,

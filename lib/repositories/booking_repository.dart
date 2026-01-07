@@ -15,76 +15,59 @@ class BookingRepository {
   }) : _apiClient = apiClient,
        _authRepository = authRepository;
 
-  // Cache for event details to avoid repeated API calls
-
-  // Helper function to parse UTC datetime string to Jakarta timezone
   DateTime _parseToJakartaTime(String? dateTimeString) {
+    final jakarta = tz.getLocation('Asia/Jakarta');
+
     if (dateTimeString == null || dateTimeString.isEmpty) {
-      final jakarta = tz.getLocation('Asia/Jakarta');
       return tz.TZDateTime.now(jakarta);
     }
 
     try {
-      // Parse the datetime string (already in Jakarta timezone from backend)
-      final dateTime = DateTime.parse(dateTimeString);
-      final jakarta = tz.getLocation('Asia/Jakarta');
-      return tz.TZDateTime.from(dateTime, jakarta);
-    } catch (e) {
-      final jakarta = tz.getLocation('Asia/Jakarta');
+      final dt = DateTime.parse(dateTimeString);
+      return tz.TZDateTime.from(dt, jakarta);
+    } catch (_) {
       return tz.TZDateTime.now(jakarta);
     }
   }
-
-  // Method to get event details with caching
 
   Future<BookingResponse> createBooking(BookingData bookingData) async {
     final response = await _apiClient.post(
       '/bookings',
       body: bookingData.toJson(),
     );
-    // Check for common Midtrans response patterns
-    if (response is Map<String, dynamic>) {
-      // Check if there's a payment_url, redirect_url, or similar field
-      final possibleRedirectFields = [
-        'redirect_url',
-        'redirectUrl',
-        'payment_url',
-        'paymentUrl',
-        'url',
-      ];
-      for (final field in possibleRedirectFields) {
-        if (response.containsKey(field) && response[field] != null) {}
-      }
 
-      // Check for nested payment data
-      if (response.containsKey('payment') && response['payment'] is Map) {
-        final payment = response['payment'] as Map<String, dynamic>;
-        for (final field in possibleRedirectFields) {
-          if (payment.containsKey(field) && payment[field] != null) {}
-        }
-      }
-    }
-
-    // Parse the response using the updated BookingResponse model
     BookingResponse bookingResponse;
     try {
       bookingResponse = BookingResponse.fromJson(response);
     } catch (e) {
-      // Create a minimal response if parsing fails
-      final data = response['data'] ?? response;
+      final data =
+          (response is Map<String, dynamic> && response['data'] != null)
+          ? response['data']
+          : response;
+
       bookingResponse = BookingResponse(
-        id: data['id'] ?? 0,
-        orderId: data['order_id'] ?? '',
-        eventId: data['event_management_id'] ?? data['event_id'] ?? 0,
-        status: response['status'] ?? data['status'] ?? 'unknown',
+        id: (data is Map && data['id'] != null) ? data['id'] : 0,
+        orderId: (data is Map && data['order_id'] != null)
+            ? data['order_id'].toString()
+            : '',
+        eventId: (data is Map && data['event_management_id'] != null)
+            ? data['event_management_id']
+            : ((data is Map && data['event_id'] != null)
+                  ? data['event_id']
+                  : 0),
+        status: (response is Map && response['status'] != null)
+            ? response['status'].toString()
+            : ((data is Map && data['status'] != null)
+                  ? data['status'].toString()
+                  : 'unknown'),
         createdAt: DateTime.now(),
       );
     }
 
-    // If redirectUrl is null, try to find it in alternative fields
+    // fallback redirectUrl
     if (bookingResponse.redirectUrl == null &&
         response is Map<String, dynamic>) {
-      final possibleUrlFields = [
+      const possibleUrlFields = [
         'redirect_url',
         'redirectUrl',
         'payment_url',
@@ -94,46 +77,40 @@ class BookingRepository {
         'checkoutUrl',
       ];
 
-      // Check top-level fields
-      for (final field in possibleUrlFields) {
-        final url = response[field];
-        if (url != null && url is String && url.isNotEmpty) {
-          bookingResponse = BookingResponse(
-            id: bookingResponse.id,
-            orderId: bookingResponse.orderId,
-            eventId: bookingResponse.eventId,
-            status: bookingResponse.status,
-            redirectUrl: url,
-            createdAt: bookingResponse.createdAt,
-            eventManagement: bookingResponse.eventManagement,
-            totalAmount: bookingResponse.totalAmount,
-          );
+      String? found;
+      for (final f in possibleUrlFields) {
+        final v = response[f];
+        if (v is String && v.isNotEmpty) {
+          found = v;
           break;
         }
       }
 
-      // Check nested payment object if still no URL found
-      if (bookingResponse.redirectUrl == null &&
-          response['payment'] is Map<String, dynamic>) {
+      if (found == null && response['payment'] is Map<String, dynamic>) {
         final payment = response['payment'] as Map<String, dynamic>;
-        for (final field in possibleUrlFields) {
-          final url = payment[field];
-          if (url != null && url is String && url.isNotEmpty) {
-            bookingResponse = BookingResponse(
-              id: bookingResponse.id,
-              orderId: bookingResponse.orderId,
-              eventId: bookingResponse.eventId,
-              status: bookingResponse.status,
-              redirectUrl: url,
-              createdAt: bookingResponse.createdAt,
-              eventManagement: bookingResponse.eventManagement,
-              totalAmount: bookingResponse.totalAmount,
-            );
+        for (final f in possibleUrlFields) {
+          final v = payment[f];
+          if (v is String && v.isNotEmpty) {
+            found = v;
             break;
           }
         }
       }
+
+      if (found != null) {
+        bookingResponse = BookingResponse(
+          id: bookingResponse.id,
+          orderId: bookingResponse.orderId,
+          eventId: bookingResponse.eventId,
+          status: bookingResponse.status,
+          redirectUrl: found,
+          createdAt: bookingResponse.createdAt,
+          eventManagement: bookingResponse.eventManagement,
+          totalAmount: bookingResponse.totalAmount,
+        );
+      }
     }
+
     return bookingResponse;
   }
 
@@ -142,360 +119,206 @@ class BookingRepository {
     return BookingResponse.fromJson(response);
   }
 
-  // Sales History methods - using /transactions endpoint as primary
+  // =========================
+  // TRANSACTIONS (sesuai model baru)
+  // =========================
+
   Future<List<Transaction>> getTransactions({
     String? searchQuery,
     DateTime? startDate,
     DateTime? endDate,
   }) async {
-    // Get all transactions from /transactions endpoint
     final allTransactions = await _getTransactionsFromTransactions();
 
-    // Apply client-side filtering
-    List<Transaction> filteredTransactions = allTransactions;
+    List<Transaction> filtered = allTransactions;
 
-    // Filter by search query (cashier name, customer phone, event name)
     if (searchQuery != null && searchQuery.isNotEmpty) {
-      final query = searchQuery.toLowerCase();
-      filteredTransactions = filteredTransactions.where((tx) {
-        final cashierMatch = (tx.cashierName ?? '').toLowerCase().contains(
-          query,
-        );
-        final phoneMatch = (tx.customerPhone ?? '').toLowerCase().contains(
-          query,
-        );
-        final eventMatch = (tx.eventName).toLowerCase().contains(query);
-        return cashierMatch || phoneMatch || eventMatch;
+      final q = searchQuery.toLowerCase();
+      filtered = filtered.where((tx) {
+        final cashier = (tx.cashierName ?? '').toLowerCase();
+        final phone = (tx.customerPhone ?? '').toLowerCase();
+        final customer = (tx.customerName ?? '').toLowerCase();
+        final orderId = (tx.orderId ?? tx.id).toLowerCase();
+        final method = (tx.paymentMethod ?? '').toLowerCase();
+        final status = tx.paymentStatus.toLowerCase();
+
+        return cashier.contains(q) ||
+            phone.contains(q) ||
+            customer.contains(q) ||
+            orderId.contains(q) ||
+            method.contains(q) ||
+            status.contains(q);
       }).toList();
     }
 
-    // Filter by date range
     if (startDate != null) {
-      final startUtc = startDate.toUtc();
-      filteredTransactions = filteredTransactions.where((tx) {
-        return !tx.transactionDate.isBefore(startUtc);
-      }).toList();
+      filtered = filtered
+          .where((tx) => !tx.transactionDate.isBefore(startDate))
+          .toList();
     }
 
     if (endDate != null) {
-      final endUtc = endDate.toUtc();
-      filteredTransactions = filteredTransactions.where((tx) {
-        return !tx.transactionDate.isAfter(endUtc);
-      }).toList();
+      filtered = filtered
+          .where((tx) => !tx.transactionDate.isAfter(endDate))
+          .toList();
     }
 
-    // For transactions with empty payment method, try to get from detailed endpoint
-    for (int i = 0; i < filteredTransactions.length; i++) {
-      final tx = filteredTransactions[i];
-      if ((tx.paymentMethod ?? '').isEmpty) {
-        try {
-          final detailedTx = await getTransactionById(tx.id);
-          filteredTransactions[i] = Transaction(
-            id: tx.id,
-            transactionDate: tx.transactionDate,
-            grandTotal: tx.grandTotal,
-            paymentStatus: tx.paymentStatus,
-            createdAt: tx.createdAt,
-            updatedAt: tx.updatedAt,
-            details: tx.details,
-            orderId: tx.orderId,
-            cashierName: tx.cashierName,
-            customerName: tx.customerName,
-            paymentMethod: detailedTx.paymentMethod,
-            customerPhone: tx.customerPhone,
-          );
-          // ignore: empty_catches
-        } catch (e) {}
-      }
-    }
-    return filteredTransactions;
+    return filtered;
   }
 
-  // Primary method using /transactions endpoint
   Future<List<Transaction>> _getTransactionsFromTransactions() async {
-    // Use /transactions endpoint as primary
     try {
       final response = await _apiClient.get('/transactions');
-      List<dynamic> transactionsData = [];
 
-      if (response is List) {
-        transactionsData = response;
-      } else if (response is Map<String, dynamic>) {
-        if (response.containsKey('data')) {
-          final data = response['data'];
-          if (data is List) {
-            transactionsData = data;
-          } else if (data is Map<String, dynamic> &&
-              data.containsKey('transactions')) {
-            final transactions = data['transactions'];
-            if (transactions is List) {
-              transactionsData = transactions;
-            }
-          }
-        } else if (response.containsKey('transactions')) {
-          final data = response['transactions'];
-          if (data is List) {
-            transactionsData = data;
-          }
+      final List<dynamic> list = _extractList(response);
+
+      final result = <Transaction>[];
+      for (final item in list) {
+        if (item is Map<String, dynamic>) {
+          // pastikan transactionDate kebaca kalau backend kirim created_at
+          final normalized = Map<String, dynamic>.from(item);
+          normalized['transaction_date'] =
+              normalized['transaction_date'] ??
+              normalized['transactionDate'] ??
+              normalized['created_at'];
+
+          // kalau masih string date, model Transaction.fromJson akan parse
+          result.add(Transaction.fromJson(normalized));
         }
       }
-
-      // Convert transaction data directly to Transaction format
-      final transactions = <Transaction>[];
-
-      for (final json in transactionsData) {
-        try {
-          final tx = json as Map<String, dynamic>;
-          // Try to get real event details for location information
-          Map<String, dynamic>? firstDetail;
-          Map<String, dynamic>? saleEvent;
-          if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {
-            firstDetail = (tx['details'] as List).first as Map<String, dynamic>;
-            saleEvent = firstDetail['sale_event'] as Map<String, dynamic>?;
-            if (saleEvent != null && saleEvent['id'] != null) {
-              try {
-                // ignore: empty_catches
-              } catch (e) {}
-            }
-          }
-
-          // Extract ticket quantity and companion quantity from details
-          if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {}
-
-          // Extract QR codes from tickets
-          List<String> qrCodes = [];
-          if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {
-            final firstDetail =
-                (tx['details'] as List).first as Map<String, dynamic>;
-            final tickets = firstDetail['tickets'] as List?;
-            if (tickets != null) {
-              for (var ticket in tickets) {
-                final qrCode = ticket['qr_code']?.toString();
-                if (qrCode != null && qrCode.isNotEmpty) {
-                  qrCodes.add(qrCode);
-                }
-              }
-            }
-          }
-
-          final transaction = Transaction(
-            id: tx['order_id'] ?? tx['id'] ?? 'unknown',
-            transactionDate: _parseToJakartaTime(
-              tx['transaction_date'] ?? tx['created_at'],
-            ),
-            grandTotal: (tx['grand_total'] ?? tx['total_amount'] ?? 0)
-                .toDouble(),
-            paymentStatus: tx['payment_status'] ?? tx['status'] ?? 'unknown',
-            createdAt: DateTime.now(),
-            updatedAt: DateTime.now(),
-            details:
-                (tx['details'] as List<dynamic>?)
-                    ?.map(
-                      (d) =>
-                          TransactionDetail.fromJson(d as Map<String, dynamic>),
-                    )
-                    .toList() ??
-                [],
-            orderId: tx['order_id'] ?? tx['id'] ?? 'unknown',
-            cashierName: tx['cashier_name'],
-            customerName: tx['customer_name'],
-            paymentMethod: tx['payment_method'] ?? '',
-            customerPhone: tx['customer_phone'],
-          );
-
-          transactions.add(transaction);
-          // ignore: empty_catches
-        } catch (e) {}
-      }
-
-      return transactions;
-    } catch (e) {
+      return result;
+    } catch (_) {
       return [];
     }
   }
 
   Future<Transaction> getTransactionById(String id) async {
+    // backend kamu tidak punya endpoint /transactions/:id pada code sebelumnya
+    // jadi kita cari dari list /transactions dulu
     try {
-      // Use the /transactions endpoint to get transaction details
       final response = await _apiClient.get('/transactions');
-      List<dynamic> transactionsData = [];
+      final list = _extractList(response);
 
-      if (response is List) {
-        transactionsData = response;
-      } else if (response is Map<String, dynamic>) {
-        if (response.containsKey('data')) {
-          final data = response['data'];
-          if (data is List) {
-            transactionsData = data;
-          } else if (data is Map<String, dynamic> &&
-              data.containsKey('transactions')) {
-            final transactions = data['transactions'];
-            if (transactions is List) {
-              transactionsData = transactions;
-            }
-          }
-        } else if (response.containsKey('transactions')) {
-          final data = response['transactions'];
-          if (data is List) {
-            transactionsData = data;
+      Map<String, dynamic>? found;
+      for (final item in list) {
+        if (item is Map<String, dynamic>) {
+          final oid =
+              item['order_id']?.toString() ?? item['orderId']?.toString();
+          final rid = item['id']?.toString();
+          if (oid == id || rid == id) {
+            found = item;
+            break;
           }
         }
       }
 
-      final matchingTransaction = transactionsData.firstWhere(
-        (tx) => tx['order_id'] == id || tx['id'] == id,
-        orElse: () => null,
-      );
+      if (found != null) {
+        final normalized = Map<String, dynamic>.from(found);
+        normalized['transaction_date'] =
+            normalized['transaction_date'] ??
+            normalized['transactionDate'] ??
+            normalized['created_at'];
 
-      if (matchingTransaction != null) {
-        final tx = matchingTransaction as Map<String, dynamic>;
-
-        // Extract details first
-        final details = (tx['details'] ?? []) as List;
-        final firstDetail = details.isNotEmpty
-            ? details.first as Map<String, dynamic>
-            : null;
-        final saleEvent = firstDetail?['sale_event'] as Map<String, dynamic>?;
-
-        // Try to get real event details for location information
-        if (saleEvent != null && saleEvent['id'] != null) {
-          try {
-            // ignore: empty_catches
-          } catch (e) {}
+        // kalau backend kirim timezone jakarta, optional convert
+        final raw = normalized['transaction_date']?.toString();
+        if (raw != null && raw.isNotEmpty) {
+          normalized['transaction_date'] = _parseToJakartaTime(
+            raw,
+          ).toIso8601String();
         }
 
-        // Extract ticket quantity and companion quantity from details
-        if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {}
-
-        // Extract QR codes from tickets
-        List<String> qrCodes = [];
-        if (tx['details'] != null && (tx['details'] as List).isNotEmpty) {
-          final firstDetail =
-              (tx['details'] as List).first as Map<String, dynamic>;
-          final tickets = firstDetail['tickets'] as List?;
-          if (tickets != null) {
-            for (var ticket in tickets) {
-              final qrCode = ticket['qr_code']?.toString();
-              if (qrCode != null && qrCode.isNotEmpty) {
-                qrCodes.add(qrCode);
-              }
-            }
-          }
-        }
-
-        return Transaction(
-          id: tx['order_id'] ?? tx['id'] ?? 'unknown',
-          transactionDate: _parseToJakartaTime(
-            tx['transaction_date'] ?? tx['created_at'],
-          ),
-          grandTotal: (tx['grand_total'] ?? tx['total_amount'] ?? 0).toDouble(),
-          paymentStatus: tx['payment_status'] ?? tx['status'] ?? 'unknown',
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-          details:
-              (tx['details'] as List<dynamic>?)
-                  ?.map(
-                    (d) =>
-                        TransactionDetail.fromJson(d as Map<String, dynamic>),
-                  )
-                  .toList() ??
-              [],
-          orderId: tx['order_id'] ?? tx['id'] ?? 'unknown',
-          cashierName: tx['cashier_name'],
-          customerName: tx['customer_name'],
-          paymentMethod: tx['payment_method'] ?? '',
-          customerPhone: tx['customer_phone'],
-        );
-      } else {
-        throw Exception('Transaction with ID $id not found');
+        return Transaction.fromJson(normalized);
       }
-    } catch (e) {
+
+      // fallback ke dashboard
+      return await _getTransactionFromDashboard(id);
+    } catch (_) {
       return await _getTransactionFromDashboard(id);
     }
   }
 
   Future<Transaction> _getTransactionFromDashboard(String id) async {
-    // Get current user information automatically
     await _authRepository.getCurrentUser();
-    try {
-      final response = await _apiClient.get('/dashboard/recent-transactions');
-      List<dynamic> transactionsData = [];
 
-      if (response is List) {
-        transactionsData = response;
-      } else if (response is Map<String, dynamic>) {
-        if (response.containsKey('data')) {
-          final data = response['data'];
-          if (data is List) {
-            transactionsData = data;
-          } else if (data is Map<String, dynamic> &&
-              data.containsKey('transactions')) {
-            final transactions = data['transactions'];
-            if (transactions is List) {
-              transactionsData = transactions;
-            }
+    final response = await _apiClient.get('/dashboard/recent-transactions');
+    final list = _extractList(response);
+
+    // dashboard model mungkin beda, tapi kita coba:
+    // 1) parse via RecentTransaction
+    // 2) lalu map ke Transaction (model baru)
+    for (final item in list) {
+      if (item is Map<String, dynamic>) {
+        try {
+          final recent = RecentTransaction.fromJson(item);
+
+          final orderId = recent.orderId?.toString();
+          if (orderId == id) {
+            final txDate =
+                (recent.transactionDate ?? recent.createdAt ?? DateTime.now());
+
+            return Transaction(
+              id: orderId ?? id,
+              transactionDate: txDate,
+              paymentStatus: (recent.status ?? 'unknown').toString(),
+              cashierName: null,
+              customerName: null,
+              grandTotal: recent.totalAmount?.toInt(),
+              paymentMethod: recent.paymentMethod?.toString(),
+              customerPhone: recent.customerPhone?.toString(),
+              orderId: orderId,
+            );
           }
-        } else if (response.containsKey('transactions')) {
-          final data = response['transactions'];
-          if (data is List) {
-            transactionsData = data;
-          }
-        }
-      }
-
-      // Find the transaction with matching order_id
-      final matchingTransaction = transactionsData.firstWhere((json) {
-        final recentTx = RecentTransaction.fromJson(
-          json as Map<String, dynamic>,
-        );
-        return recentTx.orderId == id;
-      }, orElse: () => null);
-
-      if (matchingTransaction != null) {
-        final recentTx = RecentTransaction.fromJson(
-          matchingTransaction as Map<String, dynamic>,
-        );
-        // For superadmin, allow viewing all transactions (booking and POS)
-        // Skip the booking transaction check for detail view
-        if (recentTx.event?.id != null) {
-          try {
-            // ignore: empty_catches
-          } catch (e) {}
+        } catch (_) {
+          // ignore, fallback try direct
         }
 
-        // Convert to Transaction using the new backend data structure
-        return Transaction(
-          id: recentTx.orderId ?? 'unknown',
-          transactionDate:
-              recentTx.transactionDate ?? recentTx.createdAt ?? DateTime.now(),
-          grandTotal: (recentTx.totalAmount ?? 0),
-          paymentStatus: recentTx.status ?? 'unknown',
-          createdAt: recentTx.createdAt ?? DateTime.now(),
-          updatedAt: DateTime.now(),
-          details:
-              (recentTx.details as List<dynamic>?)
-                  ?.map(
-                    (d) =>
-                        TransactionDetail.fromJson(d as Map<String, dynamic>),
-                  )
-                  .toList() ??
-              [],
-          orderId: recentTx.orderId ?? 'unknown',
-          cashierName: null, // Not available in recent transactions
-          customerName: null, // Not available in recent transactions
-          paymentMethod: recentTx.paymentMethod ?? '',
-          customerPhone: recentTx.customerPhone,
-        );
-      } else {
-        throw Exception('Transaction with order_id $id not found');
+        // 2) direct try Transaction.fromJson
+        final oid = item['order_id']?.toString() ?? item['orderId']?.toString();
+        final rid = item['id']?.toString();
+        if (oid == id || rid == id) {
+          final normalized = Map<String, dynamic>.from(item);
+          normalized['transaction_date'] =
+              normalized['transaction_date'] ??
+              normalized['transactionDate'] ??
+              normalized['created_at'];
+          return Transaction.fromJson(normalized);
+        }
       }
-    } catch (error) {
-      throw Exception('Unable to load sales detail for ID: $id');
     }
+
+    throw Exception('Transaction with ID $id not found');
+  }
+
+  List<dynamic> _extractList(dynamic response) {
+    if (response is List) return response;
+
+    if (response is Map<String, dynamic>) {
+      final data = response['data'];
+      if (data is List) return data;
+
+      if (data is Map<String, dynamic> && data['transactions'] is List) {
+        return data['transactions'] as List;
+      }
+
+      if (response['transactions'] is List) {
+        return response['transactions'] as List;
+      }
+    }
+
+    return [];
   }
 
   /// Get sales report from backend API
   Future<dynamic> getSalesReport(Map<String, String> queryParameters) async {
     return _apiClient.getSalesReport(queryParameters);
+  }
+
+  Future<PayBookingResponse> payBooking(String orderId) async {
+    final response = await _apiClient.post('/bookings/$orderId/pay', body: {});
+    final data = (response is Map<String, dynamic> && response['data'] != null)
+        ? response['data']
+        : response;
+
+    return PayBookingResponse.fromJson(data as Map<String, dynamic>);
   }
 }

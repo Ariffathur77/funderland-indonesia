@@ -40,7 +40,6 @@ import 'package:funderland_indonesia/screens/landing_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
   // 🔤 Google Fonts runtime fetch (biar gak error di web)
   GoogleFonts.config.allowRuntimeFetching = true;
 

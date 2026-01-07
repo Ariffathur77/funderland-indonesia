@@ -2,8 +2,9 @@ part of 'booking_bloc.dart';
 
 abstract class BookingEvent extends Equatable {
   const BookingEvent();
+
   @override
-  List<Object> get props => [];
+  List<Object?> get props => [];
 }
 
 class SubmitBooking extends BookingEvent {
@@ -11,7 +12,7 @@ class SubmitBooking extends BookingEvent {
   const SubmitBooking(this.bookingData);
 
   @override
-  List<Object> get props => [bookingData];
+  List<Object?> get props => [bookingData];
 }
 
 class CheckBookingStatus extends BookingEvent {
@@ -19,5 +20,13 @@ class CheckBookingStatus extends BookingEvent {
   const CheckBookingStatus(this.orderId);
 
   @override
-  List<Object> get props => [orderId];
+  List<Object?> get props => [orderId];
+}
+
+class PayBooking extends BookingEvent {
+  final String orderId;
+  const PayBooking(this.orderId);
+
+  @override
+  List<Object?> get props => [orderId];
 }

@@ -5,10 +5,10 @@ import 'package:funderland_indonesia/bloc/dashboard/dashboard_bloc.dart';
 import 'package:funderland_indonesia/bloc/dashboard/dashboard_event.dart';
 import 'package:funderland_indonesia/bloc/dashboard/dashboard_state.dart';
 import 'package:funderland_indonesia/models/dashboard.dart';
+import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:responsive_builder/responsive_builder.dart';
-import 'package:shimmer/shimmer.dart';
 
 class DashboardContent extends StatefulWidget {
   const DashboardContent({super.key});
@@ -62,25 +62,115 @@ class _DashboardContentState extends State<DashboardContent> {
       child: BlocBuilder<DashboardBloc, DashboardState>(
         builder: (context, state) {
           if (state is DashboardLoading || state is DashboardInitial) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  CircularProgressIndicator(
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      Colors.orange.shade600,
+            return RefreshIndicator(
+              onRefresh: () async =>
+                  context.read<DashboardBloc>().add(LoadDashboardData()),
+              color: Colors.orange.shade600,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.orange.shade50.withOpacity(0.3),
+                        Colors.white,
+                      ],
                     ),
-                    strokeWidth: isMobile ? 2 : 3,
                   ),
-                  SizedBox(height: isMobile ? 12 : 16),
-                  Text(
-                    'Memuat dashboard...',
-                    style: GoogleFonts.poppins(
-                      color: Colors.grey.shade600,
-                      fontSize: isMobile ? 12 : 14,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      isMobile
+                          ? 16
+                          : isTablet
+                          ? 24
+                          : 32,
+                      isMobile ? 16 : 20,
+                      isMobile
+                          ? 16
+                          : isTablet
+                          ? 24
+                          : 32,
+                      isMobile ? 24 : 40,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Welcome Header Shimmer
+                        ShimmerWidgets.dashboardWelcomeHeaderShimmer(isMobile),
+                        SizedBox(height: isMobile ? 16 : 24),
+
+                        // Summary Cards Shimmer
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            int crossAxisCount;
+                            double childAspectRatio;
+
+                            if (isMobile) {
+                              crossAxisCount = 2;
+                              childAspectRatio = 1.1;
+                            } else if (isTablet) {
+                              crossAxisCount = constraints.maxWidth > 600
+                                  ? 4
+                                  : 2;
+                              childAspectRatio = constraints.maxWidth > 600
+                                  ? 1.3
+                                  : 1.2;
+                            } else {
+                              crossAxisCount = 4;
+                              childAspectRatio = 1.4;
+                            }
+
+                            return GridView.builder(
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: crossAxisCount,
+                                    crossAxisSpacing: isMobile ? 12 : 16,
+                                    mainAxisSpacing: isMobile ? 12 : 16,
+                                    childAspectRatio: childAspectRatio,
+                                  ),
+                              itemCount: 4,
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemBuilder: (context, index) {
+                                final colors = [
+                                  [
+                                    Colors.orange.shade400,
+                                    Colors.orange.shade600,
+                                  ],
+                                  [Colors.blue.shade400, Colors.blue.shade600],
+                                  [
+                                    Colors.purple.shade400,
+                                    Colors.purple.shade600,
+                                  ],
+                                  [
+                                    Colors.green.shade400,
+                                    Colors.green.shade600,
+                                  ],
+                                ][index];
+                                return ShimmerWidgets.dashboardCardShimmer(
+                                  colors,
+                                );
+                              },
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 32),
+
+                        // Chart Section Shimmer
+                        ShimmerWidgets.chartSectionShimmer(isMobile),
+                        const SizedBox(height: 32),
+
+                        // Recent Transactions Section Shimmer
+                        ShimmerWidgets.recentTransactionsSectionShimmer(
+                          isMobile,
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             );
           }
@@ -240,14 +330,10 @@ class _DashboardContentState extends State<DashboardContent> {
                                         isMobile ? 8 : 10,
                                       ),
                                     ),
-                                    child: Shimmer.fromColors(
-                                      baseColor: Colors.grey[300]!,
-                                      highlightColor: Colors.grey[100]!,
-                                      child: Icon(
-                                        Icons.bar_chart_rounded,
-                                        color: Colors.white,
-                                        size: isMobile ? 16 : 20,
-                                      ),
+                                    child: Icon(
+                                      Icons.bar_chart_rounded,
+                                      color: Colors.white,
+                                      size: isMobile ? 16 : 20,
                                     ),
                                   ),
                                   SizedBox(width: isMobile ? 8 : 12),
@@ -326,14 +412,10 @@ class _DashboardContentState extends State<DashboardContent> {
                                         isMobile ? 8 : 10,
                                       ),
                                     ),
-                                    child: Shimmer.fromColors(
-                                      baseColor: Colors.grey[300]!,
-                                      highlightColor: Colors.grey[100]!,
-                                      child: Icon(
-                                        Icons.receipt_long_rounded,
-                                        color: Colors.white,
-                                        size: isMobile ? 16 : 20,
-                                      ),
+                                    child: Icon(
+                                      Icons.receipt_long_rounded,
+                                      color: Colors.white,
+                                      size: isMobile ? 16 : 20,
                                     ),
                                   ),
                                   SizedBox(width: isMobile ? 8 : 12),
@@ -395,14 +477,10 @@ class _DashboardContentState extends State<DashboardContent> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Icon(
-                      Icons.error_outline_rounded,
-                      size: isMobile ? 48 : 64,
-                      color: Colors.red.shade300,
-                    ),
+                  Icon(
+                    Icons.error_outline_rounded,
+                    size: isMobile ? 48 : 64,
+                    color: Colors.red.shade300,
                   ),
                   SizedBox(height: isMobile ? 12 : 16),
                   Text(
@@ -432,11 +510,7 @@ class _DashboardContentState extends State<DashboardContent> {
                     onPressed: () {
                       context.read<DashboardBloc>().add(LoadDashboardData());
                     },
-                    icon: Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: const Icon(Icons.refresh_rounded),
-                    ),
+                    icon: const Icon(Icons.refresh_rounded),
                     label: const Text('Coba Lagi'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.orange.shade600,
@@ -512,14 +586,10 @@ class _DashboardContentState extends State<DashboardContent> {
               color: Colors.white.withOpacity(0.2),
               borderRadius: BorderRadius.circular(isMobile ? 10 : 12),
             ),
-            child: Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[100]!,
-              child: Icon(
-                greetingIcon,
-                color: Colors.white,
-                size: isMobile ? 24 : 32,
-              ),
+            child: Icon(
+              greetingIcon,
+              color: Colors.white,
+              size: isMobile ? 24 : 32,
             ),
           ),
           SizedBox(width: isMobile ? 12 : 16),
@@ -615,11 +685,7 @@ class _DashboardContentState extends State<DashboardContent> {
                         ),
                       ],
                     ),
-                    child: Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Icon(icon, color: Colors.white, size: 18),
-                    ),
+                    child: Icon(icon, color: Colors.white, size: 18),
                   ),
 
                   Column(
@@ -671,11 +737,7 @@ class _DashboardContentState extends State<DashboardContent> {
                         ),
                       ],
                     ),
-                    child: Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Icon(icon, color: Colors.white, size: 22),
-                    ),
+                    child: Icon(icon, color: Colors.white, size: 22),
                   ),
 
                   Column(
@@ -727,11 +789,7 @@ class _DashboardContentState extends State<DashboardContent> {
                         ),
                       ],
                     ),
-                    child: Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Icon(icon, color: Colors.white, size: 24),
-                    ),
+                    child: Icon(icon, color: Colors.white, size: 24),
                   ),
 
                   Column(
@@ -776,14 +834,10 @@ class _DashboardContentState extends State<DashboardContent> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Shimmer.fromColors(
-            baseColor: Colors.grey[300]!,
-            highlightColor: Colors.grey[100]!,
-            child: Icon(
-              Icons.insert_chart_outlined_rounded,
-              size: isMobile ? 48 : 64,
-              color: Colors.grey.shade300,
-            ),
+          Icon(
+            Icons.insert_chart_outlined_rounded,
+            size: isMobile ? 48 : 64,
+            color: Colors.grey.shade300,
           ),
           SizedBox(height: isMobile ? 12 : 16),
           Text(
@@ -951,14 +1005,10 @@ class _DashboardContentState extends State<DashboardContent> {
             padding: const EdgeInsets.all(32.0),
             child: Column(
               children: [
-                Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: Icon(
-                    Icons.receipt_long_outlined,
-                    size: 64,
-                    color: Colors.grey.shade300,
-                  ),
+                Icon(
+                  Icons.receipt_long_outlined,
+                  size: 64,
+                  color: Colors.grey.shade300,
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -1029,14 +1079,10 @@ class _DashboardContentState extends State<DashboardContent> {
                           color: statusColor.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: Icon(
-                            statusIcon,
-                            color: statusColor,
-                            size: isMobile ? 16 : 20,
-                          ),
+                        child: Icon(
+                          statusIcon,
+                          color: statusColor,
+                          size: isMobile ? 16 : 20,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -1103,14 +1149,10 @@ class _DashboardContentState extends State<DashboardContent> {
                           if (transaction.event?.name != null)
                             Row(
                               children: [
-                                Shimmer.fromColors(
-                                  baseColor: Colors.grey[300]!,
-                                  highlightColor: Colors.grey[100]!,
-                                  child: Icon(
-                                    Icons.event_rounded,
-                                    size: isMobile ? 14 : 16,
-                                    color: Colors.orange.shade600,
-                                  ),
+                                Icon(
+                                  Icons.event_rounded,
+                                  size: isMobile ? 14 : 16,
+                                  color: Colors.orange.shade600,
                                 ),
                                 SizedBox(width: isMobile ? 6 : 8),
                                 Expanded(
@@ -1134,14 +1176,10 @@ class _DashboardContentState extends State<DashboardContent> {
                           if (transaction.location != null)
                             Row(
                               children: [
-                                Shimmer.fromColors(
-                                  baseColor: Colors.grey[300]!,
-                                  highlightColor: Colors.grey[100]!,
-                                  child: Icon(
-                                    Icons.location_on_rounded,
-                                    size: isMobile ? 14 : 16,
-                                    color: Colors.red.shade400,
-                                  ),
+                                Icon(
+                                  Icons.location_on_rounded,
+                                  size: isMobile ? 14 : 16,
+                                  color: Colors.red.shade400,
                                 ),
                                 SizedBox(width: isMobile ? 6 : 8),
                                 Expanded(
@@ -1168,14 +1206,10 @@ class _DashboardContentState extends State<DashboardContent> {
                             if (transaction.customerName != null)
                               Row(
                                 children: [
-                                  Shimmer.fromColors(
-                                    baseColor: Colors.grey[300]!,
-                                    highlightColor: Colors.grey[100]!,
-                                    child: Icon(
-                                      Icons.person_rounded,
-                                      size: isMobile ? 14 : 16,
-                                      color: Colors.blue.shade600,
-                                    ),
+                                  Icon(
+                                    Icons.person_rounded,
+                                    size: isMobile ? 14 : 16,
+                                    color: Colors.blue.shade600,
                                   ),
                                   SizedBox(width: isMobile ? 6 : 8),
                                   Expanded(
@@ -1199,14 +1233,10 @@ class _DashboardContentState extends State<DashboardContent> {
                             if (transaction.customerPhone != null)
                               Row(
                                 children: [
-                                  Shimmer.fromColors(
-                                    baseColor: Colors.grey[300]!,
-                                    highlightColor: Colors.grey[100]!,
-                                    child: Icon(
-                                      Icons.phone_rounded,
-                                      size: isMobile ? 14 : 16,
-                                      color: Colors.green.shade600,
-                                    ),
+                                  Icon(
+                                    Icons.phone_rounded,
+                                    size: isMobile ? 14 : 16,
+                                    color: Colors.green.shade600,
                                   ),
                                   SizedBox(width: isMobile ? 6 : 8),
                                   Expanded(
@@ -1250,14 +1280,10 @@ class _DashboardContentState extends State<DashboardContent> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Shimmer.fromColors(
-                                baseColor: Colors.grey[300]!,
-                                highlightColor: Colors.grey[100]!,
-                                child: Icon(
-                                  Icons.confirmation_number_rounded,
-                                  size: isMobile ? 14 : 16,
-                                  color: Colors.blue.shade700,
-                                ),
+                              Icon(
+                                Icons.confirmation_number_rounded,
+                                size: isMobile ? 14 : 16,
+                                color: Colors.blue.shade700,
                               ),
                               SizedBox(width: isMobile ? 4 : 6),
                               Flexible(

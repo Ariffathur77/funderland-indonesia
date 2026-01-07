@@ -1,162 +1,107 @@
-import 'package:json_annotation/json_annotation.dart';
+import 'package:funderland_indonesia/models/customer_transaction.dart';
 
-part 'transaction.g.dart';
-
-@JsonSerializable(explicitToJson: true)
 class Transaction {
   final String id;
-
-  @JsonKey(name: 'transaction_date')
   final DateTime transactionDate;
-
-  @JsonKey(name: 'cashier_name')
   final String? cashierName;
-
-  @JsonKey(name: 'customer_name')
   final String? customerName;
-
-  @JsonKey(name: 'grand_total')
-  final int grandTotal;
-
-  @JsonKey(name: 'payment_status')
+  final int? grandTotal; // bisa null kalau belum paid
   final String paymentStatus;
-
-  @JsonKey(name: 'payment_method')
   final String? paymentMethod;
-
-  @JsonKey(name: 'customer_phone')
   final String? customerPhone;
-
-  @JsonKey(name: 'created_at')
-  final DateTime createdAt;
-
-  @JsonKey(name: 'updated_at')
-  final DateTime updatedAt;
-
-  final List<TransactionDetail> details;
-
-  @JsonKey(name: 'order_id')
   final String? orderId;
+
+  // ✅ TAMBAH: details berisi sale_event + tickets
+  final List<CustomerTransactionDetail> details;
 
   Transaction({
     required this.id,
     required this.transactionDate,
+    required this.paymentStatus,
     this.cashierName,
     this.customerName,
-    required this.grandTotal,
-    required this.paymentStatus,
+    this.grandTotal,
     this.paymentMethod,
     this.customerPhone,
-    required this.createdAt,
-    required this.updatedAt,
-    required this.details,
     this.orderId,
+    this.details = const <CustomerTransactionDetail>[],
   });
 
-  factory Transaction.fromJson(Map<String, dynamic> json) =>
-      _$TransactionFromJson(json);
+  factory Transaction.fromJson(Map<String, dynamic> json) {
+    final rawId = json['id'];
+    final id = rawId == null ? '' : rawId.toString();
 
-  Map<String, dynamic> toJson() => _$TransactionToJson(this);
+    final rawDate =
+        (json['transaction_date'] ??
+                json['transactionDate'] ??
+                json['created_at'] ??
+                json['createdAt'])
+            ?.toString();
 
-  // Computed properties for compatibility
-  String get eventName {
-    if (details.isNotEmpty) {
-      return details.first.saleEvent.name;
+    final txDate = rawDate != null && rawDate.isNotEmpty
+        ? DateTime.parse(rawDate)
+        : DateTime.fromMillisecondsSinceEpoch(0);
+
+    int? parseInt(dynamic v) {
+      if (v == null) return null;
+      if (v is int) return v;
+      if (v is double) return v.toInt();
+      if (v is num) return v.toInt();
+      return int.tryParse(v.toString());
     }
-    return 'Unknown Event';
-  }
 
-  DateTime get bookingDate => transactionDate;
-
-  int get totalAmount => grandTotal;
-
-  List<String> get ticketQRCodes {
-    final qrCodes = <String>[];
-    for (final detail in details) {
-      if (detail.tickets != null) {
-        for (final ticket in detail.tickets!) {
-          qrCodes.add(ticket.qrCode);
+    // ✅ parse details jika ada
+    final rawDetails = json['details'];
+    final details = <CustomerTransactionDetail>[];
+    if (rawDetails is List) {
+      for (final item in rawDetails) {
+        if (item is Map<String, dynamic>) {
+          details.add(CustomerTransactionDetail.fromJson(item));
         }
       }
     }
-    return qrCodes;
+
+    return Transaction(
+      id: id,
+      transactionDate: txDate,
+      cashierName: (json['cashier_name'] ?? json['cashierName'])?.toString(),
+      customerName: (json['customer_name'] ?? json['customerName'])?.toString(),
+      grandTotal: parseInt(json['grand_total'] ?? json['grandTotal']),
+      paymentStatus: (json['payment_status'] ?? json['paymentStatus'] ?? '')
+          .toString(),
+      paymentMethod: (json['payment_method'] ?? json['paymentMethod'])
+          ?.toString(),
+      customerPhone: (json['customer_phone'] ?? json['customerPhone'])
+          ?.toString(),
+      orderId: (json['order_id'] ?? json['orderId'])?.toString(),
+      details: details,
+    );
   }
-}
 
-@JsonSerializable(explicitToJson: true)
-class TransactionDetail {
-  final String id;
+  // =====================
+  // Helpers biar UI gampang
+  // =====================
 
-  @JsonKey(name: 'sale_event')
-  final SaleEvent saleEvent;
+  String get eventName =>
+      details.isNotEmpty ? details.first.saleEvent.name : '-';
 
-  final int qty;
+  List<CustomerTicket> get allTickets {
+    final out = <CustomerTicket>[];
+    for (final d in details) {
+      out.addAll(d.tickets);
+    }
+    return out;
+  }
 
-  @JsonKey(name: 'companion_qty')
-  final int companionQty;
+  int get totalTicketCount {
+    // kalau tickets kosong (misalnya pending), fallback qty+companion
+    final byTickets = allTickets.length;
+    if (byTickets > 0) return byTickets;
 
-  @JsonKey(name: 'price_at_transaction')
-  final int priceAtTransaction;
-
-  final int total;
-  final List<Ticket>? tickets;
-
-  TransactionDetail({
-    required this.id,
-    required this.saleEvent,
-    required this.qty,
-    required this.companionQty,
-    required this.priceAtTransaction,
-    required this.total,
-    this.tickets,
-  });
-
-  factory TransactionDetail.fromJson(Map<String, dynamic> json) =>
-      _$TransactionDetailFromJson(json);
-
-  Map<String, dynamic> toJson() => _$TransactionDetailToJson(this);
-}
-
-@JsonSerializable()
-class SaleEvent {
-  final int id;
-  final String name;
-  final int price;
-  final String description;
-
-  @JsonKey(name: 'created_at')
-  final DateTime createdAt;
-
-  @JsonKey(name: 'updated_at')
-  final DateTime updatedAt;
-
-  SaleEvent({
-    required this.id,
-    required this.name,
-    required this.price,
-    required this.description,
-    required this.createdAt,
-    required this.updatedAt,
-  });
-
-  factory SaleEvent.fromJson(Map<String, dynamic> json) =>
-      _$SaleEventFromJson(json);
-
-  Map<String, dynamic> toJson() => _$SaleEventToJson(this);
-}
-
-@JsonSerializable()
-class Ticket {
-  final String id;
-
-  @JsonKey(name: 'qr_code')
-  final String qrCode;
-
-  final String status;
-
-  Ticket({required this.id, required this.qrCode, required this.status});
-
-  factory Ticket.fromJson(Map<String, dynamic> json) => _$TicketFromJson(json);
-
-  Map<String, dynamic> toJson() => _$TicketToJson(this);
+    int byQty = 0;
+    for (final d in details) {
+      byQty += d.qty + d.companionQty;
+    }
+    return byQty;
+  }
 }

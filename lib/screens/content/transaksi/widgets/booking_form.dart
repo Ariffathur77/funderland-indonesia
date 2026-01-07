@@ -9,7 +9,6 @@ import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart
 import 'package:funderland_indonesia/models/booking.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:intl/intl.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class BookingForm extends StatefulWidget {
@@ -24,43 +23,55 @@ class _BookingFormState extends State<BookingForm> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _phoneController;
 
+  String? _customerName;
+
   int _ticketQuantity = 1;
   int _companionQuantity = 0;
-  DateTime _selectedDate = DateTime.now();
+  late DateTime _selectedDate;
   int _totalPrice = 0;
+
+  bool _payTriggered = false; // ✅ biar tidak dobel trigger
 
   @override
   void initState() {
     super.initState();
 
-    // Try to get phone number from customer auth first, then admin auth
-    String? initialPhoneNumber = '';
+    String initialPhoneNumber = '';
 
-    // Check customer auth first
     try {
-      final customerAuthState = context.read<CustomerAuthBloc>().state;
-      if (customerAuthState is CustomerAuthAuthenticated) {
-        initialPhoneNumber = customerAuthState.user.phone;
+      final st = context.read<CustomerAuthBloc>().state;
+      if (st is CustomerAuthAuthenticated) {
+        initialPhoneNumber = st.user.phone;
+        _customerName = st.user.name;
       }
-    } catch (e) {
-      // Customer auth not available, try admin auth
-      try {
-        final authState = context.read<AuthBloc>().state;
-        if (authState is AuthAuthenticated) {
-          initialPhoneNumber = authState.user.phone;
-        }
-      } catch (e) {
-        // Neither auth available, use empty string
-        initialPhoneNumber = '';
+    } catch (_) {}
+
+    try {
+      final st = context.read<AuthBloc>().state;
+      if (st is AuthAuthenticated) {
+        initialPhoneNumber = initialPhoneNumber.isNotEmpty
+            ? initialPhoneNumber
+            : st.user.phone;
+        _customerName ??= st.user.name;
       }
-    }
+    } catch (_) {}
 
     _phoneController = TextEditingController(text: initialPhoneNumber);
 
-    if (DateTime.now().isBefore(widget.event.startDate)) {
+    final now = DateTime.now();
+    if (now.isBefore(widget.event.startDate)) {
       _selectedDate = widget.event.startDate;
+    } else if (now.isAfter(widget.event.endDate)) {
+      _selectedDate = widget.event.endDate;
+    } else {
+      _selectedDate = now;
     }
-    _calculateTotalPrice();
+
+    _totalPrice = _calcTotalPrice(
+      _selectedDate,
+      _ticketQuantity,
+      _companionQuantity,
+    );
   }
 
   @override
@@ -69,29 +80,38 @@ class _BookingFormState extends State<BookingForm> {
     super.dispose();
   }
 
-  void _calculateTotalPrice() {
-    // Check if selected date is weekend
-    bool isWeekend =
-        _selectedDate.weekday == 6 ||
-        _selectedDate.weekday == 7; // Saturday = 6, Sunday = 7
+  bool _isWeekend(DateTime dt) => dt.weekday == 6 || dt.weekday == 7;
 
-    // Use weekend prices if it's weekend, otherwise use weekday prices
+  int _calcTotalPrice(DateTime date, int ticketQty, int companionQty) {
+    final isWeekend = _isWeekend(date);
+
     final ticketPrice = isWeekend
         ? (widget.event.weekendPrice ?? 0)
         : (widget.event.ticketPrice ?? 0);
+
     final companionPrice = isWeekend
         ? (widget.event.companionWeekendPrice ?? 0)
         : (widget.event.companionTicketPrice ?? 0);
 
+    return (ticketQty * ticketPrice) + (companionQty * companionPrice);
+  }
+
+  void _recalculateTotal() {
+    if (!mounted) return;
     setState(() {
-      _totalPrice =
-          (_ticketQuantity * ticketPrice) +
-          (_companionQuantity * companionPrice);
+      _totalPrice = _calcTotalPrice(
+        _selectedDate,
+        _ticketQuantity,
+        _companionQuantity,
+      );
     });
   }
 
   void _submitBooking() {
-    if (!_formKey.currentState!.validate()) return;
+    if (!mounted) return;
+    FocusScope.of(context).unfocus();
+
+    if (_formKey.currentState?.validate() != true) return;
 
     if (_selectedDate.isBefore(widget.event.startDate) ||
         _selectedDate.isAfter(widget.event.endDate)) {
@@ -104,180 +124,66 @@ class _BookingFormState extends State<BookingForm> {
       return;
     }
 
-    if (_ticketQuantity < 1 || _ticketQuantity > 10) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("❌ Jumlah tiket harus antara 1 - 10"),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    if (_companionQuantity < 0 || _companionQuantity > 5) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("❌ Jumlah pendamping harus antara 0 - 5"),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
     final bookingData = BookingData(
       eventId: widget.event.id,
       bookingDate: _selectedDate,
-      phoneNumber: _phoneController.text,
-      customerName: null, // Customer name will be fetched from auth in backend
+      phoneNumber: _phoneController.text.trim(),
+      customerName: _customerName,
       ticketQuantity: _ticketQuantity,
       companionQuantity: _companionQuantity,
-      paymentMethod: "Midtrans", // Nama payment method
+      paymentMethod: "Midtrans",
     );
+
+    _payTriggered = false; // reset tiap submit baru
     context.read<BookingBloc>().add(SubmitBooking(bookingData));
   }
 
   Future<void> _pickDate() async {
+    final firstDate = widget.event.startDate.isAfter(DateTime.now())
+        ? widget.event.startDate
+        : DateTime.now();
+
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
-      lastDate: widget.event.endDate,
+      firstDate: DateTime(firstDate.year, firstDate.month, firstDate.day),
+      lastDate: DateTime(
+        widget.event.endDate.year,
+        widget.event.endDate.month,
+        widget.event.endDate.day,
+      ),
     );
+
+    if (!mounted) return;
+
     if (picked != null && picked != _selectedDate) {
       setState(() => _selectedDate = picked);
-      _calculateTotalPrice(); // Recalculate price when date changes
+      _recalculateTotal();
     }
   }
 
-  void _autoSubmitIfReady() {
-    // Auto-submit booking if phone number is available and form is valid
-    if (_phoneController.text.isNotEmpty &&
-        _formKey.currentState?.validate() == true) {
-      // Small delay to ensure UI is ready
-      Future.delayed(const Duration(milliseconds: 500), () {
-        if (mounted) {
-          _submitBooking();
-        }
-      });
+  Future<bool> _openExternal(String url) async {
+    try {
+      final uri = Uri.parse(url);
+      final can = await canLaunchUrl(uri);
+      if (!can) return false;
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
     }
   }
 
-  // Fungsi helper baru untuk membuka URL
-  Future<void> _launchURL(String url) async {
-    final uri = Uri.parse(url);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Tidak bisa membuka halaman pembayaran: $url"),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  String _getPriceDisplay(int? weekdayPrice, int? weekendPrice, String type) {
-    // Check if selected date is weekend
-    bool isWeekend =
-        _selectedDate.weekday == 6 ||
-        _selectedDate.weekday == 7; // Saturday = 6, Sunday = 7
-
+  String _getPriceDisplay(int? weekdayPrice, int? weekendPrice) {
+    final isWeekend = _isWeekend(_selectedDate);
     final priceToShow = isWeekend ? (weekendPrice ?? 0) : (weekdayPrice ?? 0);
+
     final priceFormatter = NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
       decimalDigits: 0,
     );
-
     final dayType = isWeekend ? "weekend" : "weekday";
     return "${priceFormatter.format(priceToShow)} ($dayType)";
-  }
-
-  // Dialog untuk menampilkan detail booking ketika tidak ada redirect URL
-  void _showBookingSuccessDialog(
-    BuildContext context,
-    BookingResponse booking,
-  ) {
-    final priceFormatter = NumberFormat.currency(
-      locale: 'id_ID',
-      symbol: 'Rp ',
-      decimalDigits: 0,
-    );
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('🎉 Booking Berhasil!'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildDialogInfoRow('Order ID', booking.orderId),
-            _buildDialogInfoRow(
-              'Total Pembayaran',
-              priceFormatter.format(booking.totalAmount),
-            ),
-            _buildDialogInfoRow('Status', booking.status),
-            const SizedBox(height: 16),
-            // QR Code section
-            const Text(
-              'QR Code Tiket:',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            const SizedBox(height: 8),
-            Center(
-              child: QrImageView(
-                data: booking
-                    .orderId, // QR code menggunakan orderId dari booking response
-                version: QrVersions.auto,
-                size: 120.0,
-                backgroundColor: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              booking.orderId,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Silakan lakukan pembayaran melalui metode yang telah disepakati.',
-              style: TextStyle(fontSize: 14, color: Colors.grey),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Setelah pembayaran berhasil, QR code tiket akan dikirim otomatis ke WhatsApp Anda.',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.blue,
-                fontStyle: FontStyle.italic,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Tutup'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDialogInfoRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
-        ],
-      ),
-    );
   }
 
   @override
@@ -289,55 +195,68 @@ class _BookingFormState extends State<BookingForm> {
     );
 
     return BlocListener<BookingBloc, BookingState>(
-      listener: (context, state) {
-        if (state is BookingSuccess) {
-          Navigator.of(context).pop(); // Tutup dialog
-          final redirectUrl = state.bookingResponse.redirectUrl;
-          if (redirectUrl != null && redirectUrl.isNotEmpty) {
-            // Show success message before redirecting
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  "✅ Booking berhasil! Membuka halaman pembayaran...",
-                ),
-                backgroundColor: Colors.green,
-                duration: const Duration(seconds: 2),
-              ),
-            );
+      listener: (context, state) async {
+        if (!mounted) return;
 
-            // Small delay to show the message, then launch URL
-            Future.delayed(const Duration(seconds: 1), () {
-              _launchURL(redirectUrl);
-            });
-          } else {
-            // If no redirect URL, show booking details and suggest manual payment
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  "✅ Booking berhasil! Order ID: ${state.bookingResponse.orderId}",
-                ),
-                backgroundColor: Colors.green,
-                duration: const Duration(seconds: 3),
-              ),
-            );
-
-            // Show dialog with booking details and QR code
-            _showBookingSuccessDialog(context, state.bookingResponse);
-          }
-        } else if (state is BookingFailure) {
+        if (state is BookingFailure) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text("❌ Gagal membuat booking: ${state.error}"),
+              content: Text("❌ ${state.error}"),
               backgroundColor: Colors.red,
             ),
           );
+          return;
+        }
+
+        // ✅ 1) Setelah create draft sukses -> otomatis panggil /pay
+        if (state is BookingSuccess) {
+          final orderId = state.bookingResponse.orderId;
+          final redirectUrl = state.bookingResponse.redirectUrl;
+
+          // kalau backend masih draft (redirect null), lanjut pay
+          if ((redirectUrl == null || redirectUrl.isEmpty) && !_payTriggered) {
+            _payTriggered = true;
+            context.read<BookingBloc>().add(PayBooking(orderId));
+            return;
+          }
+
+          // kalau backend sudah mengembalikan redirect (kalau suatu saat kamu ubah backend jadi 1 step)
+          if (redirectUrl != null && redirectUrl.isNotEmpty) {
+            final ok = await _openExternal(redirectUrl);
+            if (ok && mounted) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) Navigator.of(context, rootNavigator: true).pop();
+              });
+            }
+          }
+          return;
+        }
+
+        // ✅ 2) Setelah /pay sukses -> buka browser
+        if (state is BookingPaySuccess) {
+          final url = state.redirectUrl;
+          final ok = await _openExternal(url);
+          if (!ok) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text("❌ Gagal buka browser: $url"),
+                backgroundColor: Colors.red,
+              ),
+            );
+            return;
+          }
+
+          if (!mounted) return;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) Navigator.of(context, rootNavigator: true).pop();
+          });
         }
       },
       child: Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
-          child: Container(
+          child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
             child: SingleChildScrollView(
               child: Form(
@@ -348,7 +267,6 @@ class _BookingFormState extends State<BookingForm> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(20),
-                      // ignore: deprecated_member_use
                       color: Theme.of(context).primaryColor.withOpacity(0.1),
                       child: Text(
                         widget.event.name,
@@ -368,7 +286,6 @@ class _BookingFormState extends State<BookingForm> {
                             _getPriceDisplay(
                               widget.event.ticketPrice,
                               widget.event.weekendPrice,
-                              "tiket",
                             ),
                           ),
                           _buildInfoRow(
@@ -376,7 +293,6 @@ class _BookingFormState extends State<BookingForm> {
                             _getPriceDisplay(
                               widget.event.companionTicketPrice,
                               widget.event.companionWeekendPrice,
-                              "pendamping",
                             ),
                           ),
                           const Divider(height: 24),
@@ -386,63 +302,49 @@ class _BookingFormState extends State<BookingForm> {
                             isTotal: true,
                           ),
                           const SizedBox(height: 20),
+
                           TextFormField(
                             controller: _phoneController,
                             decoration: InputDecoration(
                               labelText: "No. HP",
                               border: const OutlineInputBorder(),
-                              prefixIcon: Shimmer.fromColors(
-                                baseColor: Colors.grey[300]!,
-                                highlightColor: Colors.grey[100]!,
-                                child: const Icon(Icons.phone),
-                              ),
+                              prefixIcon: const Icon(Icons.phone),
                               filled: true,
                               fillColor: Colors.grey.shade100,
-                              helperText: _phoneController.text.isNotEmpty
-                                  ? 'Nomor HP otomatis diisi dari akun Anda'
-                                  : 'Masukkan nomor HP Anda',
-                              helperStyle: TextStyle(
-                                color: _phoneController.text.isNotEmpty
-                                    ? Colors.blue.shade600
-                                    : Colors.grey.shade600,
-                                fontSize: 12,
-                              ),
                             ),
                             keyboardType: TextInputType.phone,
-                            readOnly: _phoneController
-                                .text
-                                .isNotEmpty, // Only read-only if auto-filled
-                            validator: (v) => v == null || v.isEmpty
+                            readOnly: _phoneController.text.isNotEmpty,
+                            validator: (v) => (v == null || v.trim().isEmpty)
                                 ? 'No. HP wajib diisi'
                                 : null,
-                            onChanged: (value) {
-                              // Auto-submit when phone number is entered and form is valid
-                              if (value.isNotEmpty &&
-                                  _formKey.currentState?.validate() == true) {
-                                _autoSubmitIfReady();
-                              }
+                          ),
+
+                          const SizedBox(height: 16),
+
+                          _buildCounterField(
+                            "Jumlah Tiket",
+                            _ticketQuantity,
+                            min: 1,
+                            max: 10,
+                            onChanged: (newValue) {
+                              setState(() => _ticketQuantity = newValue);
+                              _recalculateTotal();
                             },
                           ),
+
                           const SizedBox(height: 16),
-                          _buildCounterField("Jumlah Tiket", _ticketQuantity, (
-                            newValue,
-                          ) {
-                            if (newValue >= 1) {
-                              setState(() => _ticketQuantity = newValue);
-                              _calculateTotalPrice();
-                            }
-                          }),
-                          const SizedBox(height: 16),
+
                           _buildCounterField(
                             "Jumlah Pendamping",
                             _companionQuantity,
-                            (newValue) {
-                              if (newValue >= 0) {
-                                setState(() => _companionQuantity = newValue);
-                                _calculateTotalPrice();
-                              }
+                            min: 0,
+                            max: 5,
+                            onChanged: (newValue) {
+                              setState(() => _companionQuantity = newValue);
+                              _recalculateTotal();
                             },
                           ),
+
                           const SizedBox(height: 16),
                           _buildDatePickerField(),
                         ],
@@ -454,7 +356,10 @@ class _BookingFormState extends State<BookingForm> {
                         children: [
                           Expanded(
                             child: TextButton(
-                              onPressed: () => Navigator.of(context).pop(),
+                              onPressed: () => Navigator.of(
+                                context,
+                                rootNavigator: true,
+                              ).pop(),
                               child: const Text("Batal"),
                             ),
                           ),
@@ -463,10 +368,11 @@ class _BookingFormState extends State<BookingForm> {
                             flex: 2,
                             child: BlocBuilder<BookingBloc, BookingState>(
                               builder: (context, state) {
+                                final isLoading =
+                                    state is BookingLoading ||
+                                    state is BookingPayLoading;
                                 return ElevatedButton(
-                                  onPressed: state is BookingLoading
-                                      ? null
-                                      : _submitBooking,
+                                  onPressed: isLoading ? null : _submitBooking,
                                   style: ElevatedButton.styleFrom(
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 12,
@@ -474,14 +380,13 @@ class _BookingFormState extends State<BookingForm> {
                                     backgroundColor: Colors.orange.shade700,
                                     foregroundColor: Colors.white,
                                   ),
-                                  child: state is BookingLoading
-                                      ? const SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
+                                  child: isLoading
+                                      ? Shimmer.fromColors(
+                                          baseColor: Colors.white.withOpacity(
+                                            0.8,
                                           ),
+                                          highlightColor: Colors.white,
+                                          child: const Text("Memproses..."),
                                         )
                                       : const Text("Submit"),
                                 );
@@ -536,11 +441,7 @@ class _BookingFormState extends State<BookingForm> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
             Text(DateFormat('dd MMMM yyyy', 'id_ID').format(_selectedDate)),
-            Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[100]!,
-              child: const Icon(Icons.calendar_today),
-            ),
+            const Icon(Icons.calendar_today),
           ],
         ),
       ),
@@ -549,9 +450,11 @@ class _BookingFormState extends State<BookingForm> {
 
   Widget _buildCounterField(
     String label,
-    int value,
-    ValueChanged<int> onChanged,
-  ) {
+    int value, {
+    required int min,
+    required int max,
+    required ValueChanged<int> onChanged,
+  }) {
     return InputDecorator(
       decoration: InputDecoration(
         labelText: label,
@@ -561,26 +464,16 @@ class _BookingFormState extends State<BookingForm> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(
-            icon: Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[100]!,
-              child: const Icon(Icons.remove_circle_outline),
-            ),
-            onPressed: value > (label == "Jumlah Tiket" ? 1 : 0)
-                ? () => onChanged(value - 1)
-                : null,
+            icon: const Icon(Icons.remove_circle_outline),
+            onPressed: value > min ? () => onChanged(value - 1) : null,
           ),
           Text(
             '$value',
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
           IconButton(
-            icon: Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[100]!,
-              child: const Icon(Icons.add_circle_outline),
-            ),
-            onPressed: () => onChanged(value + 1),
+            icon: const Icon(Icons.add_circle_outline),
+            onPressed: value < max ? () => onChanged(value + 1) : null,
           ),
         ],
       ),

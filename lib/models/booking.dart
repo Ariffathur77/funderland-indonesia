@@ -118,3 +118,16 @@ class BookingResponse extends Equatable {
     totalAmount,
   ];
 }
+
+class PayBookingResponse {
+  final String redirectUrl;
+
+  PayBookingResponse({required this.redirectUrl});
+
+  factory PayBookingResponse.fromJson(Map<String, dynamic> json) {
+    return PayBookingResponse(
+      redirectUrl: (json['redirect_url'] ?? json['redirectUrl'] ?? '')
+          .toString(),
+    );
+  }
+}

@@ -24,10 +24,11 @@ class EventManagementBloc
     LoadEvents event,
     Emitter<EventManagementState> emit,
   ) async {
-    // Hanya emit loading jika state saat ini bukan `Loaded` (untuk load awal)
-    if (state is! EventManagementLoaded) {
-      emit(EventManagementLoading());
-    }
+    print(
+      "EventManagementBloc: _onLoadEvents called with query: ${event.query}, locationId: ${event.locationId}, sortBy: ${event.sortBy}",
+    );
+    emit(EventManagementLoading());
+    print("EventManagementBloc: Emitted EventManagementLoading");
     try {
       final response = await _repository.getEvents(
         query: event.query,
@@ -41,10 +42,14 @@ class EventManagementBloc
       final pagination = response['pagination'] as Map<String, dynamic>;
 
       emit(EventManagementLoaded(events, pagination: pagination));
+      print(
+        "EventManagementBloc: Emitted EventManagementLoaded with ${events.length} events",
+      );
     } catch (e) {
       emit(
         EventManagementError(message: "Terjadi kesalahan tidak dikenal: $e"),
       );
+      print("EventManagementBloc: Emitted EventManagementError: $e");
     }
   }
 

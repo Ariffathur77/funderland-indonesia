@@ -1,140 +1,146 @@
 class Gambar {
-  static const String logo = 'https://itmsmartsafety.biz.id/api/logo-f.png';
-  static const String bg = 'https://itmsmartsafety.biz.id/api/logo-fun.png';
-  static const String bgLp = 'https://itmsmartsafety.biz.id/api/bg-lp.png';
-  static const String bgLp1 = 'https://itmsmartsafety.biz.id/api/bg-lp1.png';
-  static const String gambar1 =
-      'https://itmsmartsafety.biz.id/api/gambar1.webp';
-  static const String gambar2 = 'https://itmsmartsafety.biz.id/api/gambar2.png';
-  static const String gambar3 =
-      'https://itmsmartsafety.biz.id/api/gambar3.webp';
-  static const String gambar4 =
-      'https://itmsmartsafety.biz.id/api/gambar4.webp';
-  static const String gambar5 =
-      'https://itmsmartsafety.biz.id/api/gambar5.webp';
-  static const String gambar6 =
-      'https://itmsmartsafety.biz.id/api/gambar6.webp';
-  static const String gambar7 =
-      'https://itmsmartsafety.biz.id/api/gambar7.webp';
-  static const String gambar8 =
-      'https://itmsmartsafety.biz.id/api/gambar8.webp';
-  static const String gambar9 =
-      'https://itmsmartsafety.biz.id/api/gambar9.webp';
-  static const String gambar10 =
-      'https://itmsmartsafety.biz.id/api/gambar10.webp';
-  static const String gambar11 =
-      'https://itmsmartsafety.biz.id/api/gambar11.png';
-  static const String gambar12 =
-      'https://itmsmartsafety.biz.id/api/gambar12.webp';
-  static const String gambar13 =
-      'https://itmsmartsafety.biz.id/api/gambar13.webp';
-  static const String gambar14 =
-      'https://itmsmartsafety.biz.id/api/gambar14.webp';
-  static const String gambar15 =
-      'https://itmsmartsafety.biz.id/api/gambar15.webp';
-  static const String gambar16 =
-      'https://itmsmartsafety.biz.id/api/gambar16.webp';
-  static const String gambar17 =
-      'https://itmsmartsafety.biz.id/api/gambar17.webp';
-  static const String gambar18 =
-      'https://itmsmartsafety.biz.id/api/gambar18.webp';
-  static const String gambar19 =
-      'https://itmsmartsafety.biz.id/api/gambar19.webp';
-  static const String gambar20 =
-      'https://itmsmartsafety.biz.id/api/gambar20.png';
-  static const String gambar21 =
-      'https://itmsmartsafety.biz.id/api/gambar21.webp';
-  static const String gambar22 =
-      'https://itmsmartsafety.biz.id/api/gambar22.webp';
-  static const String gambar23 =
-      'https://itmsmartsafety.biz.id/api/gambar23.webp';
-  static const String gambar24 =
-      'https://itmsmartsafety.biz.id/api/gambar24.webp';
-  static const String gambar25 =
-      'https://itmsmartsafety.biz.id/api/gambar25.webp';
-  static const String gambar26 =
-      'https://itmsmartsafety.biz.id/api/gambar26.webp';
-  static const String gambar27 =
-      'https://itmsmartsafety.biz.id/api/gambar27.webp';
-  static const String gambar28 =
-      'https://itmsmartsafety.biz.id/api/gambar28.webp';
-  static const String gambar29 =
-      'https://itmsmartsafety.biz.id/api/gambar29.png';
-  static const String gambar30 =
-      'https://itmsmartsafety.biz.id/api/gambar30.webp';
-  static const String gambar31 =
-      'https://itmsmartsafety.biz.id/api/gambar31.webp';
-  static const String gambar32 =
-      'https://itmsmartsafety.biz.id/api/gambar32.webp';
-  static const String gambar33 =
-      'https://itmsmartsafety.biz.id/api/gambar33.webp';
-  static const String gambar34 =
-      'https://itmsmartsafety.biz.id/api/gambar34.webp';
-  static const String gambar35 =
-      'https://itmsmartsafety.biz.id/api/gambar35.webp';
-  static const String gambar36 =
-      'https://itmsmartsafety.biz.id/api/gambar36.webp';
-  static const String gambar37 =
-      'https://itmsmartsafety.biz.id/api/gambar37.webp';
-  static const String gambar38 =
-      'https://itmsmartsafety.biz.id/api/gambar38.png';
-  static const String gambar39 =
-      'https://itmsmartsafety.biz.id/api/gambar39.webp';
-  static const String gambar40 =
-      'https://itmsmartsafety.biz.id/api/gambar40.webp';
-  static const String gambar41 =
-      'https://itmsmartsafety.biz.id/api/gambar41.webp';
-  static const String gambar42 =
-      'https://itmsmartsafety.biz.id/api/gambar42.webp';
-  static const String gambar43 =
-      'https://itmsmartsafety.biz.id/api/gambar43.webp';
-  static const String gambar44 =
-      'https://itmsmartsafety.biz.id/api/gambar44.webp';
-  static const String gambar45 =
-      'https://itmsmartsafety.biz.id/api/gambar45.webp';
-  static const String gambar46 =
-      'https://itmsmartsafety.biz.id/api/gambar46.webp';
-  static const String gambar47 =
-      'https://itmsmartsafety.biz.id/api/gambar47.png';
-  static const String gambar48 =
-      'https://itmsmartsafety.biz.id/api/gambar48.jpg';
-  static const String gambar49 =
-      'https://itmsmartsafety.biz.id/api/gambar49.jpg';
-  static const String gambar50 =
-      'https://itmsmartsafety.biz.id/api/gambar50.jpg';
-  static const String gambar51 =
-      'https://itmsmartsafety.biz.id/api/gambar51.jpg';
-  static const String gambar52 =
-      'https://itmsmartsafety.biz.id/api/gambar52.jpg';
-  static const String gambar53 =
-      'https://itmsmartsafety.biz.id/api/gambar53.jpg';
-  static const String gambar54 =
-      'https://itmsmartsafety.biz.id/api/gambar54.jpg';
-  static const String gambar55 =
-      'https://itmsmartsafety.biz.id/api/gambar55.jpg';
-  static const String gambar56 =
-      'https://itmsmartsafety.biz.id/api/gambar56.png';
-  static const String gambar57 =
-      'https://itmsmartsafety.biz.id/api/gambar57.jpg';
-  static const String gambar58 =
-      'https://itmsmartsafety.biz.id/api/gambar58.jpg';
-  static const String gambar59 =
-      'https://itmsmartsafety.biz.id/api/gambar59.jpg';
-  static const String gambar60 =
-      'https://itmsmartsafety.biz.id/api/gambar60.jpg';
-  static const String gambar61 =
-      'https://itmsmartsafety.biz.id/api/gambar61.jpg';
-  static const String gambar62 =
-      'https://itmsmartsafety.biz.id/api/gambar62.jpg';
-  static const String gambar63 =
-      'https://itmsmartsafety.biz.id/api/gambar63.jpg';
-  static const String gambar64 =
-      'https://itmsmartsafety.biz.id/api/gambar64.jpg';
-  static const String gambar65Peta =
-      'https://itmsmartsafety.biz.id/api/gambar65-peta.png';
-  static const String ic = 'https://itmsmartsafety.biz.id/api/ic.png';
-  static const String ic1 = 'https://itmsmartsafety.biz.id/api/ic1.png';
-  static const String ic2 = 'https://itmsmartsafety.biz.id/api/ic2.png';
-  static const String ic3 = 'https://itmsmartsafety.biz.id/api/ic3.png';
-  static const String tiktok = 'https://itmsmartsafety.biz.id/api/tik-tok.png';
+  static const String logo =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/logo-master.png';
+  static const String bg =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/bg.jpg';
+  static const String bg2 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/bg2.jpg';
+  static const String dinoland =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/logo_dinoland.png';
+  static const String dl1 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/dinoland-1.webp';
+  static const String dl2 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/dinoland-2.webp';
+  static const String dl3 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/dinoland-3.webp';
+  static const String dl4 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/dinoland-4.webp';
+  static const String dl5 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/dinoland-5.webp';
+  static const String dl6 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/dinoland-6.webp';
+  static const String dl7 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/dinoland-7.webp';
+  static const String dl8 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/dinoland-8.webp';
+  static const String helloFarm =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/logo-hello-farm.png';
+  static const String hf1 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/hf-1.webp';
+  static const String hf2 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/hf-2.webp';
+  static const String hf3 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/hf-3.webp';
+  static const String hf4 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/hf-4.webp';
+  static const String hf5 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/hf-5.webp';
+  static const String hf6 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/hf-6.webp';
+  static const String hf7 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/hf-7.webp';
+  static const String hf8 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/hf-8.webp';
+  static const String snowLand =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/logo-snowland.png';
+  static const String sl1 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/sl-1.webp';
+  static const String sl2 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/sl-2.webp';
+  static const String sl3 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/sl-3.webp';
+  static const String sl4 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/sl-4.webp';
+  static const String sl5 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/sl-5.webp';
+  static const String sl6 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/sl-6.webp';
+  static const String sl7 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/sl-7.webp';
+  static const String sl8 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/sl-8.webp';
+  static const String tropicalZoo =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/logo_tropicalzoo.png';
+  static const String tz1 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tz-1.webp';
+  static const String tz2 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tz-2.webp';
+  static const String tz3 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tz-3.webp';
+  static const String tz4 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tz-4.webp';
+  static const String tz5 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tz-5.webp';
+  static const String tz6 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tz-6.webp';
+  static const String tz7 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tz-7.webp';
+  static const String tz8 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tz-8.webp';
+  static const String jungleZoo =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/logo_junglezoo.png';
+  static const String jz1 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/jz-1.webp';
+  static const String jz2 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/jz-2.webp';
+  static const String jz3 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/jz-3.webp';
+  static const String jz4 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/jz-4.webp';
+  static const String jz5 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/jz-5.webp';
+  static const String jz6 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/jz-6.webp';
+  static const String jz7 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/jz-7.webp';
+  static const String jz8 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/jz-8.webp';
+  static const String tropicalLand =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/logo_tropicalland.png';
+  static const String tl1 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tropicalland-1.webp';
+  static const String tl2 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tropicalland-2.webp';
+  static const String tl3 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tropicalland-3.webp';
+  static const String tl4 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tropicalland-4.webp';
+  static const String tl5 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tropicalland-5.webp';
+  static const String tl6 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tropicalland-6.webp';
+  static const String tl7 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tropicalland-7.webp';
+  static const String tl8 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tropicalland-8.webp';
+  static const String dinoFriend =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/logo-dino-and-friends.png';
+  static const String df1 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/df-1.webp';
+  static const String df2 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/df-2.webp';
+  static const String df3 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/df-3.webp';
+  static const String df4 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/df-4.webp';
+  static const String df5 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/df-5.webp';
+  static const String df6 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/df-6.webp';
+  static const String df7 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/df-7.webp';
+  static const String df8 =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/df-8.webp';
+  static const String peta =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/peta.png';
+  static const String balon =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/balon.png';
+  static const String wahana =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/wahana.png';
+  static const String dino =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/dino.png';
+  static const String love =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/love.png';
+  static const String tiktok =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tik-tok.png';
 }

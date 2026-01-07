@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/booking/booking_bloc.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/repositories/event_management_repository.dart';
@@ -111,66 +112,36 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
   }
 
   Widget _buildElegantLoadingState() {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(32),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.white, Colors.grey.shade50],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              // ignore: deprecated_member_use
-              color: Colors.orange.withOpacity(0.1),
-              spreadRadius: 4,
-              blurRadius: 16,
-              offset: const Offset(0, 8),
-            ),
-          ],
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.grey.shade50, Colors.white, Colors.grey.shade50],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+      ),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Column(
           children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Colors.orange, Colors.deepOrange],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+            _buildSearchBar(),
+            Expanded(
+              child: GridView.builder(
+                padding: const EdgeInsets.all(24),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 400,
+                  mainAxisSpacing: 24,
+                  crossAxisSpacing: 24,
+                  childAspectRatio: 0.85,
                 ),
-                borderRadius: BorderRadius.circular(40),
-              ),
-              child: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: const Icon(
-                  Icons.confirmation_number,
-                  color: Colors.white,
-                  size: 40,
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Memuat Event Tiket...',
-              style: GoogleFonts.poppins(
-                fontSize: 18,
-                fontWeight: FontWeight.w500,
-                color: Colors.grey.shade700,
-              ),
-            ),
-            const SizedBox(height: 16),
-            const SizedBox(
-              width: 40,
-              height: 40,
-              child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.orange),
-                strokeWidth: 3,
+                itemCount: 6, // Show 6 shimmer cards
+                itemBuilder: (context, index) {
+                  return Shimmer.fromColors(
+                    baseColor: ShimmerWidgets.baseColor,
+                    highlightColor: ShimmerWidgets.highlightColor,
+                    child: ShimmerWidgets.eventSaleCardShimmer(),
+                  );
+                },
               ),
             ),
           ],
@@ -215,14 +186,10 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
                 ),
                 borderRadius: BorderRadius.circular(40),
               ),
-              child: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: const Icon(
-                  Icons.error_outline,
-                  color: Colors.white,
-                  size: 40,
-                ),
+              child: const Icon(
+                Icons.error_outline,
+                color: Colors.white,
+                size: 40,
               ),
             ),
             const SizedBox(height: 24),
@@ -247,8 +214,8 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
             ElevatedButton.icon(
               onPressed: _loadActiveEvents,
               icon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
+                baseColor: ShimmerWidgets.baseColor,
+                highlightColor: ShimmerWidgets.highlightColor,
                 child: const Icon(Icons.refresh),
               ),
               label: const Text('Coba Lagi'),
@@ -307,8 +274,8 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
                 borderRadius: BorderRadius.circular(40),
               ),
               child: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
+                baseColor: ShimmerWidgets.baseColor,
+                highlightColor: ShimmerWidgets.highlightColor,
                 child: const Icon(
                   Icons.event_busy,
                   color: Colors.white,
@@ -420,8 +387,8 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
               borderRadius: BorderRadius.circular(10),
             ),
             child: Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[100]!,
+              baseColor: ShimmerWidgets.baseColor,
+              highlightColor: ShimmerWidgets.highlightColor,
               child: const Icon(Icons.search, color: Colors.white, size: 20),
             ),
           ),
@@ -486,8 +453,8 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
                 borderRadius: BorderRadius.circular(40),
               ),
               child: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
+                baseColor: ShimmerWidgets.baseColor,
+                highlightColor: ShimmerWidgets.highlightColor,
                 child: const Icon(
                   Icons.search_off,
                   color: Colors.white,
@@ -596,8 +563,8 @@ class _EventSaleCard extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
+                          baseColor: ShimmerWidgets.baseColor,
+                          highlightColor: ShimmerWidgets.highlightColor,
                           child: _buildInfoChip(
                             icon: Icons.star,
                             text: "4.8",
@@ -682,8 +649,8 @@ class _EventSaleCard extends StatelessWidget {
             children: [
               if (icon != null)
                 Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
+                  baseColor: ShimmerWidgets.baseColor,
+                  highlightColor: ShimmerWidgets.highlightColor,
                   child: Icon(icon, color: iconColor ?? Colors.white, size: 14),
                 ),
               if (icon != null && text != null) const SizedBox(width: 4),

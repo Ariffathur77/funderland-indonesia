@@ -12,6 +12,18 @@ class CustomerSalesHistoryInitial extends CustomerSalesHistoryState {}
 
 class CustomerSalesHistoryLoading extends CustomerSalesHistoryState {}
 
+/// ✅ Biar jelas: customer belum login / token tidak ada.
+/// Ini bukan error kalau dipakai di flow staff.
+class CustomerSalesHistoryUnauthenticated extends CustomerSalesHistoryState {
+  final String message;
+  const CustomerSalesHistoryUnauthenticated({
+    this.message = 'Customer belum login.',
+  });
+
+  @override
+  List<Object?> get props => [message];
+}
+
 class CustomerSalesHistoryLoaded extends CustomerSalesHistoryState {
   final List<CustomerTransaction> transactions;
 

@@ -1,4 +1,5 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
@@ -7,7 +8,7 @@ import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/screens/auth/register.dart';
 import 'package:funderland_indonesia/screens/home/home_page.dart';
-import 'package:shimmer/shimmer.dart';
+import 'package:funderland_indonesia/screens/landing_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -75,6 +76,18 @@ class _LoginPageState extends State<LoginPage> {
         return true; // Exit the app
       },
       child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(Icons.arrow_back, color: Colors.orange.shade600),
+            onPressed: () => Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (context) => const LandingPage()),
+            ),
+            tooltip: 'Kembali ke Landing Page',
+          ),
+        ),
         body: BlocListener<AuthBloc, AuthState>(
           listener: (context, state) {
             if (state is AuthFailure) {
@@ -157,7 +170,14 @@ class _LoginPageState extends State<LoginPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Image.network(Gambar.logo),
+                  CachedNetworkImage(
+                    imageUrl: Gambar.logo,
+                    height: 80,
+                    placeholder: (context, url) =>
+                        const CircularProgressIndicator(),
+                    errorWidget: (context, url, error) =>
+                        const Icon(Icons.error),
+                  ),
                   const SizedBox(height: 32),
                   const Text(
                     'Funderland Indonesia',
@@ -201,7 +221,13 @@ class _LoginPageState extends State<LoginPage> {
           child: Column(
             children: [
               // Logo/Icon
-              Image.asset(Gambar.logo, height: 80),
+              CachedNetworkImage(
+                imageUrl: Gambar.logo,
+                height: 80,
+                placeholder: (context, url) =>
+                    const CircularProgressIndicator(),
+                errorWidget: (context, url, error) => const Icon(Icons.error),
+              ),
               const SizedBox(height: 24),
               _buildLoginForm(),
             ],
@@ -240,13 +266,9 @@ class _LoginPageState extends State<LoginPage> {
             decoration: InputDecoration(
               labelText: 'Username',
               hintText: 'Masukkan username Anda',
-              prefixIcon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Icon(
-                  Icons.person_rounded,
-                  color: Colors.orange.shade600,
-                ),
+              prefixIcon: Icon(
+                Icons.person_rounded,
+                color: Colors.orange.shade600,
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -276,10 +298,9 @@ class _LoginPageState extends State<LoginPage> {
             decoration: InputDecoration(
               labelText: 'Password',
               hintText: 'Masukkan password Anda',
-              prefixIcon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Icon(Icons.lock_rounded, color: Colors.orange.shade600),
+              prefixIcon: Icon(
+                Icons.lock_rounded,
+                color: Colors.orange.shade600,
               ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -296,15 +317,11 @@ class _LoginPageState extends State<LoginPage> {
               filled: true,
               fillColor: Colors.grey.shade50,
               suffixIcon: IconButton(
-                icon: Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: Icon(
-                    _obscurePassword
-                        ? Icons.visibility_off_rounded
-                        : Icons.visibility_rounded,
-                    color: Colors.grey.shade600,
-                  ),
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  color: Colors.grey.shade600,
                 ),
                 onPressed: () =>
                     setState(() => _obscurePassword = !_obscurePassword),

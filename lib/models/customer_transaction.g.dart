@@ -9,23 +9,19 @@ part of 'customer_transaction.dart';
 CustomerTransaction _$CustomerTransactionFromJson(Map<String, dynamic> json) =>
     CustomerTransaction(
       id: json['id'] as String,
-      user: json['user'] == null
-          ? null
-          : CustomerUser.fromJson(json['user'] as Map<String, dynamic>),
-      transactionDate: DateTime.parse(json['transaction_date'] as String),
-      grandTotal: (json['grand_total'] as num).toInt(),
-      paymentStatus: json['payment_status'] as String,
+      user: _userFromJson(json['user']),
+      transactionDate: _dateFromJson(json['transaction_date']),
+      grandTotal: json['grand_total'] == null
+          ? 0
+          : _intFromJson(json['grand_total']),
+      paymentStatus: json['payment_status'] as String? ?? 'Tidak Diketahui',
       paymentMethod: json['payment_method'] as String?,
       customerPhone: json['customer_phone'] as String?,
       cashierName: json['cashier_name'] as String?,
-      createdAt: DateTime.parse(json['created_at'] as String),
-      updatedAt: DateTime.parse(json['updated_at'] as String),
-      details: (json['details'] as List<dynamic>)
-          .map(
-            (e) =>
-                CustomerTransactionDetail.fromJson(e as Map<String, dynamic>),
-          )
-          .toList(),
+      customerName: json['customer_name'] as String?,
+      createdAt: _dateFromJson(json['created_at']),
+      updatedAt: _dateFromJson(json['updated_at']),
+      details: _detailsFromJson(json['details']),
       orderId: json['order_id'] as String?,
     );
 
@@ -40,6 +36,7 @@ Map<String, dynamic> _$CustomerTransactionToJson(
   'payment_method': instance.paymentMethod,
   'customer_phone': instance.customerPhone,
   'cashier_name': instance.cashierName,
+  'customer_name': instance.customerName,
   'created_at': instance.createdAt.toIso8601String(),
   'updated_at': instance.updatedAt.toIso8601String(),
   'details': instance.details.map((e) => e.toJson()).toList(),
@@ -53,13 +50,15 @@ CustomerTransactionDetail _$CustomerTransactionDetailFromJson(
   saleEvent: CustomerSaleEvent.fromJson(
     json['sale_event'] as Map<String, dynamic>,
   ),
-  qty: (json['qty'] as num).toInt(),
-  companionQty: (json['companion_qty'] as num).toInt(),
-  priceAtTransaction: (json['price_at_transaction'] as num).toInt(),
-  total: (json['total'] as num).toInt(),
-  tickets: (json['tickets'] as List<dynamic>?)
-      ?.map((e) => CustomerTicket.fromJson(e as Map<String, dynamic>))
-      .toList(),
+  qty: json['qty'] == null ? 0 : _intFromJson(json['qty']),
+  companionQty: json['companion_qty'] == null
+      ? 0
+      : _intFromJson(json['companion_qty']),
+  priceAtTransaction: json['price_at_transaction'] == null
+      ? 0
+      : _intFromJson(json['price_at_transaction']),
+  total: json['total'] == null ? 0 : _intFromJson(json['total']),
+  tickets: _ticketsFromJson(json['tickets']),
 );
 
 Map<String, dynamic> _$CustomerTransactionDetailToJson(
@@ -71,17 +70,17 @@ Map<String, dynamic> _$CustomerTransactionDetailToJson(
   'companion_qty': instance.companionQty,
   'price_at_transaction': instance.priceAtTransaction,
   'total': instance.total,
-  'tickets': instance.tickets?.map((e) => e.toJson()).toList(),
+  'tickets': instance.tickets.map((e) => e.toJson()).toList(),
 };
 
 CustomerSaleEvent _$CustomerSaleEventFromJson(Map<String, dynamic> json) =>
     CustomerSaleEvent(
-      id: (json['id'] as num).toInt(),
-      name: json['name'] as String,
-      price: (json['price'] as num).toInt(),
-      description: json['description'] as String,
-      createdAt: DateTime.parse(json['created_at'] as String),
-      updatedAt: DateTime.parse(json['updated_at'] as String),
+      id: json['id'] == null ? 0 : _intFromJson(json['id']),
+      name: json['name'] as String? ?? 'Unknown Event',
+      price: json['price'] == null ? 0 : _intFromJson(json['price']),
+      description: json['description'] as String?,
+      createdAt: _dateFromJson(json['created_at']),
+      updatedAt: _dateFromJson(json['updated_at']),
     );
 
 Map<String, dynamic> _$CustomerSaleEventToJson(CustomerSaleEvent instance) =>
@@ -96,9 +95,11 @@ Map<String, dynamic> _$CustomerSaleEventToJson(CustomerSaleEvent instance) =>
 
 CustomerTicket _$CustomerTicketFromJson(Map<String, dynamic> json) =>
     CustomerTicket(
-      id: json['id'] as String,
-      qrCode: json['qr_code'] as String,
-      status: json['status'] as String,
+      id: _nullableIntFromJson(json['id']),
+      qrCode: json['qr_code'] == null ? '' : _stringFromJson(json['qr_code']),
+      status: json['status'] == null
+          ? 'available'
+          : _ticketStatusFromJson(json['status']),
     );
 
 Map<String, dynamic> _$CustomerTicketToJson(CustomerTicket instance) =>
@@ -109,13 +110,13 @@ Map<String, dynamic> _$CustomerTicketToJson(CustomerTicket instance) =>
     };
 
 CustomerUser _$CustomerUserFromJson(Map<String, dynamic> json) => CustomerUser(
-  id: (json['id'] as num).toInt(),
-  name: json['name'] as String,
-  username: json['username'] as String,
-  email: json['email'] as String,
-  phone: json['phone'] as String,
-  role: json['role'] as String?,
-  isActive: json['is_active'] as bool,
+  id: json['id'] == null ? 0 : _intFromJson(json['id']),
+  name: json['name'] as String? ?? '',
+  username: json['username'] as String? ?? '',
+  email: json['email'] as String?,
+  phone: json['phone'] as String?,
+  role: json['role'],
+  isActive: json['is_active'] as bool? ?? true,
   shift: json['shift'] as String?,
 );
 

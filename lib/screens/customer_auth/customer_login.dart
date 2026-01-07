@@ -1,11 +1,13 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
 import 'package:funderland_indonesia/screens/customer_auth/customer_register.dart';
 import 'package:funderland_indonesia/screens/customer_dashboard.dart';
+import 'package:funderland_indonesia/screens/landing_page.dart';
 import 'package:shimmer/shimmer.dart';
 
 class CustomerLoginPage extends StatefulWidget {
@@ -87,6 +89,18 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
           }
         },
         child: Scaffold(
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            leading: IconButton(
+              icon: Icon(Icons.arrow_back, color: Colors.blue.shade600),
+              onPressed: () => Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (context) => const LandingPage()),
+              ),
+              tooltip: 'Kembali ke Landing Page',
+            ),
+          ),
           body: BlocListener<CustomerAuthBloc, CustomerAuthState>(
             listener: (context, state) {
               if (state is CustomerAuthFailure) {
@@ -171,11 +185,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Container(height: 80, color: Colors.white),
-                  ),
+                  Image.network(Gambar.logo, height: 80),
                   const SizedBox(height: 32),
                   const Text(
                     'Funderland Indonesia',
@@ -219,11 +229,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
           child: Column(
             children: [
               // Logo/Icon
-              Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Container(height: 80, color: Colors.white),
-              ),
+              Image.network(Gambar.logo, height: 80),
               const SizedBox(height: 24),
               _buildLoginForm(),
             ],

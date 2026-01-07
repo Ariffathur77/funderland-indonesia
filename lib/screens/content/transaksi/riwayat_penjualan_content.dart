@@ -1,7 +1,9 @@
 // lib/screens/content/transaksi/riwayat_penjualan_content.dart
+// ignore_for_file: file_names
 
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
@@ -17,6 +19,7 @@ import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart'
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/sales_detail_screen.dart';
+import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:shimmer/shimmer.dart';
 
 class _SearchField extends StatelessWidget {
@@ -32,48 +35,73 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      keyboardType: TextInputType.text,
-      textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        hintText: 'Cari kasir, telepon, atau event...',
-        prefixIcon: Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
-          child: const Icon(Icons.search),
-        ),
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide.none,
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 14,
-        ),
-        suffixIcon: isLoading
-            ? Container(
-                width: 20,
-                height: 20,
-                padding: const EdgeInsets.all(2),
-                child: const CircularProgressIndicator(strokeWidth: 2),
-              )
-            : controller.text.isNotEmpty
-            ? IconButton(
-                icon: const Icon(Icons.clear),
-                onPressed: () {
-                  controller.clear();
-                  onSearchChanged('');
-                },
-              )
-            : null,
-      ),
-      onChanged: onSearchChanged,
-      enabled: true,
-      autofocus: false,
-      style: const TextStyle(fontSize: 14),
+    final theme = Theme.of(context);
+
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final hasText = value.text.trim().isNotEmpty;
+
+        return TextField(
+          controller: controller,
+          keyboardType: TextInputType.text,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: 'Cari kasir, telepon, atau event...',
+            hintStyle: GoogleFonts.poppins(
+              fontSize: 13,
+              color: Colors.grey.shade500,
+            ),
+            prefixIcon: Icon(Icons.search, color: Colors.grey.shade600),
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: Colors.grey.shade200),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: Colors.grey.shade200),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(
+                color: theme.colorScheme.primary.withOpacity(0.35),
+                width: 1.5,
+              ),
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 14,
+            ),
+            suffixIcon: isLoading
+                ? Padding(
+                    padding: const EdgeInsets.all(12.0),
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  )
+                : hasText
+                ? IconButton(
+                    icon: Icon(Icons.clear, color: Colors.grey.shade600),
+                    onPressed: () {
+                      controller.clear();
+                      onSearchChanged('');
+                    },
+                  )
+                : null,
+          ),
+          onChanged: onSearchChanged,
+          enabled: true,
+          autofocus: false,
+          style: GoogleFonts.poppins(fontSize: 14),
+        );
+      },
     );
   }
 }
@@ -89,12 +117,16 @@ class RiwayatPenjualanContent extends StatefulWidget {
 class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   late List<Transaction> transactions;
   late List<Transaction> filteredTransactions;
+
   int? sortColumnIndex;
   bool isAscending = true;
+
   DateTimeRange? selectedDateRange;
   String searchQuery = '';
+
   Timer? _searchDebounceTimer;
   bool _isSearchLoading = false;
+
   late TextEditingController _searchController;
 
   @override
@@ -102,15 +134,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     super.initState();
     transactions = [];
     filteredTransactions = [];
-
     _searchController = TextEditingController();
-
-    // Get logged-in user information
-    final authState = context.read<AuthBloc>().state;
-
-    if (authState is AuthAuthenticated) {}
-
-    // Initial load without filters
     _loadTransactionsWithFilters();
   }
 
@@ -121,31 +145,31 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     super.dispose();
   }
 
+  bool _isPaid(String status) {
+    final s = status.toLowerCase();
+    return s == 'lunas' || s == 'paid' || s == 'sudah bayar';
+  }
+
   void _applyFilters() {
     final query = searchQuery.trim();
-    // Only search if query is at least 2 characters or empty (to clear search)
     if (query.isEmpty || query.length >= 2) {
       _loadTransactionsWithFilters(
         searchQuery: query.isEmpty ? null : query,
         dateRange: selectedDateRange,
       );
+    } else {
+      if (mounted) setState(() => _isSearchLoading = false);
     }
   }
 
   void _searchTransactions(String query) {
-    // Update local search query for API calls
     searchQuery = query;
-
-    // Cancel previous timer
     _searchDebounceTimer?.cancel();
 
-    // Set loading state immediately for better UX
-    setState(() {
-      _isSearchLoading = true;
-    });
+    setState(() => _isSearchLoading = true);
 
-    // Set new timer for debounced search
     _searchDebounceTimer = Timer(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
       _applyFilters();
     });
   }
@@ -154,8 +178,8 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     String? searchQuery,
     DateTimeRange? dateRange,
   }) {
-    // Get logged-in user information
     final authState = context.read<AuthBloc>().state;
+
     String? currentUserName;
     String? currentUserPhone;
 
@@ -163,9 +187,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
       currentUserName = authState.user.name;
       currentUserPhone = authState.user.phone;
 
-      // For cashier roles, filter transactions to only show their own transactions
       if (authState.user.role.name.toLowerCase() == 'kasir') {
-        // Cashier should only see their own transactions
         context.read<SalesHistoryBloc>().add(
           LoadSalesHistory(
             currentUserName: currentUserName,
@@ -179,13 +201,10 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
       }
     }
 
-    // For superadmin, load ALL transactions from all customers
-    // Remove user-specific filtering - superadmin sees everything
-    // Use booking data instead of sales history - this will be handled in the bloc
     context.read<SalesHistoryBloc>().add(
       LoadSalesHistory(
-        currentUserName: null, // Don't filter by user - superadmin sees all
-        currentUserPhone: null, // Don't filter by user - superadmin sees all
+        currentUserName: null,
+        currentUserPhone: null,
         searchQuery: searchQuery,
         startDate: dateRange?.start,
         endDate: dateRange?.end,
@@ -193,116 +212,132 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     );
   }
 
+  /// ✅ Anti-crash sort: tidak pernah compare nilai null
   void onSort(int columnIndex, bool ascending) {
     setState(() {
       sortColumnIndex = columnIndex;
       isAscending = ascending;
-      transactions.sort((a, b) {
-        dynamic valueA, valueB;
+
+      filteredTransactions.sort((a, b) {
+        int cmp;
         switch (columnIndex) {
-          case 0: // Date
-            valueA = a.transactionDate;
-            valueB = b.transactionDate;
+          case 0:
+            cmp = a.transactionDate.compareTo(b.transactionDate);
             break;
-          case 1: // Cashier
-            valueA = a.cashierName ?? '';
-            valueB = b.cashierName ?? '';
+          case 1:
+            cmp = (a.cashierName ?? '').toLowerCase().compareTo(
+              (b.cashierName ?? '').toLowerCase(),
+            );
             break;
-          case 2: // Amount
-            valueA = a.grandTotal;
-            valueB = b.grandTotal;
+          case 2:
+            cmp = (a.grandTotal ?? 0).compareTo(b.grandTotal ?? 0);
             break;
-          case 3: // Status
-            valueA = a.paymentStatus;
-            valueB = b.paymentStatus;
+          case 3:
+            cmp = a.paymentStatus.toLowerCase().compareTo(
+              b.paymentStatus.toLowerCase(),
+            );
             break;
           default:
-            valueA = a.transactionDate;
-            valueB = b.transactionDate;
+            cmp = a.transactionDate.compareTo(b.transactionDate);
         }
-        return ascending
-            ? Comparable.compare(valueA, valueB)
-            : Comparable.compare(valueB, valueA);
+        return ascending ? cmp : -cmp;
       });
-      // No need to re-filter since we're using backend filtering now
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return BlocListener<SalesHistoryBloc, SalesHistoryState>(
       listener: (context, state) {
         if (state is SalesHistoryError) {
-          setState(() {
-            _isSearchLoading = false;
-          });
+          if (mounted) setState(() => _isSearchLoading = false);
           ScaffoldMessenger.of(
             context,
           ).showSnackBar(SnackBar(content: Text('Error: ${state.message}')));
         } else if (state is SalesHistoryLoaded) {
-          setState(() {
-            _isSearchLoading = false;
-          });
-        } else if (state is SalesDetailLoaded) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Detail view will be implemented')),
-          );
+          if (mounted) setState(() => _isSearchLoading = false);
         }
       },
       child: BlocBuilder<SalesHistoryBloc, SalesHistoryState>(
         builder: (context, state) {
           if (state is SalesHistoryLoading) {
-            return const Center(child: CircularProgressIndicator());
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final bool isDesktop = constraints.maxWidth > 900;
+                return isDesktop
+                    ? _buildDesktopLoadingState()
+                    : _buildMobileLoadingState();
+              },
+            );
           }
 
           if (state is SalesHistoryLoaded) {
-            transactions = state.transactions;
-            // Sort transactions by date (newest first)
+            transactions = List.of(state.transactions);
             transactions.sort(
               (a, b) => b.transactionDate.compareTo(a.transactionDate),
             );
-            filteredTransactions = List.from(
-              transactions,
-            ); // Backend already filtered
-          } else if (state is SalesHistoryError) {
-          } else {}
+            filteredTransactions = List.from(transactions);
+          }
 
           return LayoutBuilder(
             builder: (context, constraints) {
               final bool isDesktop = constraints.maxWidth > 900;
 
-              return Column(
-                children: [
-                  // Move search outside of scrollable area for desktop
-                  if (isDesktop)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 40,
-                        vertical: 16,
-                      ),
-                      child: _buildFilterAndSearch(),
-                    ),
-                  Expanded(
-                    child: RefreshIndicator(
-                      onRefresh: () async {
-                        // Refresh with current filters
-                        _loadTransactionsWithFilters(
-                          searchQuery: searchQuery,
-                          dateRange: selectedDateRange,
-                        );
-                      },
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.symmetric(
-                          vertical: isDesktop ? 8 : 24,
-                          horizontal: isDesktop ? 40 : 24,
-                        ),
-                        child: isDesktop
-                            ? _buildDesktopCardWithoutFilters()
-                            : _buildMobileView(),
-                      ),
-                    ),
+              final padding = EdgeInsets.symmetric(
+                vertical: isDesktop ? 14 : 18,
+                horizontal: isDesktop ? 36 : 18,
+              );
+
+              return Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      theme.colorScheme.primary.withOpacity(0.06),
+                      Colors.white,
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-                ],
+                ),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: padding,
+                      child: isDesktop
+                          ? _buildHeaderDesktop(context)
+                          : _buildHeaderMobile(context),
+                    ),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: () async {
+                          _loadTransactionsWithFilters(
+                            searchQuery: searchQuery.isEmpty
+                                ? null
+                                : searchQuery,
+                            dateRange: selectedDateRange,
+                          );
+                        },
+                        child: SingleChildScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.only(
+                            left: padding.left,
+                            right: padding.right,
+                            bottom: 24,
+                          ),
+                          child: Column(
+                            children: [
+                              _buildToolbarCard(isDesktop: isDesktop),
+                              const SizedBox(height: 14),
+                              _buildMainCard(isDesktop: isDesktop),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               );
             },
           );
@@ -311,362 +346,668 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     );
   }
 
-  Widget _buildDesktopCardWithoutFilters() {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Histori Penjualan',
-                  style: GoogleFonts.poppins(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                TextButton.icon(
-                  icon: Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: const Icon(
-                      Icons.download_for_offline_outlined,
-                      size: 18,
-                    ),
-                  ),
-                  label: const Text('Export'),
-                  onPressed: () => _showExportDialog(context),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          filteredTransactions.isEmpty
-              ? _buildDesktopEmptyState()
-              : _buildDesktopTable(filteredTransactions),
-        ],
-      ),
-    );
-  }
+  // ==========================
+  // HEADER
+  // ==========================
 
-  // --- PERBAIKAN DI SINI ---
-  Widget _buildMobileView() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildHeaderDesktop(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Row(
       children: [
-        // Judul dan tombol Export sekarang ada di dalam Row
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Text(
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
                 'Histori Penjualan',
                 style: GoogleFonts.poppins(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
                 ),
               ),
-            ),
-            TextButton.icon(
-              icon: Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: const Icon(
-                  Icons.download_for_offline_outlined,
-                  size: 18,
+              const SizedBox(height: 6),
+              Text(
+                'Pantau transaksi, filter periode, cari data, dan export laporan.',
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  color: Colors.grey.shade600,
                 ),
               ),
-              label: const Text('Export'),
-              onPressed: () => _showExportDialog(context),
-            ),
-          ],
+            ],
+          ),
         ),
-        const SizedBox(height: 24),
-        _buildFilterAndSearch(),
-        const SizedBox(height: 32),
-        filteredTransactions.isEmpty
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32.0),
-                  child: Column(
-                    children: [
-                      Shimmer.fromColors(
-                        baseColor: Colors.grey[300]!,
-                        highlightColor: Colors.grey[100]!,
-                        child: Icon(
-                          Icons.receipt_long_outlined,
-                          size: 48,
-                          color: Colors.grey.shade400,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Belum ada transaksi terbaru',
-                        style: GoogleFonts.poppins(
-                          color: Colors.grey.shade600,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            : Column(
-                children: filteredTransactions.map((transaction) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 16.0),
-                    child: _TransactionCard(transaction: transaction),
-                  );
-                }).toList(),
+        const SizedBox(width: 16),
+        _ExportButton(onTap: () => _showExportDialog(context)),
+        const SizedBox(width: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.grey.shade200),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 6),
               ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.receipt_long_outlined,
+                size: 18,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${filteredTransactions.length} transaksi',
+                style: GoogleFonts.poppins(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildFilterAndSearch() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildHeaderMobile(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Row(
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              flex: 2,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Pilih Range Tanggal',
-                    style: GoogleFonts.poppins(
-                      fontSize: 14,
-                      color: Colors.grey[700],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  InkWell(
-                    onTap: () async {
-                      final picked = await showDateRangePicker(
-                        context: context,
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime.now().add(const Duration(days: 30)),
-                        initialDateRange:
-                            selectedDateRange ??
-                            DateTimeRange(
-                              start: DateTime.now().subtract(
-                                const Duration(days: 30),
-                              ),
-                              end: DateTime.now(),
-                            ),
-                      );
-                      if (picked != null) {
-                        setState(() {
-                          selectedDateRange = picked;
-                        });
-                        // Reload data with date filter
-                        _loadTransactionsWithFilters(
-                          searchQuery: searchQuery,
-                          dateRange: picked,
-                        );
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border.all(color: Colors.grey[300]!),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        children: [
-                          Shimmer.fromColors(
-                            baseColor: Colors.grey[300]!,
-                            highlightColor: Colors.grey[100]!,
-                            child: const Icon(
-                              Icons.calendar_today,
-                              color: Colors.grey,
-                              size: 20,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              selectedDateRange != null
-                                  ? '${DateFormat('MMM dd, yyyy').format(selectedDateRange!.start)} - ${DateFormat('MMM dd, yyyy').format(selectedDateRange!.end)}'
-                                  : 'Pilih Range Tanggal',
-                              style: GoogleFonts.poppins(
-                                fontSize: 14,
-                                color: selectedDateRange != null
-                                    ? Colors.black
-                                    : Colors.grey[600],
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+        Expanded(
+          child: Text(
+            'Histori Penjualan',
+            style: GoogleFonts.poppins(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
             ),
-            const SizedBox(width: 20),
-            Expanded(
-              flex: 1,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Cari Transaksi',
-                    style: GoogleFonts.poppins(
-                      fontSize: 14,
-                      color: Colors.grey[700],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _SearchField(
+          ),
+        ),
+        IconButton(
+          onPressed: () => _showExportDialog(context),
+          icon: Icon(
+            Icons.download_for_offline_outlined,
+            color: theme.colorScheme.primary,
+          ),
+          tooltip: 'Export',
+        ),
+      ],
+    );
+  }
+
+  // ==========================
+  // TOOLBAR (range + search + reset)
+  // ==========================
+
+  Widget _buildToolbarCard({required bool isDesktop}) {
+    final theme = Theme.of(context);
+
+    final rangeText = selectedDateRange == null
+        ? 'Semua periode'
+        : '${DateFormat('dd MMM yyyy', 'id_ID').format(selectedDateRange!.start)}  —  ${DateFormat('dd MMM yyyy', 'id_ID').format(selectedDateRange!.end)}';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: isDesktop
+          ? Row(
+              children: [
+                Expanded(child: _buildRangePickerTile(rangeText)),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 380,
+                  child: _SearchField(
                     controller: _searchController,
                     onSearchChanged: _searchTransactions,
                     isLoading: _isSearchLoading,
                   ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDecorativeDot(Color color) {
-    return Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            // ignore: deprecated_member_use
-            color: color.withOpacity(0.3),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDesktopEmptyState() {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 80, horizontal: 40),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // Cute animated receipt icon - larger for desktop
-          Container(
-            width: 150,
-            height: 150,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Colors.blue.shade100, Colors.purple.shade100],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  // ignore: deprecated_member_use
-                  color: Colors.blue.shade200.withOpacity(0.4),
-                  blurRadius: 25,
-                  offset: const Offset(0, 12),
+                ),
+                const SizedBox(width: 12),
+                _MiniActionButton(
+                  icon: Icons.refresh,
+                  label: 'Reset',
+                  onTap: () {
+                    setState(() {
+                      selectedDateRange = null;
+                      searchQuery = '';
+                      _searchController.clear();
+                    });
+                    _loadTransactionsWithFilters();
+                  },
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                _buildRangePickerTile(rangeText),
+                const SizedBox(height: 12),
+                _SearchField(
+                  controller: _searchController,
+                  onSearchChanged: _searchTransactions,
+                  isLoading: _isSearchLoading,
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: _MiniActionButton(
+                    icon: Icons.refresh,
+                    label: 'Reset',
+                    onTap: () {
+                      setState(() {
+                        selectedDateRange = null;
+                        searchQuery = '';
+                        _searchController.clear();
+                      });
+                      _loadTransactionsWithFilters();
+                    },
+                  ),
                 ),
               ],
             ),
-            child: Icon(
-              Icons.receipt_long_outlined,
-              size: 75,
-              color: Colors.blue.shade600,
+    );
+  }
+
+  Widget _buildRangePickerTile(String rangeText) {
+    final theme = Theme.of(context);
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () async {
+        final picked = await showDateRangePicker(
+          context: context,
+          firstDate: DateTime(2020),
+          lastDate: DateTime.now().add(const Duration(days: 30)),
+          initialDateRange:
+              selectedDateRange ??
+              DateTimeRange(
+                start: DateTime.now().subtract(const Duration(days: 30)),
+                end: DateTime.now(),
+              ),
+          builder: (context, child) {
+            return Theme(
+              data: Theme.of(context).copyWith(
+                colorScheme: Theme.of(
+                  context,
+                ).colorScheme.copyWith(primary: theme.colorScheme.primary),
+              ),
+              child: child!,
+            );
+          },
+        );
+
+        if (!mounted) return;
+
+        if (picked != null) {
+          setState(() => selectedDateRange = picked);
+          _loadTransactionsWithFilters(
+            searchQuery: searchQuery.isEmpty ? null : searchQuery,
+            dateRange: picked,
+          );
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.primary.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: theme.colorScheme.primary.withOpacity(0.12),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.calendar_today,
+              size: 18,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Periode',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: Colors.grey.shade700,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    rangeText,
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Icon(Icons.chevron_right, color: Colors.grey.shade700),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ==========================
+  // MAIN CARD (Daftar Transaksi)
+  // ==========================
+
+  Widget _buildMainCard({required bool isDesktop}) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            decoration: BoxDecoration(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(18),
+              ),
+              border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.receipt_long_outlined,
+                  size: 18,
+                  color: Colors.grey.shade800,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Daftar Transaksi',
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.grey.shade200),
+                  ),
+                  child: Text(
+                    '${filteredTransactions.length} data',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 32),
+          if (filteredTransactions.isEmpty)
+            _buildEmptyElegant()
+          else
+            isDesktop
+                ? _buildDesktopTableLikeScreenshot(
+                    filteredTransactions,
+                  ) // ✅ custom
+                : _buildMobileList(filteredTransactions),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileList(List<Transaction> txs) {
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        children: txs
+            .map(
+              (t) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _TransactionCard(transaction: t),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+
+  Widget _buildEmptyElegant() {
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 18),
+      child: Column(
+        children: [
+          Container(
+            width: 86,
+            height: 86,
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primary.withOpacity(0.07),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: theme.colorScheme.primary.withOpacity(0.12),
+              ),
+            ),
+            child: Icon(
+              Icons.inbox_outlined,
+              size: 38,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+          const SizedBox(height: 14),
           Text(
-            '🎫 Belum Ada Transaksi',
+            'Belum ada transaksi',
             style: GoogleFonts.poppins(
-              color: Colors.grey.shade700,
-              fontSize: 24,
-              fontWeight: FontWeight.w600,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Coba ubah periode atau kata kunci pencarian.',
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              color: Colors.grey.shade600,
             ),
             textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 32),
-          // Fun decorative elements - more for desktop
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _buildDecorativeDot(Colors.blue.shade200),
-              const SizedBox(width: 12),
-              _buildDecorativeDot(Colors.purple.shade200),
-              const SizedBox(width: 12),
-              _buildDecorativeDot(Colors.pink.shade200),
-              const SizedBox(width: 12),
-              _buildDecorativeDot(Colors.green.shade200),
-              const SizedBox(width: 12),
-              _buildDecorativeDot(Colors.orange.shade200),
-            ],
           ),
         ],
       ),
     );
   }
+
+  // ==========================
+  // ✅ DESKTOP TABLE (CUSTOM mirip screenshot)
+  // ==========================
+
+  Widget _buildDesktopTableLikeScreenshot(List<Transaction> txs) {
+    final currency = NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp ',
+      decimalDigits: 0,
+    );
+    final dateFmt = DateFormat('d MMM yyyy, HH:mm', 'id_ID');
+
+    // ratio kolom mirip screenshot
+    const wDate = 2.2;
+    const wCashier = 1.4;
+    const wTotal = 1.2;
+    const wStatus = 1.8;
+    const wAction = 0.6;
+
+    Widget headerCell(
+      String text, {
+      required int flex,
+      Alignment align = Alignment.centerLeft,
+      bool highlight = false,
+    }) {
+      return Expanded(
+        flex: flex,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          alignment: align,
+          decoration: BoxDecoration(
+            color: highlight ? Colors.grey.shade50 : Colors.transparent,
+          ),
+          child: Text(
+            text,
+            style: GoogleFonts.poppins(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: Colors.grey.shade800,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+      child: Column(
+        children: [
+          // header row
+          Container(
+            color: Colors.white,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    headerCell('Tanggal Transaksi', flex: (wDate * 10).toInt()),
+                    headerCell(
+                      'Kasir',
+                      flex: (wCashier * 10).toInt(),
+                      highlight: true,
+                    ), // highlight kecil kaya tab
+                    headerCell(
+                      'Grand Total',
+                      flex: (wTotal * 10).toInt(),
+                      align: Alignment.centerRight,
+                    ),
+                    headerCell('Status', flex: (wStatus * 10).toInt()),
+                    headerCell(
+                      'Aksi',
+                      flex: (wAction * 10).toInt(),
+                      align: Alignment.center,
+                    ),
+                  ],
+                ),
+                Container(height: 1, color: Colors.grey.shade200),
+              ],
+            ),
+          ),
+
+          // rows
+          ...txs.asMap().entries.map((entry) {
+            final i = entry.key;
+            final t = entry.value;
+            final paid = _isPaid(t.paymentStatus);
+            final total = t.grandTotal ?? 0;
+
+            return _HoverRow(
+              index: i,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => BlocProvider.value(
+                      value: context.read<SalesHistoryBloc>(),
+                      child: SalesDetailScreen(salesId: t.id),
+                    ),
+                  ),
+                );
+              },
+              child: Container(
+                color: Colors.white,
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        _cell(
+                          dateFmt.format(t.transactionDate),
+                          flex: (wDate * 10).toInt(),
+                        ),
+                        _cell(
+                          t.cashierName ?? '-',
+                          flex: (wCashier * 10).toInt(),
+                          highlight: true,
+                        ),
+                        _cell(
+                          currency.format(total),
+                          flex: (wTotal * 10).toInt(),
+                          align: Alignment.centerRight,
+                          bold: true,
+                          strike: !paid,
+                        ),
+                        Expanded(
+                          flex: (wStatus * 10).toInt(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            alignment: Alignment.centerLeft,
+                            child: _StatusBadge(status: t.paymentStatus),
+                          ),
+                        ),
+                        Expanded(
+                          flex: (wAction * 10).toInt(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.remove_red_eye_outlined,
+                              size: 18,
+                              color: Colors.grey.shade300,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Container(height: 1, color: Colors.grey.shade200),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _cell(
+    String text, {
+    required int flex,
+    Alignment align = Alignment.centerLeft,
+    bool bold = false,
+    bool strike = false,
+    bool highlight = false,
+  }) {
+    return Expanded(
+      flex: flex,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        alignment: align,
+        decoration: BoxDecoration(
+          color: highlight ? Colors.grey.shade50 : Colors.transparent,
+        ),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.poppins(
+            fontSize: 12.5,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            color: Colors.grey.shade900,
+            decoration: strike ? TextDecoration.lineThrough : null,
+            decorationColor: Colors.red,
+            decorationThickness: 2,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ==========================
+  // EXPORT DIALOG + EXPORT (tetap)
+  // ==========================
 
   void _showExportDialog(BuildContext context) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text("Export Data Penjualan"),
-        content: const Text("Pilih format file yang ingin di-export:"),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          "Export Data Penjualan",
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          "Pilih format file yang ingin di-export:",
+          style: GoogleFonts.poppins(),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         actions: [
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               ElevatedButton.icon(
-                icon: Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: const Icon(Icons.picture_as_pdf, color: Colors.white),
+                icon: const Icon(Icons.picture_as_pdf, color: Colors.white),
+                label: Text(
+                  "PDF",
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
                 ),
-                label: const Text("PDF"),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red,
                   foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
                 onPressed: () {
                   Navigator.pop(ctx);
                   _exportToPDF();
                 },
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               ElevatedButton.icon(
-                icon: Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: const Icon(Icons.table_chart, color: Colors.white),
+                icon: const Icon(Icons.table_chart, color: Colors.white),
+                label: Text(
+                  "Excel",
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
                 ),
-                label: const Text("Excel"),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.green,
                   foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
                 onPressed: () {
                   Navigator.pop(ctx);
@@ -675,10 +1016,12 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
               ),
             ],
           ),
-          SizedBox(height: 10),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("Batal"),
+          const SizedBox(height: 10),
+          Center(
+            child: TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text("Batal", style: GoogleFonts.poppins()),
+            ),
           ),
         ],
       ),
@@ -688,10 +1031,15 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   Future<void> _exportToPDF() async {
     try {
       final pdf = pw.Document();
+      final currency = NumberFormat.currency(
+        locale: 'id_ID',
+        symbol: 'Rp ',
+        decimalDigits: 0,
+      );
 
-      // Add title page
       pdf.addPage(
         pw.Page(
+          pageFormat: PdfPageFormat.a4,
           build: (pw.Context context) {
             return pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -703,7 +1051,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                     fontWeight: pw.FontWeight.bold,
                   ),
                 ),
-                pw.SizedBox(height: 20),
+                pw.SizedBox(height: 12),
                 pw.Text(
                   'Tanggal Export: ${DateFormat('dd MMMM yyyy, HH:mm', 'id_ID').format(DateTime.now())}',
                   style: const pw.TextStyle(fontSize: 12),
@@ -718,38 +1066,30 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                     style: const pw.TextStyle(fontSize: 12),
                   ),
                 ],
-                pw.SizedBox(height: 20),
+                pw.SizedBox(height: 18),
               ],
             );
           },
         ),
       );
 
-      // Add data table
       final headers = ['No', 'Tanggal', 'Kasir', 'Total', 'Status'];
       final data = filteredTransactions.asMap().entries.map((entry) {
         final index = entry.key + 1;
-        final transaction = entry.value;
+        final t = entry.value;
         return [
           index.toString(),
-          DateFormat(
-            'dd/MM/yyyy HH:mm',
-            'id_ID',
-          ).format(transaction.transactionDate),
-          transaction.cashierName ?? '',
-          NumberFormat.currency(
-            locale: 'id_ID',
-            symbol: 'Rp ',
-            decimalDigits: 0,
-          ).format(transaction.totalAmount),
-          transaction.paymentStatus,
+          DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(t.transactionDate),
+          t.cashierName ?? '',
+          currency.format(t.grandTotal ?? 0),
+          (t.paymentStatus.isNotEmpty) ? t.paymentStatus : '-',
         ];
       }).toList();
 
       pdf.addPage(
         pw.Page(
+          pageFormat: PdfPageFormat.a4,
           build: (pw.Context context) {
-            // ignore: deprecated_member_use
             return pw.Table.fromTextArray(
               headers: headers,
               data: data,
@@ -772,7 +1112,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         ),
       );
 
-      // Save and share
       final output = await getTemporaryDirectory();
       final file = File(
         '${output.path}/laporan_penjualan_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
@@ -783,49 +1122,41 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         XFile(file.path),
       ], text: 'Laporan Penjualan Tiket');
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ PDF berhasil di-export')),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('✅ PDF berhasil di-export')));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('❌ Gagal export PDF: $e')));
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('❌ Gagal export PDF: $e')));
     }
   }
 
   Future<void> _exportToExcel() async {
     try {
-      // Create CSV content
       final csvData = StringBuffer();
-
-      // Add headers
       csvData.writeln(
         'No,Tanggal Transaksi,Kasir,Total Pembayaran,Status Pembayaran',
       );
 
-      // Add data
       for (var i = 0; i < filteredTransactions.length; i++) {
-        final transaction = filteredTransactions[i];
+        final t = filteredTransactions[i];
+        final total = (t.grandTotal ?? 0);
+
         final row = [
           (i + 1).toString(),
-          DateFormat(
-            'dd/MM/yyyy HH:mm',
-            'id_ID',
-          ).format(transaction.transactionDate),
-          transaction.cashierName ?? '',
-          transaction.grandTotal.toString(),
-          transaction.paymentStatus,
+          DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(t.transactionDate),
+          t.cashierName ?? '',
+          total.toString(),
+          t.paymentStatus,
         ];
         csvData.writeln(
-          row.map((cell) => '"${(cell).replaceAll('"', '""')}"').join(','),
+          row.map((cell) => '"${cell.replaceAll('"', '""')}"').join(','),
         );
       }
 
-      // Save and share as CSV (Excel can open CSV files)
       final output = await getTemporaryDirectory();
       final file = File(
         '${output.path}/laporan_penjualan_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.csv',
@@ -836,21 +1167,238 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         XFile(file.path),
       ], text: 'Laporan Penjualan Tiket');
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ Excel (CSV) berhasil di-export')),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('✅ Excel (CSV) berhasil di-export')),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('❌ Gagal export Excel: $e')));
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('❌ Gagal export Excel: $e')));
     }
   }
 
-  Widget _buildDesktopTable(List<Transaction> transactions) {
+  // ==========================
+  // LOADING STATES
+  // ==========================
+
+  Widget _buildDesktopLoadingState() {
+    return Shimmer.fromColors(
+      baseColor: ShimmerWidgets.baseColor,
+      highlightColor: ShimmerWidgets.highlightColor,
+      child: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          child: Column(
+            children: List.generate(
+              8,
+              (i) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: Container(
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade200,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: Container(
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade200,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: Container(
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade200,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 1,
+                      child: Container(
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade200,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileLoadingState() {
+    return Padding(
+      padding: const EdgeInsets.all(18.0),
+      child: Column(
+        children: List.generate(
+          6,
+          (i) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Shimmer.fromColors(
+              baseColor: ShimmerWidgets.baseColor,
+              highlightColor: ShimmerWidgets.highlightColor,
+              child: Container(
+                height: 88,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================
+// Hover row widget (desktop)
+// ==========================
+class _HoverRow extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onTap;
+  final int index;
+
+  const _HoverRow({
+    required this.child,
+    required this.onTap,
+    required this.index,
+  });
+
+  @override
+  State<_HoverRow> createState() => _HoverRowState();
+}
+
+class _HoverRowState extends State<_HoverRow> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = _hover ? Colors.grey.shade50 : Colors.white;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: InkWell(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOut,
+          color: bg,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================
+// Small UI components
+// ==========================
+
+class _ExportButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _ExportButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return ElevatedButton.icon(
+      onPressed: onTap,
+      icon: const Icon(Icons.download_for_offline_outlined, size: 18),
+      label: Text(
+        'Export',
+        style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        elevation: 0,
+      ),
+    );
+  }
+}
+
+class _MiniActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _MiniActionButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 18),
+      label: Text(
+        label,
+        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+      ),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
+    );
+  }
+}
+
+// ==========================
+// Mobile card
+// ==========================
+class _TransactionCard extends StatelessWidget {
+  final Transaction transaction;
+  const _TransactionCard({required this.transaction});
+
+  bool _isPaid(String status) {
+    final s = status.toLowerCase();
+    return s == 'lunas' || s == 'paid' || s == 'sudah bayar';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     final currencyFormatter = NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
@@ -858,204 +1406,111 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     );
     final dateFormatter = DateFormat('d MMM yyyy, HH:mm', 'id_ID');
 
-    // Helper function to convert UTC to Jakarta time
+    final paid = _isPaid(transaction.paymentStatus);
 
-    return SizedBox(
-      width: double.infinity,
-      child: DataTable(
-        sortColumnIndex: sortColumnIndex,
-        sortAscending: isAscending,
-        columns: [
-          DataColumn(label: const Text('Tanggal Transaksi'), onSort: onSort),
-          DataColumn(label: const Text('Kasir'), onSort: onSort),
-          DataColumn(
-            label: const Text('Grand Total'),
-            onSort: onSort,
-            numeric: true,
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => BlocProvider.value(
+              value: context.read<SalesHistoryBloc>(),
+              child: SalesDetailScreen(salesId: transaction.id),
+            ),
           ),
-          DataColumn(label: const Text('Status'), onSort: onSort),
-          const DataColumn(label: Text('Actions')),
-        ],
-        rows: transactions
-            .map(
-              (transaction) => DataRow(
-                cells: [
-                  DataCell(
-                    Text(dateFormatter.format(transaction.transactionDate)),
-                  ),
-                  DataCell(Text(transaction.cashierName ?? '')),
-                  DataCell(
-                    Text(
-                      currencyFormatter.format(transaction.grandTotal),
-                      style: TextStyle(
-                        decoration:
-                            (transaction.paymentStatus.toLowerCase() ==
-                                    'lunas' ||
-                                transaction.paymentStatus.toLowerCase() ==
-                                    'paid' ||
-                                transaction.paymentStatus.toLowerCase() ==
-                                    'sudah bayar')
-                            ? null
-                            : TextDecoration.lineThrough,
-                        decorationColor: Colors.red,
-                        decorationThickness: 2,
-                      ),
-                    ),
-                  ),
-                  DataCell(_StatusBadge(status: transaction.paymentStatus)),
-                  DataCell(
-                    IconButton(
-                      icon: Shimmer.fromColors(
-                        baseColor: Colors.grey[300]!,
-                        highlightColor: Colors.grey[100]!,
-                        child: const Icon(Icons.visibility_outlined),
-                      ),
-                      onPressed: () {
-                        // Check if user is admin/superadmin
-                        final authState = context.read<AuthBloc>().state;
-                        if (authState is AuthAuthenticated) {
-                          // Admin/Superadmin can access all sales details
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => BlocProvider.value(
-                                value: context.read<SalesHistoryBloc>(),
-                                child: SalesDetailScreen(
-                                  salesId: transaction.id,
-                                ),
-                              ),
-                            ),
-                          );
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Akses ditolak: Hanya admin yang dapat melihat detail penjualan',
-                              ),
-                              backgroundColor: Colors.red,
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            )
-            .toList(),
-      ),
-    );
-  }
-}
-
-class _TransactionCard extends StatelessWidget {
-  final Transaction transaction;
-  const _TransactionCard({required this.transaction});
-
-  // Helper function to convert UTC to Jakarta time
-  DateTime toJakartaTime(DateTime utcDate) {
-    // Backend already sends Jakarta time, just return as is
-    return utcDate;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final currencyFormatter = NumberFormat.currency(
-      locale: 'id_ID',
-      symbol: 'Rp ',
-      decimalDigits: 0,
-    );
-    final dateFormatter = DateFormat('d MMMM yyyy, HH:mm', 'id_ID');
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+        );
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: Colors.white,
+          border: Border.all(color: Colors.grey.shade200),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        transaction.cashierName ?? '',
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    dateFormatter.format(transaction.transactionDate),
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: Colors.grey[600],
-                    ),
-                  ),
-                ],
+            // accent bar
+            Container(
+              width: 6,
+              height: 92,
+              decoration: BoxDecoration(
+                color: paid ? const Color(0xFF2E7D32) : const Color(0xFFEF6C00),
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(16),
+                ),
               ),
             ),
-            const SizedBox(width: 16),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            transaction.cashierName ?? '-',
+                            style: GoogleFonts.poppins(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        _StatusBadge(status: transaction.paymentStatus),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     Text(
-                      currencyFormatter.format(transaction.grandTotal),
+                      dateFormatter.format(transaction.transactionDate),
                       style: GoogleFonts.poppins(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).primaryColorDark,
-                        decoration:
-                            (transaction.paymentStatus.toLowerCase() ==
-                                    'lunas' ||
-                                transaction.paymentStatus.toLowerCase() ==
-                                    'paid' ||
-                                transaction.paymentStatus.toLowerCase() ==
-                                    'sudah bayar')
-                            ? null
-                            : TextDecoration.lineThrough,
-                        decorationColor: Colors.red,
-                        decorationThickness: 2,
+                        fontSize: 12.2,
+                        color: Colors.grey.shade600,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    _StatusBadge(status: transaction.paymentStatus),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.payments_outlined,
+                          size: 16,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            currencyFormatter.format(
+                              transaction.grandTotal ?? 0,
+                            ),
+                            style: GoogleFonts.poppins(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.grey.shade900,
+                              decoration: paid
+                                  ? null
+                                  : TextDecoration.lineThrough,
+                              decorationColor: Colors.red,
+                              decorationThickness: 2,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(Icons.chevron_right, color: Colors.grey.shade600),
+                      ],
+                    ),
                   ],
                 ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Icon(
-                      Icons.visibility_outlined,
-                      color: Colors.blue[600],
-                    ),
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => BlocProvider.value(
-                          value: context.read<SalesHistoryBloc>(),
-                          child: SalesDetailScreen(salesId: transaction.id),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
+              ),
             ),
           ],
         ),
@@ -1064,6 +1519,9 @@ class _TransactionCard extends StatelessWidget {
   }
 }
 
+// ==========================
+// Status badge
+// ==========================
 class _StatusBadge extends StatelessWidget {
   final String status;
   const _StatusBadge({required this.status});
@@ -1072,89 +1530,73 @@ class _StatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     Color backgroundColor;
     Color textColor;
-    IconData? icon;
+    IconData icon;
     String displayText;
 
     switch (status.toLowerCase()) {
       case 'lunas':
       case 'paid':
       case 'sudah bayar':
-        backgroundColor = const Color(0xFFE8F5E8); // Light green background
-        textColor = const Color(0xFF2E7D32); // Dark green text
+        backgroundColor = const Color(0xFFE8F5E8);
+        textColor = const Color(0xFF2E7D32);
         icon = Icons.check_circle;
         displayText = 'Lunas';
         break;
       case 'pending':
       case 'menunggu':
       case 'belum bayar':
-        backgroundColor = const Color(0xFFFFF3E0); // Light orange background
-        textColor = const Color(0xFFEF6C00); // Dark orange text
+        backgroundColor = const Color(0xFFFFF3E0);
+        textColor = const Color(0xFFEF6C00);
         icon = Icons.schedule;
-        displayText = 'Pending';
+        displayText = 'Menunggu Pembayaran';
         break;
       case 'batal':
       case 'cancelled':
       case 'dibatalkan':
-        backgroundColor = const Color(0xFFFFEBEE); // Light red background
-        textColor = const Color(0xFFC62828); // Dark red text
+        backgroundColor = const Color(0xFFFFEBEE);
+        textColor = const Color(0xFFC62828);
         icon = Icons.cancel;
         displayText = 'Batal';
         break;
       case 'processing':
       case 'diproses':
-        backgroundColor = const Color(0xFFE3F2FD); // Light blue background
-        textColor = const Color(0xFF1565C0); // Dark blue text
+        backgroundColor = const Color(0xFFE3F2FD);
+        textColor = const Color(0xFF1565C0);
         icon = Icons.hourglass_empty;
         displayText = 'Diproses';
         break;
       case 'failed':
       case 'gagal':
-        backgroundColor = const Color(0xFFFCE4EC); // Light pink background
-        textColor = const Color(0xFFAD1457); // Dark pink text
+        backgroundColor = const Color(0xFFFCE4EC);
+        textColor = const Color(0xFFAD1457);
         icon = Icons.error;
         displayText = 'Gagal';
         break;
       default:
-        backgroundColor = const Color(0xFFF5F5F5); // Light grey background
-        textColor = const Color(0xFF616161); // Dark grey text
+        backgroundColor = const Color(0xFFF5F5F5);
+        textColor = const Color(0xFF616161);
         icon = Icons.help_outline;
-        displayText = status;
+        displayText = status.isEmpty ? '-' : status;
     }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(20),
-        // ignore: deprecated_member_use
-        border: Border.all(color: textColor.withOpacity(0.3), width: 1),
-        boxShadow: [
-          BoxShadow(
-            // ignore: deprecated_member_use
-            color: textColor.withOpacity(0.1),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: textColor.withOpacity(0.18), width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ...[
-            Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[100]!,
-              child: Icon(icon, size: 14, color: textColor),
-            ),
-            const SizedBox(width: 4),
-          ],
+          Icon(icon, size: 14, color: textColor),
+          const SizedBox(width: 6),
           Text(
             displayText,
             style: GoogleFonts.poppins(
               fontSize: 11,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               color: textColor,
-              letterSpacing: 0.3,
             ),
           ),
         ],

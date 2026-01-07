@@ -31,12 +31,14 @@ dependencies:
   awesome_snackbar_content: ^0.1.8
   bloc: ^9.0.0
   build_runner: ^2.8.0
+  cached_network_image: ^3.4.1
   collection: ^1.19.1
   cupertino_icons: ^1.0.8
   desktop_webview_window: ^0.2.3
   dio: ^5.4.0
   dropdown_button2: ^2.3.9
   equatable: ^2.0.7
+  file_saver: ^0.2.14
   fl_chart: ^0.69.0
   flutter:
     sdk: flutter

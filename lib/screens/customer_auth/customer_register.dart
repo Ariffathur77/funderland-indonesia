@@ -1,10 +1,12 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
 import 'package:funderland_indonesia/screens/customer_auth/customer_login.dart';
+import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:shimmer/shimmer.dart';
 
 class CustomerRegisterPage extends StatefulWidget {
@@ -126,11 +128,7 @@ class _CustomerRegisterPageState extends State<CustomerRegisterPage> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Shimmer.fromColors(
-                    baseColor: Colors.grey[300]!,
-                    highlightColor: Colors.grey[100]!,
-                    child: Container(height: 80, color: Colors.white),
-                  ),
+                  Image.network(Gambar.logo, height: 80),
                   const SizedBox(height: 32),
                   const Text(
                     'Funderland Indonesia',
@@ -174,11 +172,7 @@ class _CustomerRegisterPageState extends State<CustomerRegisterPage> {
           child: Column(
             children: [
               // Logo/Icon
-              Shimmer.fromColors(
-                baseColor: Colors.grey[300]!,
-                highlightColor: Colors.grey[100]!,
-                child: Container(height: 80, color: Colors.white),
-              ),
+              Image.network(Gambar.logo, height: 80),
               const SizedBox(height: 24),
               _buildRegisterForm(),
             ],
