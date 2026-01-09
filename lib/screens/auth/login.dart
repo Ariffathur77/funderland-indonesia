@@ -25,15 +25,6 @@ class _LoginPageState extends State<LoginPage> {
   DateTime? _lastPressedAt;
 
   @override
-  void initState() {
-    super.initState();
-    // Auto-login check when login page loads
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<AuthBloc>().add(AuthAppStarted());
-    });
-  }
-
-  @override
   void dispose() {
     _usernameController.dispose();
     _passwordController.dispose();
@@ -91,6 +82,18 @@ class _LoginPageState extends State<LoginPage> {
         body: BlocListener<AuthBloc, AuthState>(
           listener: (context, state) {
             if (state is AuthFailure) {
+              final msg = state.error.toLowerCase();
+
+              final isTokenMsg =
+                  msg.contains('token tidak ditemukan') ||
+                  msg.contains('unauthorized') ||
+                  msg.contains('token expired') ||
+                  msg.contains('jwt') ||
+                  msg.contains('401');
+
+              // kalau ini error token dari auto-check, jangan munculin snackbar "Login gagal"
+              if (isTokenMsg) return;
+
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   elevation: 0,

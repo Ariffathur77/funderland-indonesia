@@ -1,15 +1,21 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
-import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:timezone/data/latest.dart' as tz;
 
+// API
+import 'package:funderland_indonesia/api/api_client.dart';
+
 // Blocs
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
+
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
+
+import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/booking/booking_bloc.dart';
 import 'package:funderland_indonesia/bloc/dashboard/dashboard_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
@@ -22,7 +28,6 @@ import 'package:funderland_indonesia/bloc/user_management/user_management_bloc.d
 import 'package:funderland_indonesia/bloc/printer/printer_bloc.dart';
 
 // Repositories
-import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/repositories/auth_repository.dart';
 import 'package:funderland_indonesia/repositories/customer_auth_repository.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
@@ -40,6 +45,7 @@ import 'package:funderland_indonesia/screens/landing_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
   // 🔤 Google Fonts runtime fetch (biar gak error di web)
   GoogleFonts.config.allowRuntimeFetching = true;
 
@@ -49,121 +55,140 @@ Future<void> main() async {
   // 🕐 Initialize timezone database
   tz.initializeTimeZones();
 
-  // 🚀 Jalankan aplikasi
-  runApp(
-    RepositoryProvider(
-      create: (context) => ApiClient(),
+  runApp(const AppBootstrap());
+}
+
+/// Pisahin biar main() rapih + gampang debug
+class AppBootstrap extends StatelessWidget {
+  const AppBootstrap({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return RepositoryProvider<ApiClient>(
+      create: (_) => ApiClient(debug: true),
       child: MultiRepositoryProvider(
         providers: [
-          RepositoryProvider(
+          RepositoryProvider<AuthRepository>(
             create: (context) =>
                 AuthRepository(apiClient: context.read<ApiClient>()),
           ),
-          RepositoryProvider(
+          RepositoryProvider<CustomerAuthRepository>(
             create: (context) =>
                 CustomerAuthRepository(apiClient: context.read<ApiClient>()),
           ),
-          RepositoryProvider(
+          RepositoryProvider<RoleRepository>(
             create: (context) =>
                 RoleRepository(apiClient: context.read<ApiClient>()),
           ),
-          RepositoryProvider(
+          RepositoryProvider<EventCategoryRepository>(
             create: (context) =>
                 EventCategoryRepository(apiClient: context.read<ApiClient>()),
           ),
-          RepositoryProvider(
+          RepositoryProvider<EventLocationRepository>(
             create: (context) =>
                 EventLocationRepository(apiClient: context.read<ApiClient>()),
           ),
-          RepositoryProvider(
+          RepositoryProvider<EventManagementRepository>(
             create: (context) =>
                 EventManagementRepository(apiClient: context.read<ApiClient>()),
           ),
-          RepositoryProvider(
+          RepositoryProvider<DashboardRepository>(
             create: (context) =>
                 DashboardRepository(apiClient: context.read<ApiClient>()),
           ),
           RepositoryProvider(
-            create: (context) => BookingRepository(
-              apiClient: context.read<ApiClient>(),
-              authRepository: context.read<AuthRepository>(),
-            ),
+            create: (context) =>
+                BookingRepository(apiClient: context.read<ApiClient>()),
           ),
-          RepositoryProvider(
+          RepositoryProvider<DeviceRepository>(
             create: (context) =>
                 DeviceRepository(apiClient: context.read<ApiClient>()),
           ),
-          RepositoryProvider(
+          RepositoryProvider<UserRepository>(
             create: (context) =>
                 UserRepository(apiClient: context.read<ApiClient>()),
           ),
-          RepositoryProvider(
+          RepositoryProvider<PrinterRepository>(
             create: (context) =>
                 PrinterRepository(apiClient: context.read<ApiClient>()),
           ),
         ],
         child: MultiBlocProvider(
           providers: [
-            BlocProvider(
+            // ✅ STAFF/ADMIN AUTH
+            BlocProvider<AuthBloc>(
               create: (context) =>
                   AuthBloc(authRepository: context.read<AuthRepository>())
                     ..add(AuthAppStarted()),
             ),
-            BlocProvider(
+
+            // ✅ CUSTOMER AUTH (FIX: gak pakai repo undefined)
+            BlocProvider<CustomerAuthBloc>(
               create: (context) => CustomerAuthBloc(
                 customerAuthRepository: context.read<CustomerAuthRepository>(),
-              ),
+              )..add(CustomerAuthAppStarted()),
             ),
-            BlocProvider(
+
+            BlocProvider<CustomerSalesHistoryBloc>(
               create: (context) => CustomerSalesHistoryBloc(
                 customerAuthRepository: context.read<CustomerAuthRepository>(),
               ),
             ),
-            BlocProvider(
+
+            BlocProvider<RoleManagementBloc>(
               create: (context) => RoleManagementBloc(
                 roleRepository: context.read<RoleRepository>(),
               ),
             ),
-            BlocProvider(
+
+            BlocProvider<DashboardBloc>(
               create: (context) => DashboardBloc(
                 dashboardRepository: context.read<DashboardRepository>(),
               ),
             ),
-            BlocProvider(
+
+            BlocProvider<BookingBloc>(
               create: (context) => BookingBloc(
                 bookingRepository: context.read<BookingRepository>(),
               ),
             ),
-            BlocProvider(
+
+            BlocProvider<DeviceBloc>(
               create: (context) =>
                   DeviceBloc(repository: context.read<DeviceRepository>()),
             ),
-            BlocProvider(
+
+            BlocProvider<CategoryBloc>(
               create: (context) => CategoryBloc(
                 repository: context.read<EventCategoryRepository>(),
               ),
             ),
-            BlocProvider(
+
+            BlocProvider<EventLocationBloc>(
               create: (context) => EventLocationBloc(
                 repository: context.read<EventLocationRepository>(),
               ),
             ),
-            BlocProvider(
+
+            BlocProvider<EventManagementBloc>(
               create: (context) => EventManagementBloc(
                 repository: context.read<EventManagementRepository>(),
               ),
             ),
-            BlocProvider(
+
+            BlocProvider<UserManagementBloc>(
               create: (context) => UserManagementBloc(
                 userRepository: context.read<UserRepository>(),
               ),
             ),
-            BlocProvider(
+
+            BlocProvider<SalesHistoryBloc>(
               create: (context) => SalesHistoryBloc(
                 bookingRepository: context.read<BookingRepository>(),
               ),
             ),
-            BlocProvider(
+
+            BlocProvider<PrinterBloc>(
               create: (context) =>
                   PrinterBloc(repository: context.read<PrinterRepository>()),
             ),
@@ -171,8 +196,8 @@ Future<void> main() async {
           child: const MyApp(),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class MyApp extends StatelessWidget {
@@ -196,7 +221,7 @@ class MyApp extends StatelessWidget {
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.orangeAccent,
             foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
+            shape: const RoundedRectangleBorder(
               borderRadius: BorderRadius.all(Radius.circular(8)),
             ),
           ),

@@ -1,11 +1,12 @@
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthRepository {
   final ApiClient _apiClient;
-  // final _storage = const FlutterSecureStorage();
+
   static const String _tokenKey = 'auth_token';
   static const String _userDataKey = 'user_data';
 
@@ -19,7 +20,18 @@ class AuthRepository {
       '/auth/login',
       body: {'username': username, 'password': password},
     );
-    final loginResponse = LoginResponse.fromJson(response);
+
+    final Map<String, dynamic> map = _normalizeToMap(response);
+
+    final dynamic payload = (map['data'] != null) ? map['data'] : map;
+    if (payload is! Map) throw Exception('Format response login tidak valid');
+
+    final loginResponse = LoginResponse.fromJson({
+      'status': map['status'] ?? 'success',
+      'message': map['message'] ?? '',
+      'data': Map<String, dynamic>.from(payload as Map),
+    });
+
     await _saveSession(loginResponse);
     return loginResponse.user;
   }
@@ -43,36 +55,46 @@ class AuthRepository {
         if (roleId != null) 'role_id': roleId,
       },
     );
-    final loginResponse = LoginResponse.fromJson(response);
+
+    final Map<String, dynamic> map = _normalizeToMap(response);
+
+    final dynamic payload = (map['data'] != null) ? map['data'] : map;
+    if (payload is! Map)
+      throw Exception('Format response register tidak valid');
+
+    final loginResponse = LoginResponse.fromJson({
+      'status': map['status'] ?? 'success',
+      'message': map['message'] ?? '',
+      'data': Map<String, dynamic>.from(payload as Map),
+    });
+
     await _saveSession(loginResponse);
     return loginResponse.user;
   }
 
   Future<User?> tryAutoLogin() async {
     final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString(_tokenKey);
-    if (token == null) {
+    final token = prefs.getString(_tokenKey)?.trim();
+
+    if (token == null || token.isEmpty || token.toLowerCase() == 'null') {
+      await _clearSession();
       return null;
     }
 
     try {
-      // Add timeout to prevent hanging
-      final response = await _apiClient
-          .get('/auth/me')
-          .timeout(
-            const Duration(seconds: 8),
-            onTimeout: () {
-              throw Exception("Auto-login timeout");
-            },
-          );
-      final user =
-          response is Map<String, dynamic> && response.containsKey('data')
-          ? User.fromJson(response['data'])
-          : User.fromJson(response);
+      final response = await _apiClient.get(
+        '/auth/me',
+        useCustomerToken: false,
+      );
+      final map = _normalizeToMap(response);
+
+      final dynamic userJson = (map['data'] != null) ? map['data'] : map;
+      if (userJson is! Map) return null;
+
+      final user = User.fromJson(Map<String, dynamic>.from(userJson as Map));
       await prefs.setString(_userDataKey, jsonEncode(user.toJson()));
       return user;
-    } catch (e) {
-      // Clear session immediately when auto-login fails (token expired)
+    } catch (_) {
       await _clearSession();
       return null;
     }
@@ -80,20 +102,67 @@ class AuthRepository {
 
   Future<void> logout() async {
     try {
-      // Coba panggil API logout, tapi jangan pedulikan jika gagal
-      // karena mungkin token sudah tidak valid.
-      await _apiClient.post('/auth/logout', body: {});
-    } catch (e) {
-      // Abaikan error dari API, yang terpenting adalah membersihkan data lokal.
+      await _apiClient.post('/auth/logout', body: {}, useCustomerToken: false);
+    } catch (_) {
+      // ignore
     } finally {
-      // SELALU jalankan ini, baik panggilan API berhasil maupun gagal.
       await _clearSession();
     }
   }
 
+  Future<User?> getCurrentUser() async {
+    final prefs = await SharedPreferences.getInstance();
+    final userData = prefs.getString(_userDataKey);
+    if (userData == null || userData.trim().isEmpty) return null;
+
+    try {
+      final decoded = jsonDecode(userData);
+      if (decoded is Map<String, dynamic>) return User.fromJson(decoded);
+      if (decoded is Map)
+        return User.fromJson(Map<String, dynamic>.from(decoded));
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final response = await _apiClient.post(
+      '/auth/change-password',
+      body: {
+        'old_password': currentPassword,
+        'new_password': newPassword,
+        'confirm_new_password': newPassword,
+      },
+      useCustomerToken: false,
+    );
+
+    if (response is Map) {
+      final map = Map<String, dynamic>.from(response);
+      final status = map['status'];
+      if (status == true || status == 'success') return;
+
+      final msg = (map['message'] ?? 'Gagal ganti password').toString();
+      throw Exception(msg);
+    }
+  }
+
+  // =========================
+  // INTERNAL
+  // =========================
   Future<void> _saveSession(LoginResponse loginResponse) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_tokenKey, loginResponse.token);
+    final token = loginResponse.token.trim();
+
+    if (token.isEmpty || token.toLowerCase() == 'null') {
+      await _clearSession();
+      throw Exception('Token tidak valid dari server');
+    }
+
+    await prefs.setString(_tokenKey, token);
     await prefs.setString(
       _userDataKey,
       jsonEncode(loginResponse.user.toJson()),
@@ -106,90 +175,16 @@ class AuthRepository {
     await prefs.remove(_userDataKey);
   }
 
-  Future<User?> getCurrentUser() async {
-    final prefs = await SharedPreferences.getInstance();
-    final userData = prefs.getString(_userDataKey);
-    if (userData == null) return null;
+  Map<String, dynamic> _normalizeToMap(dynamic response) {
+    if (response is Map<String, dynamic>) return response;
+    if (response is Map) return Map<String, dynamic>.from(response);
 
-    try {
-      final userJson = jsonDecode(userData);
-      return User.fromJson(userJson);
-    } catch (e) {
-      return null;
+    if (response is String) {
+      final decoded = jsonDecode(response);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
     }
-  }
 
-  Future<void> changePassword({
-    required String currentPassword,
-    required String newPassword,
-  }) async {
-    try {
-      // API client already handles timeouts (30 seconds), no need for additional timeout
-      final response = await _apiClient.post(
-        '/auth/change-password',
-        body: {
-          'old_password': currentPassword,
-          'new_password': newPassword,
-          'confirm_new_password': newPassword,
-        },
-      );
-      // Check if response indicates success
-      if (response is Map<String, dynamic>) {
-        final status = response['status'];
-        final message = response['message'];
-
-        if (status == 'success' || status == true) {
-          return;
-        } else {
-          // Provide more specific error messages for faster user feedback
-          final errorMessage = message ?? 'Failed to change password';
-
-          // Check for Indonesian backend error messages first
-          if (errorMessage.contains('Password lama salah')) {
-            throw Exception('Password saat ini salah');
-          } else if (errorMessage.contains(
-            'Konfirmasi password baru tidak cocok',
-          )) {
-            throw Exception('Konfirmasi password tidak cocok');
-          }
-
-          // Fallback to English error messages
-          if (errorMessage.toLowerCase().contains('current password') ||
-              errorMessage.toLowerCase().contains('wrong password') ||
-              errorMessage.toLowerCase().contains('invalid credentials')) {
-            throw Exception('Password saat ini salah');
-          } else if (errorMessage.toLowerCase().contains('new password') ||
-              errorMessage.toLowerCase().contains('same password')) {
-            throw Exception(
-              'Password baru tidak boleh sama dengan password saat ini',
-            );
-          }
-
-          throw Exception(errorMessage);
-        }
-      } else {
-        throw Exception('Invalid response format from server');
-      }
-    } catch (e) {
-      // If it's an ApiException from the API client, extract the message
-      if (e is ApiException) {
-        final errorMessage = e.message;
-
-        // Check for Indonesian backend error messages
-        if (errorMessage.contains('Password lama salah')) {
-          throw Exception('Password saat ini salah');
-        } else if (errorMessage.contains(
-          'Konfirmasi password baru tidak cocok',
-        )) {
-          throw Exception('Konfirmasi password tidak cocok');
-        }
-
-        // Otherwise, use the API exception message
-        throw Exception(errorMessage);
-      }
-
-      // Re-throw other exceptions
-      rethrow;
-    }
+    throw Exception('Response bukan JSON object');
   }
 }

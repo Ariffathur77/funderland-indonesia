@@ -3,10 +3,11 @@ import 'package:funderland_indonesia/repositories/customer_auth_repository.dart'
 import 'package:funderland_indonesia/models/login_response.dart';
 import 'customer_auth_event.dart';
 import 'customer_auth_state.dart';
+import 'package:funderland_indonesia/utils/session_time.dart';
 
 class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
   final CustomerAuthRepository customerAuthRepository;
-  bool _justLoggedOut = false; // Flag to track if user just logged out
+  bool _justLoggedOut = false;
 
   CustomerAuthBloc({required this.customerAuthRepository})
     : super(CustomerAuthInitial()) {
@@ -21,20 +22,36 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
     CustomerAuthAppStarted event,
     Emitter<CustomerAuthState> emit,
   ) async {
-    // Skip auto-login if user just logged out
     if (_justLoggedOut) {
-      _justLoggedOut = false; // Reset flag
+      _justLoggedOut = false;
       emit(CustomerAuthUnauthenticated());
       return;
     }
 
+    emit(CustomerAuthChecking(message: 'Mengecek sesi login...'));
+
     try {
-      final user = await customerAuthRepository.tryAutoLogin().timeout(
-        const Duration(seconds: 10),
-        onTimeout: () {
-          return null;
-        },
+      // 1) cek token
+      final token = await customerAuthRepository.getCustomerToken();
+      if (token == null || token.isEmpty) {
+        emit(CustomerAuthUnauthenticated());
+        return;
+      }
+
+      // 2) cek last login time
+      final lastLogin = await SessionTime.getCustomerLastLogin();
+      final isFresh = SessionTime.isFresh(
+        lastLogin,
+        maxAge: const Duration(days: 1),
       );
+
+      if (!isFresh) {
+        emit(CustomerAuthUnauthenticated());
+        return;
+      }
+
+      // 3) validasi token ke server
+      final user = await customerAuthRepository.tryAutoLogin();
       if (user != null) {
         emit(CustomerAuthAuthenticated(user));
       } else {
@@ -55,7 +72,8 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
         phone: event.phone,
         password: event.password,
       );
-      _justLoggedOut = false; // Reset flag on successful login
+      _justLoggedOut = false;
+      await SessionTime.setCustomerLastLoginNow();
       emit(CustomerAuthAuthenticated(user));
     } catch (e) {
       emit(CustomerAuthFailure(e.toString()));
@@ -86,7 +104,7 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
     Emitter<CustomerAuthState> emit,
   ) async {
     await customerAuthRepository.logout();
-    _justLoggedOut = true; // Set flag to prevent auto-login
+    _justLoggedOut = true;
     emit(CustomerAuthUnauthenticated());
   }
 

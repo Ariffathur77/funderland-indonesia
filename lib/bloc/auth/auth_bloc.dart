@@ -15,24 +15,29 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthChangePasswordRequested>(_onChangePasswordRequested);
   }
 
+  String _cleanErr(Object e) {
+    final s = e.toString();
+    return s.startsWith('Exception: ') ? s.replaceFirst('Exception: ', '') : s;
+  }
+
   Future<void> _onAuthAppStarted(
     AuthAppStarted event,
     Emitter<AuthState> emit,
   ) async {
-    // No loading state - check session directly
+    // Startup check harus silent (jangan bikin snackbar "Login gagal")
     try {
       final user = await authRepository.tryAutoLogin().timeout(
-        const Duration(seconds: 10), // Add timeout to prevent hanging
-        onTimeout: () {
-          return null;
-        },
+        const Duration(seconds: 10),
+        onTimeout: () => null,
       );
+
       if (user != null) {
         emit(AuthAuthenticated(user));
       } else {
         emit(AuthUnauthenticated());
       }
-    } catch (e) {
+    } catch (_) {
+      // Silent fallback
       emit(AuthUnauthenticated());
     }
   }
@@ -49,7 +54,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
       emit(AuthAuthenticated(user));
     } catch (e) {
-      emit(AuthFailure(e.toString()));
+      emit(AuthFailure(_cleanErr(e)));
     }
   }
 
@@ -69,7 +74,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
       emit(AuthAuthenticated(user));
     } catch (e) {
-      emit(AuthFailure(e.toString()));
+      emit(AuthFailure(_cleanErr(e)));
     }
   }
 
@@ -85,15 +90,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AuthChangePasswordRequested event,
     Emitter<AuthState> emit,
   ) async {
-    // Get current user before password change
     final currentUser = await authRepository.getCurrentUser();
     if (currentUser == null) {
-      // If no user data, emit failure
       emit(const AuthPasswordChangeFailure('User data tidak ditemukan', null));
       return;
     }
 
-    // No loading state - handle directly with success/failure states
     try {
       await authRepository.changePassword(
         currentPassword: event.currentPassword,
@@ -101,7 +103,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
       emit(AuthPasswordChangeSuccess('Password berhasil diubah', currentUser));
     } catch (e) {
-      emit(AuthPasswordChangeFailure(e.toString(), currentUser));
+      emit(AuthPasswordChangeFailure(_cleanErr(e), currentUser));
     }
   }
 }

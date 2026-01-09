@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "funderland_indonesia" "\0"
+            VALUE "FileDescription", "Funderland Indonesia" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "funderland_indonesia" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2025 com.example. All rights reserved." "\0"
             VALUE "OriginalFilename", "funderland_indonesia.exe" "\0"
-            VALUE "ProductName", "funderland_indonesia" "\0"
+            VALUE "ProductName", "Funderland Indonesia" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -75,7 +75,7 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
 
     try {
       final eventRepo = context.read<EventManagementRepository>();
-      final events = await eventRepo.getActiveEvents();
+      final events = await eventRepo.getActiveEvents(useCustomerToken: true);
 
       if (!mounted) return; // Check again before setState
 

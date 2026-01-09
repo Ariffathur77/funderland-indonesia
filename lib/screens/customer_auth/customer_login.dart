@@ -1,4 +1,5 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
@@ -8,7 +9,7 @@ import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart
 import 'package:funderland_indonesia/screens/customer_auth/customer_register.dart';
 import 'package:funderland_indonesia/screens/customer_dashboard.dart';
 import 'package:funderland_indonesia/screens/landing_page.dart';
-import 'package:shimmer/shimmer.dart';
+import 'package:funderland_indonesia/widgets/loading_overlay.dart';
 
 class CustomerLoginPage extends StatefulWidget {
   const CustomerLoginPage({super.key});
@@ -21,14 +22,18 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
+
   bool _obscurePassword = true;
+  bool _navigated = false;
   DateTime? _lastPressedAt;
 
   @override
   void initState() {
     super.initState();
-    // Auto-login check when customer login page loads
+
+    // Auto-login check when page loads
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       context.read<CustomerAuthBloc>().add(CustomerAuthAppStarted());
     });
   }
@@ -51,126 +56,139 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     }
   }
 
+  void _goDashboard() {
+    if (!mounted || _navigated) return;
+    _navigated = true;
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => const CustomerDashboard()),
+    );
+  }
+
+  Future<bool> _handleBack() async {
+    final now = DateTime.now();
+    if (_lastPressedAt == null ||
+        now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
+      _lastPressedAt = now;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tekan sekali lagi untuk keluar'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return false;
+    }
+    return true; // exit app
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final isDesktop = size.width > 900;
     final isTablet = size.width > 600 && size.width <= 900;
 
-    // ignore: deprecated_member_use
     return WillPopScope(
-      onWillPop: () async {
-        // Handle back button press
-        final now = DateTime.now();
-        if (_lastPressedAt == null ||
-            now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
-          _lastPressedAt = now;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Tekan sekali lagi untuk keluar'),
-              duration: Duration(seconds: 2),
-            ),
-          );
-          return false;
-        }
-        return true; // Exit the app
-      },
-      child: BlocListener<CustomerAuthBloc, CustomerAuthState>(
+      onWillPop: _handleBack,
+      child: BlocConsumer<CustomerAuthBloc, CustomerAuthState>(
+        // LISTENER: snack + redirect
+        listenWhen: (prev, curr) =>
+            curr is CustomerAuthFailure || curr is CustomerAuthAuthenticated,
         listener: (context, state) {
-          // Check for auto-login success
-          if (state is CustomerAuthAuthenticated) {
-            // Navigate to customer dashboard if auto-login successful
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const CustomerDashboard(),
+          if (state is CustomerAuthFailure) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                elevation: 0,
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: Colors.transparent,
+                content: AwesomeSnackbarContent(
+                  title: 'Login Customer Gagal!',
+                  message: state.error,
+                  contentType: ContentType.failure,
+                ),
               ),
             );
           }
-        },
-        child: Scaffold(
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            leading: IconButton(
-              icon: Icon(Icons.arrow_back, color: Colors.blue.shade600),
-              onPressed: () => Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (context) => const LandingPage()),
-              ),
-              tooltip: 'Kembali ke Landing Page',
-            ),
-          ),
-          body: BlocListener<CustomerAuthBloc, CustomerAuthState>(
-            listener: (context, state) {
-              if (state is CustomerAuthFailure) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    elevation: 0,
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: Colors.transparent,
-                    content: AwesomeSnackbarContent(
-                      title: 'Login Customer Gagal!',
-                      message: state.error,
-                      contentType: ContentType.failure,
-                    ),
-                  ),
-                );
-              }
 
-              if (state is CustomerAuthAuthenticated) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    elevation: 0,
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: Colors.transparent,
-                    content: AwesomeSnackbarContent(
-                      title: 'Login Customer Berhasil!',
-                      message: 'Selamat datang kembali!',
-                      contentType: ContentType.success,
-                    ),
-                  ),
-                );
-                // Navigate to customer dashboard after successful login
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const CustomerDashboard(),
-                  ),
-                );
-              }
-            },
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Colors.blue.shade50,
-                    Colors.white,
-                    Colors.blue.shade50,
-                  ],
+          if (state is CustomerAuthAuthenticated) {
+            // Kalau login manual, boleh tampilkan snackbar sukses
+            // Kalau auto-check juga aman tampil, kalau gak mau bisa dibedakan via prev state
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                elevation: 0,
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: Colors.transparent,
+                content: AwesomeSnackbarContent(
+                  title: 'Login Customer Berhasil!',
+                  message: 'Selamat datang kembali!',
+                  contentType: ContentType.success,
                 ),
               ),
-              child: Center(
-                child: SingleChildScrollView(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0),
-                      vertical: 24.0,
+            );
+
+            _goDashboard();
+          }
+        },
+
+        // BUILDER: UI + overlay
+        builder: (context, state) {
+          final bool overlayLoading = state is CustomerAuthChecking;
+          final String overlayMessage = state is CustomerAuthChecking
+              ? state.message
+              : 'Memuat...';
+
+          return LoadingOverlay(
+            isLoading: overlayLoading,
+            message: overlayMessage,
+            child: Scaffold(
+              appBar: AppBar(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                leading: IconButton(
+                  icon: Icon(Icons.arrow_back, color: Colors.blue.shade600),
+                  onPressed: () => Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(builder: (_) => const LandingPage()),
+                  ),
+                  tooltip: 'Kembali ke Landing Page',
+                ),
+              ),
+              body: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.blue.shade50,
+                      Colors.white,
+                      Colors.blue.shade50,
+                    ],
+                  ),
+                ),
+                child: Center(
+                  child: SingleChildScrollView(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0),
+                        vertical: 24.0,
+                      ),
+                      child: isDesktop
+                          ? _buildDesktopLayout()
+                          : _buildMobileLayout(),
                     ),
-                    child: isDesktop
-                        ? _buildDesktopLayout()
-                        : _buildMobileLayout(),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
+
+  // =========================
+  // UI BUILDERS
+  // =========================
 
   Widget _buildDesktopLayout() {
     return Container(
@@ -180,32 +198,36 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         child: Row(
           children: [
-            // Left side - Illustration/Branding
+            // Left side - Branding
             Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Image.network(Gambar.logo, height: 80),
-                  const SizedBox(height: 32),
-                  const Text(
-                    'Funderland Indonesia',
-                    style: TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black,
+              child: Padding(
+                padding: const EdgeInsets.all(40),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CachedNetworkImage(imageUrl: Gambar.logo, height: 80),
+                    const SizedBox(height: 32),
+                    const Text(
+                      'Funderland Indonesia',
+                      style: TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black,
+                      ),
+                      textAlign: TextAlign.center,
                     ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Portal Customer - Wujudkan impian Anda bersama kami',
-                    style: TextStyle(fontSize: 16, color: Colors.black),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Portal Customer - Wujudkan impian Anda bersama kami',
+                      style: TextStyle(fontSize: 16, color: Colors.black),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
               ),
             ),
-            // Right side - Login Form
+
+            // Right side - Form
             Expanded(
               child: Container(
                 padding: const EdgeInsets.all(48),
@@ -228,8 +250,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
           padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
           child: Column(
             children: [
-              // Logo/Icon
-              Image.network(Gambar.logo, height: 80),
+              CachedNetworkImage(imageUrl: Gambar.logo, height: 80),
               const SizedBox(height: 24),
               _buildLoginForm(),
             ],
@@ -336,7 +357,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
             alignment: Alignment.centerRight,
             child: TextButton(
               onPressed: () {
-                // Handle forgot password
+                // TODO: forgot password
               },
               style: TextButton.styleFrom(
                 foregroundColor: Colors.blue.shade600,
@@ -348,6 +369,11 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
 
           // Login Button
           BlocBuilder<CustomerAuthBloc, CustomerAuthState>(
+            buildWhen: (prev, curr) =>
+                curr is CustomerAuthLoading ||
+                prev is CustomerAuthLoading ||
+                curr is CustomerAuthChecking ||
+                prev is CustomerAuthChecking,
             builder: (context, state) {
               final isLoading = state is CustomerAuthLoading;
               return Container(
@@ -359,7 +385,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
-                      // ignore: deprecated_member_use
                       color: Colors.blue.shade300.withOpacity(0.5),
                       blurRadius: 8,
                       offset: const Offset(0, 4),
@@ -428,7 +453,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => const CustomerRegisterPage(),
+                      builder: (_) => const CustomerRegisterPage(),
                     ),
                   );
                 },

@@ -3,10 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
-import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/customer_riwayat_penjualan_content.dart';
+import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
 import 'package:funderland_indonesia/screens/landing_page.dart';
-import 'package:shimmer/shimmer.dart';
 
 class CustomerDashboard extends StatefulWidget {
   const CustomerDashboard({super.key});
@@ -19,71 +18,89 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   int _selectedIndex = 0;
   DateTime? _lastPressedAt;
 
-  static final List<Widget> _widgetOptions = <Widget>[
+  List<Widget> _tabs() => const <Widget>[
     PenjualanTiketContent(),
     CustomerRiwayatPenjualanContent(),
     CustomerAccountPage(),
   ];
 
   void _onItemTapped(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
+    setState(() => _selectedIndex = index);
   }
 
   @override
   Widget build(BuildContext context) {
-    // Get screen width to determine device type
     final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= 1024; // Desktop breakpoint
+    final isDesktop = screenWidth >= 1024;
 
-    // ignore: deprecated_member_use
-    return WillPopScope(
-      onWillPop: () async {
-        // Handle back button press
-        final now = DateTime.now();
-        if (_lastPressedAt == null ||
-            now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
-          _lastPressedAt = now;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Tekan sekali lagi untuk keluar'),
-              duration: Duration(seconds: 2),
-            ),
+    return BlocConsumer<CustomerAuthBloc, CustomerAuthState>(
+      listener: (context, state) {
+        if (state is CustomerAuthUnauthenticated) {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const LandingPage()),
+            (_) => false,
           );
-          return false;
         }
-        return true; // Exit the app
       },
-      child: Scaffold(
-        appBar: _selectedIndex < 2 && !isDesktop
-            ? _buildAppBar()
-            : null, // Show app bar for first 2 tabs only on mobile/tablet
-        body: _widgetOptions.elementAt(_selectedIndex),
-        bottomNavigationBar: BottomNavigationBar(
-          items: const <BottomNavigationBarItem>[
-            BottomNavigationBarItem(
-              icon: Icon(Icons.shopping_cart),
-              label: 'Beli Tiket',
+      builder: (context, state) {
+        // Guard: sebelum authenticated, jangan tampilkan tab yg fetch API
+        if (state is CustomerAuthInitial || state is CustomerAuthLoading) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (state is! CustomerAuthAuthenticated) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        return WillPopScope(
+          onWillPop: () async {
+            final now = DateTime.now();
+            if (_lastPressedAt == null ||
+                now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
+              _lastPressedAt = now;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Tekan sekali lagi untuk keluar'),
+                  duration: Duration(seconds: 2),
+                ),
+              );
+              return false;
+            }
+            return true;
+          },
+          child: Scaffold(
+            appBar: _selectedIndex < 2 && !isDesktop ? _buildAppBar() : null,
+            body: _tabs().elementAt(_selectedIndex),
+            bottomNavigationBar: BottomNavigationBar(
+              items: const <BottomNavigationBarItem>[
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.shopping_cart),
+                  label: 'Beli Tiket',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.history),
+                  label: 'Riwayat',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.account_circle),
+                  label: 'Akun',
+                ),
+              ],
+              currentIndex: _selectedIndex,
+              selectedItemColor: Colors.blue,
+              unselectedItemColor: Colors.grey,
+              backgroundColor: Colors.white,
+              elevation: 8,
+              type: BottomNavigationBarType.fixed,
+              onTap: _onItemTapped,
             ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.history),
-              label: 'Riwayat',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.account_circle),
-              label: 'Akun',
-            ),
-          ],
-          currentIndex: _selectedIndex,
-          selectedItemColor: Colors.blue.shade600,
-          unselectedItemColor: Colors.grey,
-          backgroundColor: Colors.white,
-          elevation: 8,
-          type: BottomNavigationBarType.fixed,
-          onTap: _onItemTapped,
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -102,11 +119,11 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
 
     return AppBar(
       title: Text(title),
-      backgroundColor: Colors.blue.shade600,
+      backgroundColor: Colors.blue,
       foregroundColor: Colors.white,
       elevation: 0,
       centerTitle: true,
-      automaticallyImplyLeading: false, // Remove back button
+      automaticallyImplyLeading: false,
     );
   }
 }
@@ -116,16 +133,15 @@ class CustomerAccountPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Get screen width to determine device type
     final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= 1024; // Desktop breakpoint
+    final isDesktop = screenWidth >= 1024;
 
     return BlocListener<CustomerAuthBloc, CustomerAuthState>(
       listener: (context, state) {
         if (state is CustomerAuthUnauthenticated) {
           Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (context) => const LandingPage()),
-            (route) => false,
+            MaterialPageRoute(builder: (_) => const LandingPage()),
+            (_) => false,
           );
         }
       },
@@ -133,11 +149,11 @@ class CustomerAccountPage extends StatelessWidget {
         appBar: !isDesktop
             ? AppBar(
                 title: const Text('Akun Saya'),
-                backgroundColor: Colors.blue.shade600,
+                backgroundColor: Colors.blue,
                 foregroundColor: Colors.white,
                 elevation: 0,
               )
-            : null, // Hide AppBar on desktop
+            : null,
         body: BlocBuilder<CustomerAuthBloc, CustomerAuthState>(
           builder: (context, state) {
             if (state is CustomerAuthAuthenticated) {
@@ -147,7 +163,6 @@ class CustomerAccountPage extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Profile Header
                     Container(
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
@@ -166,7 +181,7 @@ class CustomerAccountPage extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.blue.shade600,
+                                color: Colors.blue.shade700,
                               ),
                             ),
                           ),
@@ -197,8 +212,6 @@ class CustomerAccountPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 24),
-
-                    // Account Information
                     const Text(
                       'Informasi Akun',
                       style: TextStyle(
@@ -207,7 +220,6 @@ class CustomerAccountPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-
                     _buildInfoCard(
                       icon: Icons.phone,
                       title: 'Nomor Telepon',
@@ -224,10 +236,7 @@ class CustomerAccountPage extends StatelessWidget {
                       value: user.isActive ? 'Aktif' : 'Tidak Aktif',
                       valueColor: user.isActive ? Colors.green : Colors.red,
                     ),
-
                     const SizedBox(height: 32),
-
-                    // Account Actions
                     const Text(
                       'Pengaturan Akun',
                       style: TextStyle(
@@ -236,26 +245,10 @@ class CustomerAccountPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
-
-                    _buildActionButton(
-                      icon: Icons.lock,
-                      title: 'Ubah Password',
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Fitur ubah password akan segera hadir',
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-
                     _buildActionButton(
                       icon: Icons.logout,
                       title: 'Keluar',
                       onTap: () {
-                        // Only send logout event, navigation will be handled by BlocListener
                         context.read<CustomerAuthBloc>().add(
                           CustomerLogoutRequested(),
                         );
@@ -286,7 +279,7 @@ class CustomerAccountPage extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            Icon(icon, color: Colors.blue.shade600),
+            Icon(icon, color: Colors.blue),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -328,10 +321,7 @@ class CustomerAccountPage extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              Icon(
-                icon,
-                color: isDestructive ? Colors.red : Colors.blue.shade600,
-              ),
+              Icon(icon, color: isDestructive ? Colors.red : Colors.blue),
               const SizedBox(width: 16),
               Expanded(
                 child: Text(
@@ -343,7 +333,7 @@ class CustomerAccountPage extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
+              const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
             ],
           ),
         ),

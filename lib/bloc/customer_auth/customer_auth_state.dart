@@ -9,9 +9,24 @@ abstract class CustomerAuthState extends Equatable {
 
 class CustomerAuthInitial extends CustomerAuthState {}
 
+class CustomerAuthChecking extends CustomerAuthState {
+  final String message;
+  CustomerAuthChecking({this.message = 'Mengecek sesi...'});
+  @override
+  List<Object?> get props => [message];
+}
+
 class CustomerAuthLoading extends CustomerAuthState {}
 
 class CustomerAuthUnauthenticated extends CustomerAuthState {}
+
+class CustomerAuthWarm extends CustomerAuthState {
+  final User user;
+  const CustomerAuthWarm(this.user);
+
+  @override
+  List<Object?> get props => [user];
+}
 
 class CustomerAuthAuthenticated extends CustomerAuthState {
   final User user;

@@ -2,23 +2,17 @@ import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/booking.dart';
 import 'package:funderland_indonesia/models/dashboard.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
-import 'package:funderland_indonesia/repositories/auth_repository.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 class BookingRepository {
   final ApiClient _apiClient;
-  final AuthRepository _authRepository;
 
-  BookingRepository({
-    required ApiClient apiClient,
-    required AuthRepository authRepository,
-  }) : _apiClient = apiClient,
-       _authRepository = authRepository;
+  BookingRepository({required ApiClient apiClient}) : _apiClient = apiClient;
 
   DateTime _parseToJakartaTime(String? dateTimeString) {
     final jakarta = tz.getLocation('Asia/Jakarta');
 
-    if (dateTimeString == null || dateTimeString.isEmpty) {
+    if (dateTimeString == null || dateTimeString.trim().isEmpty) {
       return tz.TZDateTime.now(jakarta);
     }
 
@@ -30,43 +24,122 @@ class BookingRepository {
     }
   }
 
+  Map<String, dynamic>? _asMap(dynamic v) {
+    if (v is Map<String, dynamic>) return v;
+    if (v is Map) return Map<String, dynamic>.from(v);
+    return null;
+  }
+
+  /// Ekstrak list dari bermacam response:
+  /// - List langsung
+  /// - {data:[...]}
+  /// - {data:{data:[...]}} (Laravel paginator)
+  /// - {data:{items:[...]}}
+  /// - {data:{transactions:[...]}}   ✅ sesuai response /dashboard/recent-transactions
+  /// - {transactions:[...]}
+  List<dynamic> _extractList(dynamic response) {
+    if (response is List) return response;
+
+    final root = _asMap(response);
+    if (root == null) return const [];
+
+    final data = root['data'];
+
+    // {data:[...]}
+    if (data is List) return data;
+
+    // {data:{...}}
+    final dataMap = _asMap(data);
+    if (dataMap != null) {
+      // Laravel paginator {data:{data:[...]}}
+      final inner = dataMap['data'];
+      if (inner is List) return inner;
+
+      final items = dataMap['items'];
+      if (items is List) return items;
+
+      // ✅ INI YANG SESUAI API KAMU:
+      final tx = dataMap['transactions'];
+      if (tx is List) return tx;
+
+      // optional: kalau suatu saat backend berubah
+      final recent = dataMap['recent_transactions'];
+      if (recent is List) return recent;
+
+      final recent2 = dataMap['recentTransactions'];
+      if (recent2 is List) return recent2;
+    }
+
+    // {transactions:[...]}
+    if (root['transactions'] is List) return root['transactions'] as List;
+
+    // {recent_transactions:[...]}
+    if (root['recent_transactions'] is List) {
+      return root['recent_transactions'] as List;
+    }
+
+    // {recentTransactions:[...]}
+    if (root['recentTransactions'] is List)
+      return root['recentTransactions'] as List;
+
+    return const [];
+  }
+
+  /// Extract object (map) from response:
+  /// - {data:{...}}
+  /// - {...}
+  Map<String, dynamic>? _extractObject(dynamic response) {
+    final root = _asMap(response);
+    if (root == null) return null;
+
+    final data = root['data'];
+    final dataMap = _asMap(data);
+    if (dataMap != null) return dataMap;
+
+    // kalau root sendiri object data
+    if (root.containsKey('id') || root.containsKey('order_id')) return root;
+
+    return root;
+  }
+
+  // =========================
+  // BOOKING
+  // =========================
   Future<BookingResponse> createBooking(BookingData bookingData) async {
     final response = await _apiClient.post(
       '/bookings',
       body: bookingData.toJson(),
+      useCustomerToken: true,
     );
 
     BookingResponse bookingResponse;
     try {
       bookingResponse = BookingResponse.fromJson(response);
-    } catch (e) {
-      final data =
-          (response is Map<String, dynamic> && response['data'] != null)
-          ? response['data']
-          : response;
+    } catch (_) {
+      final obj = _extractObject(response) ?? const <String, dynamic>{};
 
       bookingResponse = BookingResponse(
-        id: (data is Map && data['id'] != null) ? data['id'] : 0,
-        orderId: (data is Map && data['order_id'] != null)
-            ? data['order_id'].toString()
-            : '',
-        eventId: (data is Map && data['event_management_id'] != null)
-            ? data['event_management_id']
-            : ((data is Map && data['event_id'] != null)
-                  ? data['event_id']
-                  : 0),
-        status: (response is Map && response['status'] != null)
-            ? response['status'].toString()
-            : ((data is Map && data['status'] != null)
-                  ? data['status'].toString()
-                  : 'unknown'),
+        id: (obj['id'] is int)
+            ? obj['id'] as int
+            : int.tryParse('${obj['id']}') ?? 0,
+        orderId:
+            obj['order_id']?.toString() ?? obj['orderId']?.toString() ?? '',
+        eventId: (obj['event_management_id'] is int)
+            ? obj['event_management_id'] as int
+            : (obj['event_id'] is int)
+            ? obj['event_id'] as int
+            : int.tryParse(
+                    '${obj['event_management_id'] ?? obj['event_id'] ?? 0}',
+                  ) ??
+                  0,
+        status: obj['status']?.toString() ?? 'unknown',
         createdAt: DateTime.now(),
       );
     }
 
-    // fallback redirectUrl
-    if (bookingResponse.redirectUrl == null &&
-        response is Map<String, dynamic>) {
+    // fallback redirectUrl (kadang di root / data / payment)
+    final root = _asMap(response);
+    if (bookingResponse.redirectUrl == null && root != null) {
       const possibleUrlFields = [
         'redirect_url',
         'redirectUrl',
@@ -78,21 +151,41 @@ class BookingRepository {
       ];
 
       String? found;
+
+      // root
       for (final f in possibleUrlFields) {
-        final v = response[f];
+        final v = root[f];
         if (v is String && v.isNotEmpty) {
           found = v;
           break;
         }
       }
 
-      if (found == null && response['payment'] is Map<String, dynamic>) {
-        final payment = response['payment'] as Map<String, dynamic>;
-        for (final f in possibleUrlFields) {
-          final v = payment[f];
-          if (v is String && v.isNotEmpty) {
-            found = v;
-            break;
+      // data
+      if (found == null) {
+        final dataMap = _asMap(root['data']);
+        if (dataMap != null) {
+          for (final f in possibleUrlFields) {
+            final v = dataMap[f];
+            if (v is String && v.isNotEmpty) {
+              found = v;
+              break;
+            }
+          }
+        }
+      }
+
+      // payment
+      if (found == null) {
+        final payment =
+            _asMap(root['payment']) ?? _asMap(_asMap(root['data'])?['payment']);
+        if (payment != null) {
+          for (final f in possibleUrlFields) {
+            final v = payment[f];
+            if (v is String && v.isNotEmpty) {
+              found = v;
+              break;
+            }
           }
         }
       }
@@ -115,24 +208,46 @@ class BookingRepository {
   }
 
   Future<BookingResponse> getBooking(String orderId) async {
-    final response = await _apiClient.get('/bookings/$orderId');
+    final response = await _apiClient.get(
+      '/bookings/$orderId',
+      useCustomerToken: true,
+    );
+
+    final obj = _extractObject(response);
+    if (obj != null && (obj.containsKey('id') || obj.containsKey('order_id'))) {
+      // normalize agar BookingResponse.fromJson tetap bisa
+      return BookingResponse.fromJson({
+        'status': 'success',
+        'message': '',
+        'data': obj,
+      });
+    }
+
     return BookingResponse.fromJson(response);
   }
 
-  // =========================
-  // TRANSACTIONS (sesuai model baru)
-  // =========================
+  Future<PayBookingResponse> payBooking(String orderId) async {
+    final response = await _apiClient.post(
+      '/bookings/$orderId/pay',
+      body: {},
+      useCustomerToken: true,
+    );
+    final obj = _extractObject(response) ?? const <String, dynamic>{};
+    return PayBookingResponse.fromJson(obj);
+  }
 
+  // =========================
+  // TRANSACTIONS
+  // =========================
   Future<List<Transaction>> getTransactions({
     String? searchQuery,
     DateTime? startDate,
     DateTime? endDate,
   }) async {
     final allTransactions = await _getTransactionsFromTransactions();
+    var filtered = allTransactions;
 
-    List<Transaction> filtered = allTransactions;
-
-    if (searchQuery != null && searchQuery.isNotEmpty) {
+    if (searchQuery != null && searchQuery.trim().isNotEmpty) {
       final q = searchQuery.toLowerCase();
       filtered = filtered.where((tx) {
         final cashier = (tx.cashierName ?? '').toLowerCase();
@@ -168,23 +283,25 @@ class BookingRepository {
 
   Future<List<Transaction>> _getTransactionsFromTransactions() async {
     try {
-      final response = await _apiClient.get('/transactions');
-
-      final List<dynamic> list = _extractList(response);
+      final response = await _apiClient.get(
+        '/transactions',
+        useCustomerToken: true,
+      );
+      final list = _extractList(response);
 
       final result = <Transaction>[];
       for (final item in list) {
-        if (item is Map<String, dynamic>) {
-          // pastikan transactionDate kebaca kalau backend kirim created_at
-          final normalized = Map<String, dynamic>.from(item);
-          normalized['transaction_date'] =
-              normalized['transaction_date'] ??
-              normalized['transactionDate'] ??
-              normalized['created_at'];
+        final m = _asMap(item);
+        if (m == null) continue;
 
-          // kalau masih string date, model Transaction.fromJson akan parse
-          result.add(Transaction.fromJson(normalized));
-        }
+        final normalized = Map<String, dynamic>.from(m);
+        normalized['transaction_date'] =
+            normalized['transaction_date'] ??
+            normalized['transactionDate'] ??
+            normalized['created_at'] ??
+            normalized['createdAt'];
+
+        result.add(Transaction.fromJson(normalized));
       }
       return result;
     } catch (_) {
@@ -193,132 +310,120 @@ class BookingRepository {
   }
 
   Future<Transaction> getTransactionById(String id) async {
-    // backend kamu tidak punya endpoint /transactions/:id pada code sebelumnya
-    // jadi kita cari dari list /transactions dulu
+    // 1) coba dari /transactions list
     try {
-      final response = await _apiClient.get('/transactions');
+      final response = await _apiClient.get(
+        '/transactions',
+        useCustomerToken: true,
+      );
       final list = _extractList(response);
 
-      Map<String, dynamic>? found;
       for (final item in list) {
-        if (item is Map<String, dynamic>) {
-          final oid =
-              item['order_id']?.toString() ?? item['orderId']?.toString();
-          final rid = item['id']?.toString();
-          if (oid == id || rid == id) {
-            found = item;
-            break;
-          }
-        }
-      }
+        final m = _asMap(item);
+        if (m == null) continue;
 
-      if (found != null) {
-        final normalized = Map<String, dynamic>.from(found);
-        normalized['transaction_date'] =
-            normalized['transaction_date'] ??
-            normalized['transactionDate'] ??
-            normalized['created_at'];
+        final oid = m['order_id']?.toString() ?? m['orderId']?.toString();
+        final rid = m['id']?.toString();
 
-        // kalau backend kirim timezone jakarta, optional convert
-        final raw = normalized['transaction_date']?.toString();
-        if (raw != null && raw.isNotEmpty) {
-          normalized['transaction_date'] = _parseToJakartaTime(
-            raw,
-          ).toIso8601String();
-        }
-
-        return Transaction.fromJson(normalized);
-      }
-
-      // fallback ke dashboard
-      return await _getTransactionFromDashboard(id);
-    } catch (_) {
-      return await _getTransactionFromDashboard(id);
-    }
-  }
-
-  Future<Transaction> _getTransactionFromDashboard(String id) async {
-    await _authRepository.getCurrentUser();
-
-    final response = await _apiClient.get('/dashboard/recent-transactions');
-    final list = _extractList(response);
-
-    // dashboard model mungkin beda, tapi kita coba:
-    // 1) parse via RecentTransaction
-    // 2) lalu map ke Transaction (model baru)
-    for (final item in list) {
-      if (item is Map<String, dynamic>) {
-        try {
-          final recent = RecentTransaction.fromJson(item);
-
-          final orderId = recent.orderId?.toString();
-          if (orderId == id) {
-            final txDate =
-                (recent.transactionDate ?? recent.createdAt ?? DateTime.now());
-
-            return Transaction(
-              id: orderId ?? id,
-              transactionDate: txDate,
-              paymentStatus: (recent.status ?? 'unknown').toString(),
-              cashierName: null,
-              customerName: null,
-              grandTotal: recent.totalAmount?.toInt(),
-              paymentMethod: recent.paymentMethod?.toString(),
-              customerPhone: recent.customerPhone?.toString(),
-              orderId: orderId,
-            );
-          }
-        } catch (_) {
-          // ignore, fallback try direct
-        }
-
-        // 2) direct try Transaction.fromJson
-        final oid = item['order_id']?.toString() ?? item['orderId']?.toString();
-        final rid = item['id']?.toString();
         if (oid == id || rid == id) {
-          final normalized = Map<String, dynamic>.from(item);
+          final normalized = Map<String, dynamic>.from(m);
           normalized['transaction_date'] =
               normalized['transaction_date'] ??
               normalized['transactionDate'] ??
-              normalized['created_at'];
+              normalized['created_at'] ??
+              normalized['createdAt'];
+
+          final raw = normalized['transaction_date']?.toString();
+          if (raw != null && raw.isNotEmpty) {
+            normalized['transaction_date'] = _parseToJakartaTime(
+              raw,
+            ).toIso8601String();
+          }
+
           return Transaction.fromJson(normalized);
         }
       }
+    } catch (_) {
+      // ignore
     }
 
-    throw Exception('Transaction with ID $id not found');
+    // 2) fallback dashboard recent
+    return _getTransactionFromDashboard(id);
   }
 
-  List<dynamic> _extractList(dynamic response) {
-    if (response is List) return response;
+  Future<Transaction> _getTransactionFromDashboard(String id) async {
+    // ✅ endpoint sesuai yang kamu kasih
+    final response = await _apiClient.get(
+      '/dashboard/recent-transactions',
+      useCustomerToken: true,
+    );
+    final list = _extractList(response); // ✅ akan baca data.transactions
 
-    if (response is Map<String, dynamic>) {
-      final data = response['data'];
-      if (data is List) return data;
+    for (final item in list) {
+      final m = _asMap(item);
+      if (m == null) continue;
 
-      if (data is Map<String, dynamic> && data['transactions'] is List) {
-        return data['transactions'] as List;
+      // 1) parse RecentTransaction
+      try {
+        final recent = RecentTransaction.fromJson(m);
+
+        final orderId = recent.orderId?.toString();
+        if (orderId != null && orderId == id) {
+          final txDate =
+              recent.transactionDate ?? recent.createdAt ?? DateTime.now();
+
+          return Transaction(
+            id: orderId,
+            orderId: orderId,
+            transactionDate: txDate,
+            paymentStatus: (recent.status ?? 'unknown').toString(),
+            paymentMethod: recent.paymentMethod?.toString(),
+            customerPhone: recent.customerPhone?.toString(),
+            customerName: recent.customerName?.toString(),
+            grandTotal: recent.totalAmount?.toInt(),
+            cashierName:
+                (recent.cashier?['name'] ?? recent.cashier?['username'])
+                    ?.toString(),
+          );
+        }
+      } catch (_) {
+        // ignore
       }
 
-      if (response['transactions'] is List) {
-        return response['transactions'] as List;
+      // 2) fallback direct
+      final oid = m['order_id']?.toString() ?? m['orderId']?.toString();
+      if (oid == id) {
+        final normalized = Map<String, dynamic>.from(m);
+        normalized['transaction_date'] =
+            normalized['transaction_date'] ??
+            normalized['transactionDate'] ??
+            normalized['created_at'] ??
+            normalized['createdAt'];
+
+        return Transaction.fromJson(normalized);
       }
     }
 
-    return [];
+    throw Exception('Transaksi tidak ditemukan');
   }
 
-  /// Get sales report from backend API
-  Future<dynamic> getSalesReport(Map<String, String> queryParameters) async {
-    return _apiClient.getSalesReport(queryParameters);
-  }
+  // =========================
+  // DASHBOARD SUMMARY / REPORT
+  // =========================
+  /// karena ApiClient kamu tidak ada getSalesReport(), kita pakai GET biasa.
+  /// Endpoint yang kamu kasih: /api/v1/dashboard/summary  -> berarti di ApiClient cukup "/dashboard/summary"
+  Future<DashboardSummary> getDashboardSummary() async {
+    final response = await _apiClient.get(
+      '/dashboard/summary',
+      useCustomerToken: true,
+    );
 
-  Future<PayBookingResponse> payBooking(String orderId) async {
-    final response = await _apiClient.post('/bookings/$orderId/pay', body: {});
-    final data = (response is Map<String, dynamic> && response['data'] != null)
-        ? response['data']
-        : response;
+    final root = _asMap(response);
+    if (root == null) throw Exception('Invalid response');
 
-    return PayBookingResponse.fromJson(data as Map<String, dynamic>);
+    final data = _asMap(root['data']);
+    if (data == null) throw Exception('Invalid dashboard summary data');
+
+    return DashboardSummary.fromJson(data);
   }
 }

@@ -163,12 +163,15 @@ class CustomerAuthRepository {
       throw Exception('Invalid response format from customer login');
     }
 
+    _d('LOGIN: response keys=${root.keys.toList()}');
+
     if (!_isSuccess(root)) {
       throw Exception(_extractMessage(root, fallback: 'Customer login failed'));
     }
 
     // 1) ambil token
     final token = _extractToken(root);
+    _d('LOGIN: extracted token length=${token?.length ?? 0}');
     if (token == null || token.isEmpty) {
       // fallback: coba parse lewat LoginResponse kalau struktur sesuai
       try {
@@ -185,18 +188,26 @@ class CustomerAuthRepository {
 
     // 2) simpan token dulu (penting untuk panggil /me)
     await _saveToken(token);
+    _d(
+      'LOGIN: token saved, length=${token.length}, first 10 chars=${token.substring(0, token.length > 10 ? 10 : token.length)}',
+    );
 
     // 3) user json kalau ada
     final userJson = _extractUserJson(root);
     if (userJson != null && userJson.isNotEmpty) {
       await _saveUserJson(userJson);
+      _d('LOGIN: userJson saved');
     }
 
-    // 4) selalu ambil /me agar data user konsisten
-    final me = await tryAutoLogin();
-    if (me != null) return me;
+    // 4) coba ambil /me, tapi kalau gagal, pakai userJson
+    try {
+      final me = await tryAutoLogin();
+      if (me != null) return me;
+    } catch (e) {
+      _d('LOGIN: /me failed, using userJson from login response: $e');
+    }
 
-    // fallback terakhir: pakai userJson kalau ada
+    // fallback: pakai userJson kalau ada
     if (userJson != null && userJson.isNotEmpty) {
       return User.fromJson(userJson);
     }
@@ -268,30 +279,35 @@ class CustomerAuthRepository {
     throw Exception('User tidak ditemukan setelah register');
   }
 
-  /// Auto-login: token ada → GET /customer/auth/me (pakai customer token)
+  /// Auto-login: token ada → GET /auth/me (pakai customer token)
   Future<User?> tryAutoLogin() async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString(_tokenKey);
+    _d(
+      'TRY_AUTO_LOGIN: token_present=${token != null} token_length=${token?.length ?? 0}',
+    );
     if (token == null || token.trim().isEmpty) return null;
 
     try {
+      _d('TRY_AUTO_LOGIN: calling /customer/auth/me with customer token');
       final response = await _apiClient.get(
         '/customer/auth/me',
         useCustomerToken: true,
       );
+      _d('TRY_AUTO_LOGIN: /me response received, type=${response.runtimeType}');
 
       final root = _asMap(response);
       if (root == null) {
-        await _clearSession();
+        // ❌ JANGAN clear session
+        _d('TRY_AUTO_LOGIN: root null, response=$response');
         return null;
       }
+      _d('TRY_AUTO_LOGIN: root keys=${root.keys.toList()}');
 
-      // /me bisa: {data:{...user...}} atau {...user...} atau {data:{user:{...}}}
       Map<String, dynamic>? userJson;
 
       final data = _asMap(root['data']);
       if (data != null) {
-        // data.user
         final u = _asMap(data['user']);
         if (u != null && u.isNotEmpty) {
           userJson = u;
@@ -305,15 +321,26 @@ class CustomerAuthRepository {
       userJson ??= _extractUserJson(root);
 
       if (userJson == null || userJson.isEmpty) {
-        await _clearSession();
+        // ❌ JANGAN clear session
+        _d('TRY_AUTO_LOGIN: userJson null or empty, root=$root');
         return null;
       }
 
       await _saveUserJson(userJson);
+      _d('TRY_AUTO_LOGIN: success, user saved');
       return User.fromJson(userJson);
+    } on ApiException catch (e) {
+      _d('tryAutoLogin ApiException: ${e.statusCode} ${e.message}');
+
+      // ✅ HANYA kalau 401 → token invalid
+      if (e.statusCode == 401) {
+        await _clearSession();
+        _d('TRY_AUTO_LOGIN: 401, session cleared');
+      }
+      return null;
     } catch (e) {
       _d('tryAutoLogin error: $e');
-      await _clearSession();
+      // ❌ error lain JANGAN logout
       return null;
     }
   }

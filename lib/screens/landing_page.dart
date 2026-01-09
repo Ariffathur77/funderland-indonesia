@@ -31,35 +31,6 @@ class LandingPage extends StatefulWidget {
 
 class _LandingPageState extends State<LandingPage> {
   @override
-  void initState() {
-    super.initState();
-    // Check authentication status when landing page loads
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkAuthStatus();
-    });
-  }
-
-  void _checkAuthStatus() {
-    final authState = context.read<AuthBloc>().state;
-    final customerAuthState = context.read<CustomerAuthBloc>().state;
-
-    // If admin/staff is authenticated, go to HomePage
-    if (authState is AuthAuthenticated ||
-        authState is AuthPasswordChangeSuccess ||
-        authState is AuthPasswordChangeFailure) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (context) => const HomePage()),
-      );
-    }
-    // If customer is authenticated, go to CustomerDashboard
-    else if (customerAuthState is CustomerAuthAuthenticated) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (context) => const CustomerDashboard()),
-      );
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
     final GlobalKey homeKey = GlobalKey();
     final GlobalKey siapaKamiKey = GlobalKey();
@@ -80,64 +51,54 @@ class _LandingPageState extends State<LandingPage> {
       }
     }
 
-    return BlocListener<CustomerAuthBloc, CustomerAuthState>(
-      listener: (context, state) {
-        if (state is CustomerAuthAuthenticated) {
-          // Navigate to customer dashboard when customer logs in
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (context) => const CustomerDashboard()),
-          );
-        }
-      },
-      child: Scaffold(
-        appBar: PreferredSize(
-          preferredSize: const Size.fromHeight(60.0),
-          // 3. Kirim fungsi dan keys ke AppBar
-          child: CustomAppBar(
-            onHomeTap: () => scrollToSection(homeKey),
-            onAboutTap: () => scrollToSection(siapaKamiKey),
-            onServicesTap: () => scrollToSection(pelayananKey),
-            onPortofolio: () => scrollToSection(portfolioKey),
-            onPersebaran: () => scrollToSection(persebaranKey),
-            onContactTap: () => scrollToSection(kontakKey),
-          ),
+    return Scaffold(
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(60.0),
+        // 3. Kirim fungsi dan keys ke AppBar
+        child: CustomAppBar(
+          onHomeTap: () => scrollToSection(homeKey),
+          onAboutTap: () => scrollToSection(siapaKamiKey),
+          onServicesTap: () => scrollToSection(pelayananKey),
+          onPortofolio: () => scrollToSection(portfolioKey),
+          onPersebaran: () => scrollToSection(persebaranKey),
+          onContactTap: () => scrollToSection(kontakKey),
         ),
-        drawer: MediaQuery.of(context).size.width < 800
-            // 4. Kirim fungsi dan keys ke Drawer
-            ? DrawerMenu(
-                onHomeTap: () => scrollToSection(homeKey),
-                onAboutTap: () => scrollToSection(siapaKamiKey),
-                onServicesTap: () => scrollToSection(pelayananKey),
-                onPortofolio: () => scrollToSection(portfolioKey),
-                onPersebaran: () => scrollToSection(persebaranKey),
-                onContactTap: () => scrollToSection(kontakKey),
-              )
-            : null,
-        body: SingleChildScrollView(
-          child: Column(
-            children: [
-              // 5. Pasang Key pada setiap widget section
-              Home(key: homeKey),
-              const SizedBox(height: 40),
-              SiapaKami(key: siapaKamiKey),
-              const SizedBox(height: 40),
-              Pelayanan(key: pelayananKey),
-              const SizedBox(height: 40),
-              // Portfolio bisa dianggap satu section besar
-              PortfolioSectionDinoLand(key: portfolioKey),
-              const PortfolioSectionHelloFarm(),
-              const PortfolioSectionSnowLand(),
-              const PortfolioSectionTropicalZoo(),
-              const PortfolioSectionJungleZoo(),
-              const PortfolioSectionTropicalLand(),
-              const PortfolioSectionDinoFriends(),
-              const SizedBox(height: 40),
-              PersebaranSection(key: persebaranKey),
-              const SizedBox(height: 40),
-              ContactSection(key: kontakKey),
-              const FinalFooterSection(),
-            ],
-          ),
+      ),
+      drawer: MediaQuery.of(context).size.width < 800
+          // 4. Kirim fungsi dan keys ke Drawer
+          ? DrawerMenu(
+              onHomeTap: () => scrollToSection(homeKey),
+              onAboutTap: () => scrollToSection(siapaKamiKey),
+              onServicesTap: () => scrollToSection(pelayananKey),
+              onPortofolio: () => scrollToSection(portfolioKey),
+              onPersebaran: () => scrollToSection(persebaranKey),
+              onContactTap: () => scrollToSection(kontakKey),
+            )
+          : null,
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            // 5. Pasang Key pada setiap widget section
+            Home(key: homeKey),
+            const SizedBox(height: 40),
+            SiapaKami(key: siapaKamiKey),
+            const SizedBox(height: 40),
+            Pelayanan(key: pelayananKey),
+            const SizedBox(height: 40),
+            // Portfolio bisa dianggap satu section besar
+            PortfolioSectionDinoLand(key: portfolioKey),
+            const PortfolioSectionHelloFarm(),
+            const PortfolioSectionSnowLand(),
+            const PortfolioSectionTropicalZoo(),
+            const PortfolioSectionJungleZoo(),
+            const PortfolioSectionTropicalLand(),
+            const PortfolioSectionDinoFriends(),
+            const SizedBox(height: 40),
+            PersebaranSection(key: persebaranKey),
+            const SizedBox(height: 40),
+            ContactSection(key: kontakKey),
+            const FinalFooterSection(),
+          ],
         ),
       ),
     );
@@ -163,6 +124,46 @@ class CustomAppBar extends StatelessWidget {
     required this.onContactTap,
   });
 
+  void _goJualTiket(BuildContext context) {
+    final authState = context.read<AuthBloc>().state;
+
+    final bool isLoggedIn =
+        authState is AuthAuthenticated ||
+        authState is AuthPasswordChangeSuccess ||
+        authState is AuthPasswordChangeFailure;
+
+    if (isLoggedIn) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const HomePage()),
+      );
+    } else {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginPage()),
+      );
+    }
+  }
+
+  void _goBeliTiket(BuildContext context) {
+    final st = context.read<CustomerAuthBloc>().state;
+
+    final bool isLoggedIn =
+        st is CustomerAuthAuthenticated || st is CustomerAuthWarm;
+
+    if (isLoggedIn) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const CustomerDashboard()),
+      );
+    } else {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const CustomerLoginPage()),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
@@ -172,27 +173,16 @@ class CustomAppBar extends StatelessWidget {
       elevation: 1,
       automaticallyImplyLeading: screenWidth < 800,
       iconTheme: const IconThemeData(color: Colors.black),
-      titleSpacing: 0, // biar padding lebih presisi
+      titleSpacing: 0,
       title: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 8.0),
-        child: CachedNetworkImage(
-          imageUrl: Gambar.logo,
-          height: 30,
-          placeholder: (context, url) => const SizedBox(
-            width: 30,
-            height: 30,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          errorWidget: (context, url, error) => const Icon(Icons.broken_image),
-        ),
+        child: CachedNetworkImage(imageUrl: Gambar.logo, height: 30),
       ),
-      centerTitle: screenWidth < 800 ? true : false,
+      centerTitle: screenWidth < 800,
       actions: screenWidth >= 800
           ? [
               Padding(
-                padding: const EdgeInsets.only(
-                  right: 24.0,
-                ), // jarak dari tepi kanan
+                padding: const EdgeInsets.only(right: 24.0),
                 child: Row(
                   children: [
                     _navButton('Home', onPressed: onHomeTap),
@@ -203,31 +193,11 @@ class CustomAppBar extends StatelessWidget {
                     _navButton('Contact', onPressed: onContactTap),
                     _navButton(
                       'Jual Tiket',
-                      onPressed: () {
-                        // Auto-login attempt before navigating to login page
-                        context.read<AuthBloc>().add(AuthAppStarted());
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const LoginPage(),
-                          ),
-                        );
-                      },
+                      onPressed: () => _goJualTiket(context),
                     ),
                     _navButton(
                       'Beli Tiket',
-                      onPressed: () {
-                        // Auto-login attempt before navigating to login page
-                        context.read<CustomerAuthBloc>().add(
-                          CustomerAuthAppStarted(),
-                        );
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const CustomerLoginPage(),
-                          ),
-                        );
-                      },
+                      onPressed: () => _goBeliTiket(context),
                     ),
                   ],
                 ),
@@ -237,10 +207,9 @@ class CustomAppBar extends StatelessWidget {
     );
   }
 
-  // Modifikasi _navButton untuk menerima onPressed
   Widget _navButton(String text, {required VoidCallback onPressed}) {
     return TextButton(
-      onPressed: onPressed, // Gunakan fungsi yang dikirim
+      onPressed: onPressed,
       child: Text(
         text,
         style: const TextStyle(color: Colors.black, fontSize: 16),
@@ -268,6 +237,48 @@ class DrawerMenu extends StatelessWidget {
     required this.onContactTap,
   });
 
+  void _goJualTiket(BuildContext context) {
+    final authState = context.read<AuthBloc>().state;
+    Navigator.of(context).pop();
+
+    final bool isLoggedIn =
+        authState is AuthAuthenticated ||
+        authState is AuthPasswordChangeSuccess ||
+        authState is AuthPasswordChangeFailure;
+
+    if (isLoggedIn) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const HomePage()),
+      );
+    } else {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginPage()),
+      );
+    }
+  }
+
+  void _goBeliTiket(BuildContext context) {
+    final st = context.read<CustomerAuthBloc>().state;
+    Navigator.of(context).pop();
+
+    final bool isLoggedIn =
+        st is CustomerAuthAuthenticated || st is CustomerAuthWarm;
+
+    if (isLoggedIn) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const CustomerDashboard()),
+      );
+    } else {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const CustomerLoginPage()),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Drawer(
@@ -275,85 +286,61 @@ class DrawerMenu extends StatelessWidget {
         padding: EdgeInsets.zero,
         children: [
           DrawerHeader(
-            decoration: BoxDecoration(color: Colors.white),
-            // child: Image.network(Gambar.bg),
-            child: CachedNetworkImage(
-              imageUrl: Gambar.logo,
-              placeholder: (context, url) => const SizedBox(
-                width: 30,
-                height: 30,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              errorWidget: (context, url, error) =>
-                  const Icon(Icons.broken_image),
-            ),
+            decoration: const BoxDecoration(color: Colors.white),
+            child: CachedNetworkImage(imageUrl: Gambar.logo),
           ),
-          // Hubungkan setiap ListTile dengan fungsi onTap yang sesuai
           ListTile(
             title: const Text('Home'),
             onTap: () {
               onHomeTap();
-              Navigator.of(context).pop();
+              Navigator.pop(context);
             },
           ),
           ListTile(
             title: const Text('About'),
             onTap: () {
               onAboutTap();
-              Navigator.of(context).pop();
+              Navigator.pop(context);
             },
           ),
           ListTile(
             title: const Text('Services'),
             onTap: () {
               onServicesTap();
-              Navigator.of(context).pop();
+              Navigator.pop(context);
             },
           ),
           ListTile(
             title: const Text('Portofolio'),
             onTap: () {
               onPortofolio();
-              Navigator.of(context).pop();
+              Navigator.pop(context);
             },
           ),
           ListTile(
             title: const Text('Persebaran'),
             onTap: () {
               onPersebaran();
-              Navigator.of(context).pop();
+              Navigator.pop(context);
             },
           ),
           ListTile(
             title: const Text('Contact'),
             onTap: () {
               onContactTap();
-              Navigator.of(context).pop();
+              Navigator.pop(context);
             },
           ),
+
+          const Divider(),
+
           ListTile(
             title: const Text('Jual Tiket'),
-            onTap: () {
-              Navigator.of(context).pop();
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const LoginPage()),
-              );
-            },
+            onTap: () => _goJualTiket(context),
           ),
           ListTile(
             title: const Text('Beli Tiket'),
-            onTap: () {
-              Navigator.of(context).pop();
-              // Auto-login attempt before navigating to login page
-              context.read<CustomerAuthBloc>().add(CustomerAuthAppStarted());
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const CustomerLoginPage(),
-                ),
-              );
-            },
+            onTap: () => _goBeliTiket(context),
           ),
         ],
       ),
