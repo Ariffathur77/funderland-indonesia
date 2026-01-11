@@ -196,7 +196,6 @@ class EventManagementRepository {
         !event.bannerImage!.startsWith('http');
 
     if (hasNewImage) {
-      // ✅ ApiClient kamu tidak ada multipartPut, jadi pakai multipartPost + _method=PUT
       final fields = <String, String>{
         'name': event.name,
         'description': event.description ?? '',
@@ -212,12 +211,11 @@ class EventManagementRepository {
         'device_ids': event.devices.isNotEmpty
             ? event.devices.map((d) => d.id.toString()).join(',')
             : '',
-        '_method': 'PUT',
       };
 
       final files = {'banner_image': event.bannerImage!.trim()};
 
-      final response = await _apiClient.multipartPost(
+      final response = await _apiClient.multipartPut(
         '/events/$eventId',
         fields: fields,
         files: files,

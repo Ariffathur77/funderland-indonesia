@@ -73,12 +73,33 @@ Map<String, dynamic> _$CustomerTransactionDetailToJson(
   'tickets': instance.tickets.map((e) => e.toJson()).toList(),
 };
 
+CustomerLocation _$CustomerLocationFromJson(Map<String, dynamic> json) =>
+    CustomerLocation(
+      id: json['id'] == null ? 0 : _intFromJson(json['id']),
+      name: json['name'] as String? ?? '',
+      address: json['address'] as String? ?? '',
+      latitude: _doubleFromJson(json['latitude']),
+      longitude: _doubleFromJson(json['longitude']),
+    );
+
+Map<String, dynamic> _$CustomerLocationToJson(CustomerLocation instance) =>
+    <String, dynamic>{
+      'id': instance.id,
+      'name': instance.name,
+      'address': instance.address,
+      'latitude': instance.latitude,
+      'longitude': instance.longitude,
+    };
+
 CustomerSaleEvent _$CustomerSaleEventFromJson(Map<String, dynamic> json) =>
     CustomerSaleEvent(
       id: json['id'] == null ? 0 : _intFromJson(json['id']),
       name: json['name'] as String? ?? 'Unknown Event',
       price: json['price'] == null ? 0 : _intFromJson(json['price']),
       description: json['description'] as String?,
+      locationId: _nullableIntFromJson(json['location_id']),
+      locationName: json['location_name'] as String?,
+      location: _locationFromJson(json['location']),
       createdAt: _dateFromJson(json['created_at']),
       updatedAt: _dateFromJson(json['updated_at']),
     );
@@ -89,6 +110,9 @@ Map<String, dynamic> _$CustomerSaleEventToJson(CustomerSaleEvent instance) =>
       'name': instance.name,
       'price': instance.price,
       'description': instance.description,
+      'location_id': instance.locationId,
+      'location_name': instance.locationName,
+      'location': instance.location?.toJson(),
       'created_at': instance.createdAt.toIso8601String(),
       'updated_at': instance.updatedAt.toIso8601String(),
     };

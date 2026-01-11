@@ -19,6 +19,10 @@ import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart
 import 'package:funderland_indonesia/repositories/user_repository.dart';
 import 'package:funderland_indonesia/repositories/event_location_repository.dart';
 
+// timezone
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
 enum ReportDateType { daily, range }
 
 class LaporanPenjualanContent extends StatefulWidget {
@@ -31,9 +35,11 @@ class LaporanPenjualanContent extends StatefulWidget {
 
 class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
   bool _includeKasir = true;
-  bool _includeLokasi = false; // UI ada, transaksi belum punya lokasi
+  bool _includeLokasi = false;
+
   String? _selectedKasirName;
-  String? _selectedLokasiId; // belum dipakai filter
+  String? _selectedLokasiId;
+
   String _selectedFormat = 'PDF';
 
   ReportDateType _reportDateType = ReportDateType.daily;
@@ -50,9 +56,50 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     decimalDigits: 0,
   );
 
+  // =========================
+  // ✅ TIMEZONE SAFE (NO LATE)
+  // =========================
+  static bool _tzInited = false;
+
+  tz.Location _jakarta() {
+    if (!_tzInited) {
+      tzdata.initializeTimeZones();
+      _tzInited = true;
+    }
+    return tz.getLocation('Asia/Jakarta');
+  }
+
+  /// FIX UTC -> WIB
+  /// - kalau dt.isUtc => aman
+  /// - kalau dt bukan UTC => anggap itu UTC (kasus API kirim tanpa "Z")
+  tz.TZDateTime _toWib(DateTime dt) {
+    final DateTime utc = dt.isUtc
+        ? dt
+        : DateTime.utc(
+            dt.year,
+            dt.month,
+            dt.day,
+            dt.hour,
+            dt.minute,
+            dt.second,
+            dt.millisecond,
+            dt.microsecond,
+          );
+
+    return tz.TZDateTime.from(utc, _jakarta());
+  }
+
+  String _fmtWib(DateTime dt, {String pattern = 'dd/MM/yyyy HH:mm'}) {
+    return DateFormat(pattern, 'id_ID').format(_toWib(dt));
+  }
+
+  tz.TZDateTime _wibNow() => _toWib(DateTime.now());
+
   @override
   void initState() {
     super.initState();
+    // init tz lebih awal biar aman
+    _jakarta();
     _loadUsersAndLocations();
   }
 
@@ -93,16 +140,16 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
 
     setState(() => _isLoading = true);
 
-    // ✅ FIX: Tidak pakai delay. Tunggu state SalesHistoryLoaded dari BlocConsumer listener.
     context.read<SalesHistoryBloc>().add(
       LoadSalesHistory(
-        // Kalau event kamu punya param:
-        // startDate: ...,
-        // endDate: ...,
+        // kalau backend ada filter, bisa lempar start/end di event ini
       ),
     );
   }
 
+  // =========================================================
+  // BUILD
+  // =========================================================
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<SalesHistoryBloc, SalesHistoryState>(
@@ -121,10 +168,10 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
           try {
             var filtered = List<Transaction>.from(state.transactions);
 
-            // Filter tanggal
+            // ✅ Filter tanggal (WIB)
             filtered = _filterByDate(filtered);
 
-            // Filter kasir
+            // ✅ Filter kasir
             if (_includeKasir &&
                 (_selectedKasirName?.trim().isNotEmpty == true)) {
               final target = _selectedKasirName!.trim().toLowerCase();
@@ -134,7 +181,15 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
               }).toList();
             }
 
-            // (Lokasi belum dipakai — karena model belum punya lokasi)
+            // ✅ Filter lokasi
+            if (_includeLokasi &&
+                (_selectedLokasiId?.trim().isNotEmpty == true)) {
+              final targetLoc = _selectedLokasiId!.trim();
+              filtered = filtered.where((t) {
+                final locId = _pickLocationIdFromTransaction(t);
+                return locId != null && locId.trim() == targetLoc;
+              }).toList();
+            }
 
             if (filtered.isEmpty) {
               ScaffoldMessenger.of(context).showSnackBar(
@@ -177,17 +232,12 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
                     ),
                   ),
                   const SizedBox(height: 24),
-
                   isDesktop ? _buildDesktopFilters() : _buildMobileFilters(),
-
                   const SizedBox(height: 24),
                   const Divider(),
                   const SizedBox(height: 24),
-
                   _buildFormatAndDateFilters(),
-
                   const SizedBox(height: 32),
-
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
@@ -248,40 +298,42 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
   }
 
   // =========================
-  // FILTER DATE
+  // FILTER DATE (WIB)
   // =========================
   List<Transaction> _filterByDate(List<Transaction> items) {
     if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      final start = DateTime(
+      final startWib = tz.TZDateTime(
+        _jakarta(),
         _selectedDate!.year,
         _selectedDate!.month,
         _selectedDate!.day,
       );
-      final end = start.add(const Duration(days: 1));
+      final endWib = startWib.add(const Duration(days: 1));
 
       return items.where((t) {
-        final dt = t.transactionDate.toLocal();
-        return dt.isAfter(start.subtract(const Duration(milliseconds: 1))) &&
-            dt.isBefore(end);
+        final dtWib = _toWib(t.transactionDate);
+        return !dtWib.isBefore(startWib) && dtWib.isBefore(endWib);
       }).toList();
     }
 
     if (_reportDateType == ReportDateType.range && _selectedDateRange != null) {
-      final start = DateTime(
+      final startWib = tz.TZDateTime(
+        _jakarta(),
         _selectedDateRange!.start.year,
         _selectedDateRange!.start.month,
         _selectedDateRange!.start.day,
       );
-      final end = DateTime(
+
+      final endWib = tz.TZDateTime(
+        _jakarta(),
         _selectedDateRange!.end.year,
         _selectedDateRange!.end.month,
         _selectedDateRange!.end.day,
       ).add(const Duration(days: 1));
 
       return items.where((t) {
-        final dt = t.transactionDate.toLocal();
-        return dt.isAfter(start.subtract(const Duration(milliseconds: 1))) &&
-            dt.isBefore(end);
+        final dtWib = _toWib(t.transactionDate);
+        return !dtWib.isBefore(startWib) && dtWib.isBefore(endWib);
       }).toList();
     }
 
@@ -458,26 +510,62 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
   }
 
   // =========================
-  // EXPORT PDF (UNIVERSAL: Web/Windows/Android)
+  // LOCATION HELPERS
+  // =========================
+  String? _pickLocationIdFromTransaction(Transaction t) {
+    try {
+      final dynamic any = t as dynamic;
+
+      final v1 = any.eventLocationId;
+      if (v1 != null) return v1.toString();
+
+      final v2 = any.locationId;
+      if (v2 != null) return v2.toString();
+
+      final v3 = any.lokasiId;
+      if (v3 != null) return v3.toString();
+
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _locationNameById(String? id) {
+    if (id == null || id.trim().isEmpty) return '-';
+    final found = _locations.where((e) => e.id.toString() == id).toList();
+    if (found.isEmpty) return '-';
+    return found.first.name.toString();
+  }
+
+  // =========================
+  // EXPORT PDF
   // =========================
   Future<void> _exportToPDF(List<Transaction> reportData) async {
     final pdf = pw.Document();
 
-    final headers = ['No', 'Tanggal', 'Customer', 'Kasir', 'Total', 'Status'];
+    final headers = <String>['No', 'Tanggal', 'Customer'];
+    if (_includeLokasi) headers.add('Lokasi');
+    if (_includeKasir) headers.add('Kasir');
+    headers.addAll(['Total', 'Status']);
 
     final rows = reportData.asMap().entries.map((entry) {
       final i = entry.key + 1;
       final t = entry.value;
-      final localTime = t.transactionDate.toLocal();
 
-      return <String>[
+      final row = <String>[
         i.toString(),
-        DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(localTime),
+        _fmtWib(t.transactionDate), // ✅ WIB
         t.customerName ?? '-',
-        t.cashierName ?? '-',
-        _currency.format(t.grandTotal ?? 0),
-        t.paymentStatus,
       ];
+
+      if (_includeLokasi) row.add((t.lokasiName ?? '-'));
+      if (_includeKasir) row.add(t.cashierName ?? '-');
+
+      row.add(_currency.format(t.grandTotal ?? 0));
+      row.add(t.paymentStatus.isEmpty ? '-' : t.paymentStatus);
+
+      return row;
     }).toList();
 
     pdf.addPage(
@@ -499,6 +587,11 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
             pw.Text(_periodText(), style: const pw.TextStyle(fontSize: 10)),
             pw.SizedBox(height: 4),
             pw.Text(
+              'Tanggal Export (WIB): ${_fmtWib(DateTime.now(), pattern: 'dd/MM/yyyy HH:mm')}',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+            pw.SizedBox(height: 4),
+            pw.Text(
               'Total Data: ${reportData.length} transaksi',
               style: const pw.TextStyle(fontSize: 10),
             ),
@@ -507,6 +600,20 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
               'Total Pendapatan: ${_calculateTotalRevenue(reportData)}',
               style: const pw.TextStyle(fontSize: 10),
             ),
+            if (_includeLokasi && (_selectedLokasiId?.isNotEmpty == true)) ...[
+              pw.SizedBox(height: 4),
+              pw.Text(
+                'Lokasi (dipilih): ${_locationNameById(_selectedLokasiId)}',
+                style: const pw.TextStyle(fontSize: 10),
+              ),
+            ],
+            if (_includeKasir && (_selectedKasirName?.isNotEmpty == true)) ...[
+              pw.SizedBox(height: 4),
+              pw.Text(
+                'Kasir: ${_selectedKasirName!}',
+                style: const pw.TextStyle(fontSize: 10),
+              ),
+            ],
             pw.Divider(),
           ],
         ),
@@ -528,8 +635,6 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
               fontSize: 9,
             ),
             cellStyle: const pw.TextStyle(fontSize: 8),
-            cellAlignments: _pdfAlignments(),
-            columnWidths: _pdfWidths(),
             cellPadding: const pw.EdgeInsets.symmetric(
               horizontal: 6,
               vertical: 4,
@@ -538,6 +643,8 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
               horizontal: 6,
               vertical: 6,
             ),
+            cellAlignments: _pdfAlignmentsDynamic(headers),
+            columnWidths: _pdfWidthsDynamic(headers),
           ),
         ],
       ),
@@ -545,15 +652,11 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
 
     final bytes = await pdf.save();
 
-    final dateNow = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+    final dateNow = DateFormat('yyyyMMdd_HHmm').format(_wibNow());
     final baseName = 'laporan_penjualan_$dateNow';
 
-    // ✅ FIX UTAMA: 1 jalur saja untuk semua platform.
-    // Web: download browser
-    // Windows: Save dialog / simpan
-    // Android: Save to... (Downloads, dll)
     await FileSaver.instance.saveFile(
-      name: baseName, // TANPA .pdf
+      name: baseName,
       bytes: Uint8List.fromList(bytes),
       ext: 'pdf',
       mimeType: MimeType.pdf,
@@ -566,23 +669,42 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     }
   }
 
-  Map<int, pw.Alignment> _pdfAlignments() => {
-    0: pw.Alignment.center,
-    1: pw.Alignment.centerLeft,
-    2: pw.Alignment.centerLeft,
-    3: pw.Alignment.centerLeft,
-    4: pw.Alignment.centerRight,
-    5: pw.Alignment.center,
-  };
+  // =========================
+  // PDF ALIGN + WIDTHS
+  // =========================
+  Map<int, pw.Alignment> _pdfAlignmentsDynamic(List<String> headers) {
+    final map = <int, pw.Alignment>{};
+    for (int i = 0; i < headers.length; i++) {
+      final h = headers[i].toLowerCase();
+      if (h == 'no') map[i] = pw.Alignment.center;
+      if (h.contains('tanggal')) map[i] = pw.Alignment.centerLeft;
+      if (h.contains('customer')) map[i] = pw.Alignment.centerLeft;
+      if (h.contains('lokasi')) map[i] = pw.Alignment.centerLeft;
+      if (h.contains('kasir')) map[i] = pw.Alignment.centerLeft;
+      if (h == 'total') map[i] = pw.Alignment.centerRight;
+      if (h == 'status') map[i] = pw.Alignment.center;
+    }
+    return map;
+  }
 
-  Map<int, pw.TableColumnWidth> _pdfWidths() => {
-    0: const pw.FixedColumnWidth(25),
-    1: const pw.FixedColumnWidth(85),
-    2: const pw.FlexColumnWidth(2),
-    3: const pw.FlexColumnWidth(2),
-    4: const pw.FixedColumnWidth(80),
-    5: const pw.FixedColumnWidth(55),
-  };
+  Map<int, pw.TableColumnWidth> _pdfWidthsDynamic(List<String> headers) {
+    final map = <int, pw.TableColumnWidth>{};
+    for (int i = 0; i < headers.length; i++) {
+      final h = headers[i].toLowerCase();
+      if (h == 'no') {
+        map[i] = const pw.FixedColumnWidth(25);
+      } else if (h.contains('tanggal')) {
+        map[i] = const pw.FixedColumnWidth(85);
+      } else if (h == 'total') {
+        map[i] = const pw.FixedColumnWidth(80);
+      } else if (h == 'status') {
+        map[i] = const pw.FixedColumnWidth(55);
+      } else {
+        map[i] = const pw.FlexColumnWidth(2);
+      }
+    }
+    return map;
+  }
 
   String _calculateTotalRevenue(List<Transaction> data) {
     final total = data.fold<int>(0, (sum, t) => sum + (t.grandTotal ?? 0));
@@ -663,15 +785,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
             ),
             child: Row(
               children: [
-                Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: const Icon(
-                    Icons.calendar_today,
-                    color: Colors.grey,
-                    size: 20,
-                  ),
-                ),
+                const Icon(Icons.calendar_today, color: Colors.grey, size: 20),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(

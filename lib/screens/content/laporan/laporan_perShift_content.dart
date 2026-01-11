@@ -18,6 +18,10 @@ import 'package:funderland_indonesia/repositories/user_repository.dart';
 import 'package:funderland_indonesia/repositories/event_location_repository.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 
+// ✅ timezone (safe init in this file)
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
 class LaporanPerShiftContent extends StatefulWidget {
   const LaporanPerShiftContent({super.key});
 
@@ -30,11 +34,12 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   bool _includeLokasi = false;
 
   String? _selectedKasir;
-  String? _selectedLokasi;
+  String?
+  _selectedLokasi; // ini sekarang kita treat sebagai ID lokasi (lebih aman)
 
   String _selectedFormat = 'PDF'; // PDF / CSV
-  DateTime? _startDate;
-  DateTime? _endDate;
+  DateTime? _startDate; // dianggap WIB (hasil picker)
+  DateTime? _endDate; // dianggap WIB (hasil picker)
 
   List<dynamic> _users = [];
   List<dynamic> _locations = [];
@@ -46,17 +51,79 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     decimalDigits: 0,
   );
 
-  String _formatDateTime(DateTime? dt) {
-    if (dt == null) return 'Belum dipilih';
-    return DateFormat('d MMM yyyy, HH:mm', 'id_ID').format(dt);
+  // =========================
+  // ✅ TIMEZONE SAFE (NO LATE)
+  // =========================
+  static bool _tzInited = false;
+
+  tz.Location _jakarta() {
+    if (!_tzInited) {
+      tzdata.initializeTimeZones();
+      _tzInited = true;
+    }
+    return tz.getLocation('Asia/Jakarta');
   }
+
+  /// FIX UTC -> WIB
+  /// - dt.isUtc => aman
+  /// - dt bukan UTC => anggap itu UTC (kasus API kirim tanpa "Z")
+  tz.TZDateTime _toWib(DateTime dt) {
+    final DateTime utc = dt.isUtc
+        ? dt
+        : DateTime.utc(
+            dt.year,
+            dt.month,
+            dt.day,
+            dt.hour,
+            dt.minute,
+            dt.second,
+            dt.millisecond,
+            dt.microsecond,
+          );
+    return tz.TZDateTime.from(utc, _jakarta());
+  }
+
+  /// DateTime picker kamu (tanpa timezone) dianggap WIB,
+  /// jadi convert ke TZDateTime Asia/Jakarta.
+  tz.TZDateTime _pickerToWib(DateTime dt) {
+    return tz.TZDateTime(
+      _jakarta(),
+      dt.year,
+      dt.month,
+      dt.day,
+      dt.hour,
+      dt.minute,
+      dt.second,
+      dt.millisecond,
+      dt.microsecond,
+    );
+  }
+
+  String _fmtWib(DateTime dt, {String pattern = 'd MMM yyyy, HH:mm'}) {
+    return DateFormat(pattern, 'id_ID').format(_toWib(dt));
+  }
+
+  String _fmtWibFromPicker(
+    DateTime? dt, {
+    String pattern = 'd MMM yyyy, HH:mm',
+  }) {
+    if (dt == null) return 'Belum dipilih';
+    final wib = _pickerToWib(dt);
+    return DateFormat(pattern, 'id_ID').format(wib);
+  }
+
+  tz.TZDateTime _wibNow() => _toWib(DateTime.now());
 
   @override
   void initState() {
     super.initState();
+    _jakarta(); // init tz early
     _loadUsersAndLocations();
   }
 
+  // =========================
+  // LOAD MASTER
+  // =========================
   Future<void> _loadUsersAndLocations() async {
     try {
       final userRepository = context.read<UserRepository>();
@@ -81,17 +148,121 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     return !_endDate!.isBefore(_startDate!);
   }
 
+  // =========================
+  // LOCATION PICKER + MAPPING
+  // =========================
+
+  /// Ambil ID lokasi dari Transaction (kalau ada).
+  /// Kita coba banyak kemungkinan nama field karena model sering beda-beda.
+  String? _pickLocationIdFromTransaction(Transaction t) {
+    try {
+      final dynamic any = t as dynamic;
+
+      final v1 = any.eventLocationId;
+      if (v1 != null && v1.toString().trim().isNotEmpty) return v1.toString();
+
+      final v2 = any.locationId;
+      if (v2 != null && v2.toString().trim().isNotEmpty) return v2.toString();
+
+      final v3 = any.lokasiId;
+      if (v3 != null && v3.toString().trim().isNotEmpty) return v3.toString();
+
+      final v4 = any.event_location_id;
+      if (v4 != null && v4.toString().trim().isNotEmpty) return v4.toString();
+
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Ambil nama lokasi langsung dari Transaction (kalau ada).
+  String? _pickLocationNameFromTransaction(Transaction t) {
+    try {
+      final dynamic any = t as dynamic;
+
+      // yang paling sering
+      final n1 = any.lokasiName;
+      if (n1 != null && n1.toString().trim().isNotEmpty) return n1.toString();
+
+      final n2 = any.locationName;
+      if (n2 != null && n2.toString().trim().isNotEmpty) return n2.toString();
+
+      final n3 = any.eventLocationName;
+      if (n3 != null && n3.toString().trim().isNotEmpty) return n3.toString();
+
+      // kadang nested object: eventLocation { id, name }
+      final obj = any.eventLocation;
+      if (obj != null) {
+        final name = (obj.name ?? '').toString().trim();
+        if (name.isNotEmpty) return name;
+      }
+
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Cari nama lokasi dari master _locations berdasarkan id.
+  String _locationNameById(String? id) {
+    if (id == null || id.trim().isEmpty) return '-';
+    try {
+      final found = _locations
+          .where((e) => e.id.toString() == id.toString())
+          .toList();
+      if (found.isEmpty) return '-';
+      return found.first.name.toString();
+    } catch (_) {
+      return '-';
+    }
+  }
+
+  /// Final resolver: kalau transaksi punya nama => pakai.
+  /// kalau cuma punya id => lookup master.
+  /// kalau gak ada semua => '-'
+  String _resolveLocationName(Transaction t) {
+    final nameDirect = _pickLocationNameFromTransaction(t);
+    if (nameDirect != null && nameDirect.trim().isNotEmpty)
+      return nameDirect.trim();
+
+    final id = _pickLocationIdFromTransaction(t);
+    final nameById = _locationNameById(id);
+    if (nameById.trim().isNotEmpty && nameById != '-') return nameById;
+
+    return '-';
+  }
+
+  bool _matchLocation(Transaction t) {
+    if (!_includeLokasi) return true;
+    if ((_selectedLokasi ?? '').trim().isEmpty) return true;
+
+    // Kita pakai ID master lokasi sebagai filter (lebih pasti)
+    final targetId = _selectedLokasi!.trim();
+    final trxLocId = _pickLocationIdFromTransaction(t);
+
+    // kalau transaksi gak punya id lokasi, kita gak bisa pastikan match
+    // => return false supaya filter bener-bener kerja
+    if (trxLocId == null || trxLocId.trim().isEmpty) return false;
+
+    return trxLocId.trim() == targetId;
+  }
+
+  // =========================
+  // MATCH / FILTER (WIB)
+  // =========================
   bool _matchShiftRange(Transaction t) {
     if (_startDate == null || _endDate == null) return true;
 
-    // ✅ konsisten pakai local
-    final dt = t.transactionDate.toLocal();
-    final start = _startDate!;
-    final end = _endDate!;
+    // transaksi -> WIB (safe UTC->WIB)
+    final dtWib = _toWib(t.transactionDate);
+
+    // picker -> WIB timezone Asia/Jakarta
+    final startWib = _pickerToWib(_startDate!);
+    final endWib = _pickerToWib(_endDate!);
 
     // inclusive start & end
-    return dt.isAfter(start.subtract(const Duration(milliseconds: 1))) &&
-        dt.isBefore(end.add(const Duration(milliseconds: 1)));
+    return !dtWib.isBefore(startWib) && !dtWib.isAfter(endWib);
   }
 
   bool _matchCashier(Transaction t) {
@@ -102,6 +273,9 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         _selectedKasir!.trim().toLowerCase();
   }
 
+  // =========================
+  // GENERATE
+  // =========================
   Future<void> _generateReport() async {
     if (_isLoading) return;
 
@@ -130,25 +304,25 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     try {
       final bookingRepository = context.read<BookingRepository>();
 
-      // ⚠️ Repo kamu mungkin mengharuskan UTC. Kita kasih UTC, lalu filter lagi di local.
+      // ✅ Request ke server pakai UTC (boundary dari WIB -> UTC)
+      final startWib = _pickerToWib(_startDate!);
+      final endWib = _pickerToWib(_endDate!);
+
       final transactions = await bookingRepository.getTransactions(
-        startDate: _startDate!.toUtc(),
-        endDate: _endDate!.toUtc(),
+        startDate: startWib.toUtc(),
+        endDate: endWib.toUtc(),
       );
 
       var filtered = List<Transaction>.from(transactions);
 
-      // filter shift range
+      // ✅ filter shift range (WIB)
       filtered = filtered.where(_matchShiftRange).toList();
 
-      // filter kasir (optional)
+      // ✅ filter kasir (optional)
       filtered = filtered.where(_matchCashier).toList();
 
-      // lokasi: belum bisa filter (model Transaction belum punya lokasi)
-      // jadi NO-OP supaya nggak “ngarang”.
-      if (_includeLokasi && (_selectedLokasi ?? '').trim().isNotEmpty) {
-        // intentionally not filtering
-      }
+      // ✅ filter lokasi (optional) + sekarang benar-benar jalan
+      filtered = filtered.where(_matchLocation).toList();
 
       if (filtered.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -180,6 +354,8 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           totalTransactions: totalTransactions,
           totalRevenue: totalRevenue,
           paymentBreakdown: paymentBreakdown,
+          startWib: startWib,
+          endWib: endWib,
         );
       } else {
         await _exportCsv(
@@ -187,6 +363,8 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           totalTransactions: totalTransactions,
           totalRevenue: totalRevenue,
           paymentBreakdown: paymentBreakdown,
+          startWib: startWib,
+          endWib: endWib,
         );
       }
 
@@ -209,13 +387,15 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   }
 
   // =========================
-  // EXPORT PDF (UNIVERSAL)
+  // EXPORT PDF (WIB)
   // =========================
   Future<void> _exportPdf({
     required List<Transaction> data,
     required int totalTransactions,
     required int totalRevenue,
     required Map<String, Map<String, int>> paymentBreakdown,
+    required tz.TZDateTime startWib,
+    required tz.TZDateTime endWib,
   }) async {
     final pdf = pw.Document();
 
@@ -227,7 +407,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
 
     final lokasiInfo = _includeLokasi
         ? (_selectedLokasi?.trim().isNotEmpty == true
-              ? _selectedLokasi!
+              ? _locationNameById(_selectedLokasi)
               : 'Semua Lokasi')
         : 'Tidak difilter';
 
@@ -294,12 +474,13 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
                   style: const pw.TextStyle(fontSize: 9),
                 ),
                 pw.Text(
-                  'Periode: ${DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(_startDate!)}'
-                  ' - ${DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(_endDate!)}',
+                  'Periode (WIB): '
+                  '${DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(startWib)}'
+                  ' - ${DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(endWib)}',
                   style: const pw.TextStyle(fontSize: 9),
                 ),
                 pw.Text(
-                  'Export: ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now())}',
+                  'Export (WIB): ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(_wibNow())}',
                   style: const pw.TextStyle(fontSize: 9),
                 ),
               ],
@@ -353,12 +534,12 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     );
 
     final bytes = await pdf.save();
-    final baseName =
-        'laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}';
 
-    // ✅ UNIVERSAL SAVE (Web/Windows/Android)
+    final baseName =
+        'laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(_wibNow())}';
+
     await FileSaver.instance.saveFile(
-      name: baseName, // tanpa ext
+      name: baseName,
       bytes: Uint8List.fromList(bytes),
       ext: 'pdf',
       mimeType: MimeType.pdf,
@@ -379,6 +560,11 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   }
 
   pw.Widget _paymentTable(Map<String, Map<String, int>> breakdown) {
+    final entries = breakdown.entries.toList()
+      ..sort(
+        (a, b) => (b.value['amount'] ?? 0).compareTo(a.value['amount'] ?? 0),
+      );
+
     return pw.Table(
       border: pw.TableBorder.all(width: 0.5),
       columnWidths: {
@@ -395,7 +581,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
             _cell('Total', bold: true, align: pw.TextAlign.right),
           ],
         ),
-        ...breakdown.entries.map((e) {
+        ...entries.map((e) {
           final method = e.key;
           final count = e.value['count'] ?? 0;
           final amount = e.value['amount'] ?? 0;
@@ -432,7 +618,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   pw.Widget _transactionTablePdf(List<Transaction> data) {
     final headers = <String>[
       'No',
-      'Waktu',
+      'Waktu (WIB)',
       'Customer',
       if (_includeKasir) 'Kasir',
       if (_includeLokasi) 'Lokasi',
@@ -445,11 +631,8 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
       border: pw.TableBorder.all(width: 0.5),
       columnWidths: {
         0: const pw.FixedColumnWidth(22),
-        1: const pw.FixedColumnWidth(72),
+        1: const pw.FixedColumnWidth(80),
         2: const pw.FlexColumnWidth(2),
-        if (_includeKasir) 3: const pw.FlexColumnWidth(2),
-        if (_includeLokasi)
-          (_includeKasir ? 4 : 3): const pw.FlexColumnWidth(2),
       },
       children: [
         pw.TableRow(
@@ -472,17 +655,20 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         ...data.asMap().entries.map((entry) {
           final i = entry.key + 1;
           final t = entry.value;
+
+          final locationName = _resolveLocationName(t);
+
           final cells = <String>[
             '$i',
             DateFormat(
               'dd/MM/yy HH:mm',
               'id_ID',
-            ).format(t.transactionDate.toLocal()),
+            ).format(_toWib(t.transactionDate)),
             t.customerName ?? '-',
             if (_includeKasir) (t.cashierName ?? '-'),
-            if (_includeLokasi) '-', // Transaction belum punya lokasi
+            if (_includeLokasi) locationName,
             t.paymentMethod ?? '-',
-            t.paymentStatus,
+            (t.paymentStatus.isEmpty ? '-' : t.paymentStatus),
             _currency.format(t.grandTotal ?? 0),
           ];
 
@@ -502,27 +688,32 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   }
 
   // =========================
-  // EXPORT CSV (UNIVERSAL)
+  // EXPORT CSV (WIB)
   // =========================
   Future<void> _exportCsv({
     required List<Transaction> data,
     required int totalTransactions,
     required int totalRevenue,
     required Map<String, Map<String, int>> paymentBreakdown,
+    required tz.TZDateTime startWib,
+    required tz.TZDateTime endWib,
   }) async {
     final sb = StringBuffer();
 
     sb.writeln('LAPORAN PENJUALAN PER SHIFT');
     sb.writeln(
-      'Periode,${_csv(DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(_startDate!))}'
-      ' - ${_csv(DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(_endDate!))}',
+      'Periode (WIB),${_csv(DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(startWib))}'
+      ' - ${_csv(DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(endWib))}',
     );
 
     sb.writeln(
       'Kasir,${_csv(_includeKasir ? (_selectedKasir ?? 'Semua') : 'Tidak difilter')}',
     );
     sb.writeln(
-      'Lokasi,${_csv(_includeLokasi ? (_selectedLokasi ?? 'Semua') : 'Tidak difilter')}',
+      'Lokasi,${_csv(_includeLokasi ? (_selectedLokasi?.isNotEmpty == true ? _locationNameById(_selectedLokasi) : 'Semua') : 'Tidak difilter')}',
+    );
+    sb.writeln(
+      'Export (WIB),${_csv(DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(_wibNow()))}',
     );
     sb.writeln('Total Transaksi,$totalTransactions');
     sb.writeln('Total Pendapatan,${_csv(_currency.format(totalRevenue))}');
@@ -531,7 +722,13 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     if (paymentBreakdown.isNotEmpty) {
       sb.writeln('BREAKDOWN METODE PEMBAYARAN');
       sb.writeln('Metode,Jumlah,Total');
-      for (final e in paymentBreakdown.entries) {
+
+      final entries = paymentBreakdown.entries.toList()
+        ..sort(
+          (a, b) => (b.value['amount'] ?? 0).compareTo(a.value['amount'] ?? 0),
+        );
+
+      for (final e in entries) {
         sb.writeln(
           '${_csv(e.key)},${e.value['count'] ?? 0},${_csv(_currency.format(e.value['amount'] ?? 0))}',
         );
@@ -542,7 +739,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     sb.writeln('DETAIL TRANSAKSI');
     final headers = <String>[
       'No',
-      'Waktu',
+      'Waktu (WIB)',
       'Customer',
       if (_includeKasir) 'Kasir',
       if (_includeLokasi) 'Lokasi',
@@ -556,28 +753,24 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
       final t = data[i];
       final row = <String>[
         '${i + 1}',
-        DateFormat(
-          'dd/MM/yy HH:mm',
-          'id_ID',
-        ).format(t.transactionDate.toLocal()),
+        DateFormat('dd/MM/yy HH:mm', 'id_ID').format(_toWib(t.transactionDate)),
         t.customerName ?? '-',
         if (_includeKasir) (t.cashierName ?? '-'),
-        if (_includeLokasi) '-', // belum ada di model
+        if (_includeLokasi) _resolveLocationName(t),
         t.paymentMethod ?? '-',
-        t.paymentStatus,
+        (t.paymentStatus.isEmpty ? '-' : t.paymentStatus),
         _currency.format(t.grandTotal ?? 0),
       ];
       sb.writeln(row.map(_csv).join(','));
     }
 
     final baseName =
-        'laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}';
+        'laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(_wibNow())}';
 
     final bytes = utf8.encode(sb.toString());
 
-    // ✅ UNIVERSAL SAVE (Web/Windows/Android)
     await FileSaver.instance.saveFile(
-      name: baseName, // tanpa ext
+      name: baseName,
       bytes: Uint8List.fromList(bytes),
       ext: 'csv',
       mimeType: MimeType.csv,
@@ -661,6 +854,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   Widget _buildLokasiFilter() {
     final isLokasiReady = _locations.isNotEmpty;
 
+    // kalau user toggle include lokasi, tapi master kosong -> tetep tampil notice
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -691,11 +885,12 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
             onChanged: _includeLokasi
                 ? (value) => setState(() => _selectedLokasi = value)
                 : null,
+            // ✅ pakai ID, tapi tampilkan NAME
             items: _locations
                 .map(
-                  (location) => DropdownMenuItem<String>(
-                    value: location.name.toString(),
-                    child: Text(location.name.toString()),
+                  (loc) => DropdownMenuItem<String>(
+                    value: loc.id.toString(),
+                    child: Text(loc.name.toString()),
                   ),
                 )
                 .toList(),
@@ -704,7 +899,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         const SizedBox(height: 6),
         if (_includeLokasi)
           const Text(
-            'Catatan: Transaction belum punya field lokasi, jadi lokasi tidak bisa difilter & ditampilkan akurat.',
+            'Note: Lokasi transaksi akan diambil dari field lokasi pada Transaction (nama/id). Jika transaksi tidak membawa id/nama lokasi, akan tetap "-"',
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
       ],
@@ -717,14 +912,14 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
             children: [
               Expanded(
                 child: _buildDateTimePicker(
-                  label: 'Waktu Mulai Shift',
+                  label: 'Waktu Mulai Shift (WIB)',
                   isStart: true,
                 ),
               ),
               const SizedBox(width: 24),
               Expanded(
                 child: _buildDateTimePicker(
-                  label: 'Waktu Selesai Shift',
+                  label: 'Waktu Selesai Shift (WIB)',
                   isStart: false,
                 ),
               ),
@@ -732,10 +927,13 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           )
         : Column(
             children: [
-              _buildDateTimePicker(label: 'Waktu Mulai Shift', isStart: true),
+              _buildDateTimePicker(
+                label: 'Waktu Mulai Shift (WIB)',
+                isStart: true,
+              ),
               const SizedBox(height: 24),
               _buildDateTimePicker(
-                label: 'Waktu Selesai Shift',
+                label: 'Waktu Selesai Shift (WIB)',
                 isStart: false,
               ),
             ],
@@ -837,7 +1035,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    _formatDateTime(isStart ? _startDate : _endDate),
+                    _fmtWibFromPicker(isStart ? _startDate : _endDate),
                     style: GoogleFonts.poppins(fontSize: 16),
                   ),
                 ),
@@ -900,7 +1098,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
                   label: Text(_isLoading ? 'Memuat...' : 'Download Laporan'),
                   onPressed: (_isLoading || !_isShiftValid())
                       ? null
-                      : () => _generateReport(),
+                      : _generateReport,
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     textStyle: GoogleFonts.poppins(fontWeight: FontWeight.bold),

@@ -17,6 +17,10 @@ import 'package:funderland_indonesia/repositories/user_repository.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
 
+// timezone
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
 enum ReportDateType { daily, range }
 
 class LaporanPerKasirContent extends StatefulWidget {
@@ -44,9 +48,50 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     decimalDigits: 0,
   );
 
+  // =========================
+  // ✅ TIMEZONE SAFE (NO LATE)
+  // =========================
+  static bool _tzInited = false;
+
+  tz.Location _jakarta() {
+    if (!_tzInited) {
+      tzdata.initializeTimeZones();
+      _tzInited = true;
+    }
+    return tz.getLocation('Asia/Jakarta');
+  }
+
+  /// FIX UTC -> WIB
+  /// - kalau dt.isUtc => aman
+  /// - kalau dt bukan UTC => anggap itu UTC (kasus API kirim tanpa "Z")
+  tz.TZDateTime _toWib(DateTime dt) {
+    final DateTime utc = dt.isUtc
+        ? dt
+        : DateTime.utc(
+            dt.year,
+            dt.month,
+            dt.day,
+            dt.hour,
+            dt.minute,
+            dt.second,
+            dt.millisecond,
+            dt.microsecond,
+          );
+
+    return tz.TZDateTime.from(utc, _jakarta());
+  }
+
+  String _fmtWib(DateTime dt, {String pattern = 'dd/MM/yyyy HH:mm'}) {
+    return DateFormat(pattern, 'id_ID').format(_toWib(dt));
+  }
+
+  tz.TZDateTime _wibNow() => _toWib(DateTime.now());
+
   @override
   void initState() {
     super.initState();
+    // init tz lebih awal biar aman
+    _jakarta();
     _loadUsers();
   }
 
@@ -73,40 +118,44 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   }
 
   // =========================
-  // FILTER DATE (LOCAL SAFE)
+  // FILTER DATE (WIB)
   // =========================
   List<Transaction> _filterByDate(List<Transaction> items) {
     if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      final start = DateTime(
+      // start/end dihitung WIB (Asia/Jakarta)
+      final startWib = tz.TZDateTime(
+        _jakarta(),
         _selectedDate!.year,
         _selectedDate!.month,
         _selectedDate!.day,
       );
-      final end = start.add(const Duration(days: 1));
+      final endWib = startWib.add(const Duration(days: 1));
 
       return items.where((t) {
-        final dt = t.transactionDate.toLocal();
-        return dt.isAfter(start.subtract(const Duration(milliseconds: 1))) &&
-            dt.isBefore(end);
+        final dtWib = _toWib(t.transactionDate);
+        return !dtWib.isBefore(startWib) && dtWib.isBefore(endWib);
       }).toList();
     }
 
     if (_reportDateType == ReportDateType.range && _selectedDateRange != null) {
-      final start = DateTime(
+      final startWib = tz.TZDateTime(
+        _jakarta(),
         _selectedDateRange!.start.year,
         _selectedDateRange!.start.month,
         _selectedDateRange!.start.day,
       );
-      final end = DateTime(
+
+      // end inclusive => +1 hari
+      final endWib = tz.TZDateTime(
+        _jakarta(),
         _selectedDateRange!.end.year,
         _selectedDateRange!.end.month,
         _selectedDateRange!.end.day,
       ).add(const Duration(days: 1));
 
       return items.where((t) {
-        final dt = t.transactionDate.toLocal();
-        return dt.isAfter(start.subtract(const Duration(milliseconds: 1))) &&
-            dt.isBefore(end);
+        final dtWib = _toWib(t.transactionDate);
+        return !dtWib.isBefore(startWib) && dtWib.isBefore(endWib);
       }).toList();
     }
 
@@ -135,7 +184,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     try {
       final bookingRepository = context.read<BookingRepository>();
 
-      // ambil semua transaksi (kalau repo kamu bisa filter server-side, boleh tambahkan param tanggal)
+      // ambil semua transaksi
       final transactions = await bookingRepository.getTransactions();
 
       if (transactions.isEmpty) {
@@ -156,7 +205,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         return cashier == kasirLower;
       }).toList();
 
-      // filter tanggal
+      // filter tanggal (WIB)
       filtered = _filterByDate(filtered);
 
       if (filtered.isEmpty) {
@@ -174,14 +223,14 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         (sum, t) => sum + (t.grandTotal ?? 0),
       );
 
-      // summary per hari
+      // summary per hari (WIB)
       final dateSummary = <String, Map<String, dynamic>>{};
       for (final t in filtered) {
-        final local = t.transactionDate.toLocal();
-        final dayKey = DateFormat('yyyy-MM-dd').format(local);
+        final wib = _toWib(t.transactionDate);
+        final dayKey = DateFormat('yyyy-MM-dd').format(wib);
 
         dateSummary.putIfAbsent(dayKey, () {
-          final d = DateTime(local.year, local.month, local.day);
+          final d = tz.TZDateTime(_jakarta(), wib.year, wib.month, wib.day);
           return {'transactions': 0, 'revenue': 0, 'date': d};
         });
 
@@ -235,14 +284,15 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       return 'Harian: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDate!)}';
     }
     if (_reportDateType == ReportDateType.range && _selectedDateRange != null) {
-      return 'Periode: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)}'
+      return 'Periode: '
+          '${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)}'
           ' - ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.end)}';
     }
     return '-';
   }
 
   // =========================
-  // EXPORT PDF (UNIVERSAL)
+  // EXPORT PDF (WIB)
   // =========================
   Future<void> _exportPdf({
     required List<Transaction> data,
@@ -266,7 +316,6 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           (paymentBreakdown[method]!['amount'] ?? 0) + (t.grandTotal ?? 0);
     }
 
-    // ✅ FIX UTAMA: addPage harus dipanggil
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -293,7 +342,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           ),
           pw.Text(_periodText(), style: const pw.TextStyle(fontSize: 10)),
           pw.Text(
-            'Export: ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now())}',
+            'Export (WIB): ${_fmtWib(DateTime.now(), pattern: 'dd/MM/yyyy HH:mm:ss')}',
             style: const pw.TextStyle(fontSize: 10),
           ),
           pw.Divider(),
@@ -342,7 +391,6 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           ),
           pw.SizedBox(height: 6),
           _dailyTable(dateSummary),
-
           pw.SizedBox(height: 12),
 
           // Detail transaksi
@@ -362,10 +410,10 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
         .replaceAll(' ', '_');
     final baseName =
-        'laporan_kasir_${safeKasir}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}';
+        'laporan_kasir_${safeKasir}_${DateFormat('yyyyMMdd_HHmm').format(_wibNow())}';
 
     await FileSaver.instance.saveFile(
-      name: baseName, // tanpa ext
+      name: baseName,
       bytes: Uint8List.fromList(bytes),
       ext: 'pdf',
       mimeType: MimeType.pdf,
@@ -467,7 +515,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   pw.Widget _transactionTable(List<Transaction> data) {
     final headers = [
       'No',
-      'Waktu',
+      'Waktu (WIB)',
       'Customer',
       'Pembayaran',
       'Status',
@@ -478,7 +526,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       border: pw.TableBorder.all(width: 0.5),
       columnWidths: {
         0: const pw.FixedColumnWidth(22),
-        1: const pw.FixedColumnWidth(72),
+        1: const pw.FixedColumnWidth(76),
         2: const pw.FlexColumnWidth(2),
         3: const pw.FlexColumnWidth(2),
         4: const pw.FixedColumnWidth(55),
@@ -495,31 +543,22 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
 
           final row = <String>[
             '$i',
-            DateFormat(
-              'dd/MM/yy HH:mm',
-              'id_ID',
-            ).format(t.transactionDate.toLocal()),
+            _fmtWib(t.transactionDate, pattern: 'dd/MM/yy HH:mm'),
             t.customerName ?? '-',
             t.paymentMethod ?? '-',
-            t.paymentStatus,
+            t.paymentStatus.isEmpty ? '-' : t.paymentStatus,
             _currency.format(t.grandTotal ?? 0),
           ];
 
           return pw.TableRow(
-            children: row
-                .asMap()
-                .entries
-                .map(
-                  (cell) => _cell(
-                    cell.value,
-                    align: cell.key == 0
-                        ? pw.TextAlign.center
-                        : (cell.key == 5
-                              ? pw.TextAlign.right
-                              : pw.TextAlign.left),
-                  ),
-                )
-                .toList(),
+            children: row.asMap().entries.map((cell) {
+              return _cell(
+                cell.value,
+                align: cell.key == 0
+                    ? pw.TextAlign.center
+                    : (cell.key == 5 ? pw.TextAlign.right : pw.TextAlign.left),
+              );
+            }).toList(),
           );
         }),
       ],
@@ -545,7 +584,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   }
 
   // =========================
-  // EXPORT CSV (UNIVERSAL)
+  // EXPORT CSV (WIB)
   // =========================
   Future<void> _exportCsv({
     required List<Transaction> data,
@@ -559,6 +598,9 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     sb.writeln('LAPORAN PENJUALAN PER KASIR');
     sb.writeln('Kasir,${_csv(cashierName)}');
     sb.writeln(_csv(_periodText()));
+    sb.writeln(
+      'Export (WIB),${_csv(_fmtWib(DateTime.now(), pattern: 'dd/MM/yyyy HH:mm:ss'))}',
+    );
     sb.writeln('Total Transaksi,$totalTransactions');
     sb.writeln('Total Pendapatan,${_csv(_currency.format(totalRevenue))}');
     sb.writeln('');
@@ -584,16 +626,16 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
 
     sb.writeln('');
     sb.writeln('DETAIL TRANSAKSI');
-    sb.writeln('No,Waktu,Customer,Pembayaran,Status,Total');
+    sb.writeln('No,Waktu (WIB),Customer,Pembayaran,Status,Total');
 
     for (var i = 0; i < data.length; i++) {
       final t = data[i];
       sb.writeln(
         '${i + 1},'
-        '${_csv(DateFormat('dd/MM/yy HH:mm', 'id_ID').format(t.transactionDate.toLocal()))},'
+        '${_csv(_fmtWib(t.transactionDate, pattern: 'dd/MM/yy HH:mm'))},'
         '${_csv(t.customerName ?? '-')},'
         '${_csv(t.paymentMethod ?? '-')},'
-        '${_csv(t.paymentStatus)},'
+        '${_csv(t.paymentStatus.isEmpty ? '-' : t.paymentStatus)},'
         '${_csv(_currency.format(t.grandTotal ?? 0))}',
       );
     }
@@ -602,12 +644,12 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
         .replaceAll(' ', '_');
     final baseName =
-        'laporan_kasir_${safeKasir}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}';
+        'laporan_kasir_${safeKasir}_${DateFormat('yyyyMMdd_HHmm').format(_wibNow())}';
 
     final bytes = utf8.encode(sb.toString());
 
     await FileSaver.instance.saveFile(
-      name: baseName, // tanpa ext
+      name: baseName,
       bytes: Uint8List.fromList(bytes),
       ext: 'csv',
       mimeType: MimeType.csv,
@@ -638,9 +680,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
               ),
             ),
             const SizedBox(height: 24),
-
             _buildFormFields(),
-
             const SizedBox(height: 32),
             SizedBox(
               width: double.infinity,
@@ -763,7 +803,6 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           },
         ),
         const SizedBox(height: 16),
-
         if (_reportDateType == ReportDateType.daily)
           _buildDatePicker('Pilih Tanggal')
         else
@@ -804,15 +843,30 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
                 firstDate: DateTime(2020),
                 lastDate: DateTime(2100),
               );
-              if (date != null) setState(() => _selectedDate = date);
+              if (date != null) {
+                setState(() {
+                  _selectedDate = date;
+                  _selectedDateRange = null;
+                });
+              }
             } else {
               final range = await showDateRangePicker(
                 context: context,
                 firstDate: DateTime(2020),
                 lastDate: DateTime(2100),
-                initialDateRange: _selectedDateRange,
+                initialDateRange:
+                    _selectedDateRange ??
+                    DateTimeRange(
+                      start: DateTime.now().subtract(const Duration(days: 30)),
+                      end: DateTime.now(),
+                    ),
               );
-              if (range != null) setState(() => _selectedDateRange = range);
+              if (range != null) {
+                setState(() {
+                  _selectedDateRange = range;
+                  _selectedDate = null;
+                });
+              }
             }
           },
           child: Container(

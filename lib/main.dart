@@ -42,6 +42,7 @@ import 'package:funderland_indonesia/repositories/printer_repository.dart';
 
 // Screens
 import 'package:funderland_indonesia/screens/landing_page.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +55,7 @@ Future<void> main() async {
 
   // 🕐 Initialize timezone database
   tz.initializeTimeZones();
+  tz.setLocalLocation(tz.getLocation('Asia/Jakarta'));
 
   runApp(const AppBootstrap());
 }

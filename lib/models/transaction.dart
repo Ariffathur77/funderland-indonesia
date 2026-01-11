@@ -11,7 +11,7 @@ class Transaction {
   final String? customerPhone;
   final String? orderId;
 
-  // ✅ TAMBAH: details berisi sale_event + tickets
+  // ✅ details berisi sale_event + tickets (pakai model yang sama)
   final List<CustomerTransactionDetail> details;
 
   Transaction({
@@ -50,7 +50,6 @@ class Transaction {
       return int.tryParse(v.toString());
     }
 
-    // ✅ parse details jika ada
     final rawDetails = json['details'];
     final details = <CustomerTransactionDetail>[];
     if (rawDetails is List) {
@@ -79,11 +78,22 @@ class Transaction {
   }
 
   // =====================
-  // Helpers biar UI gampang
+  // Helpers untuk UI
   // =====================
+  CustomerTransactionDetail? get firstDetail =>
+      details.isNotEmpty ? details.first : null;
 
-  String get eventName =>
-      details.isNotEmpty ? details.first.saleEvent.name : '-';
+  CustomerSaleEvent? get saleEvent => firstDetail?.saleEvent;
+
+  String get eventName => saleEvent?.name ?? '-';
+
+  String get lokasiName => saleEvent?.displayLocationName ?? '-';
+
+  String get alamatLokasi => saleEvent?.displayAddress ?? '-';
+
+  double? get latitude => saleEvent?.location?.latitude;
+
+  double? get longitude => saleEvent?.location?.longitude;
 
   List<CustomerTicket> get allTickets {
     final out = <CustomerTicket>[];
@@ -94,7 +104,6 @@ class Transaction {
   }
 
   int get totalTicketCount {
-    // kalau tickets kosong (misalnya pending), fallback qty+companion
     final byTickets = allTickets.length;
     if (byTickets > 0) return byTickets;
 

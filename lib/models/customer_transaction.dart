@@ -43,6 +43,19 @@ int? _nullableIntFromJson(dynamic v) {
   return null;
 }
 
+double? _doubleFromJson(dynamic v) {
+  if (v == null) return null;
+  if (v is double) return v;
+  if (v is int) return v.toDouble();
+  if (v is num) return v.toDouble();
+  if (v is String) {
+    final s = v.trim();
+    if (s.isEmpty) return null;
+    return double.tryParse(s);
+  }
+  return null;
+}
+
 DateTime _dateFromJson(dynamic v) {
   if (v == null) return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   if (v is DateTime) return v;
@@ -78,6 +91,19 @@ List<CustomerTicket> _ticketsFromJson(dynamic v) {
       .whereType<Map<String, dynamic>>()
       .map(CustomerTicket.fromJson)
       .toList();
+}
+
+CustomerLocation? _locationFromJson(dynamic v) {
+  if (v == null) return null;
+  if (v is! Map<String, dynamic>) return null;
+
+  final name = (v['name'] ?? '').toString().trim();
+  final address = (v['address'] ?? '').toString().trim();
+
+  // kalau kosong semua → null
+  if (name.isEmpty && address.isEmpty) return null;
+
+  return CustomerLocation.fromJson(v);
 }
 
 // =====================
@@ -117,7 +143,6 @@ class CustomerTransaction {
   @JsonKey(name: 'updated_at', fromJson: _dateFromJson)
   final DateTime updatedAt;
 
-  // ✅ FIX: pakai fromJson anti-null (bukan defaultValue)
   @JsonKey(fromJson: _detailsFromJson)
   final List<CustomerTransactionDetail> details;
 
@@ -148,12 +173,24 @@ class CustomerTransaction {
   // =====================
   // Derived / helpers
   // =====================
-  String get eventName =>
-      details.isNotEmpty ? details.first.saleEvent.name : 'Unknown Event';
+  CustomerTransactionDetail? get firstDetail =>
+      details.isNotEmpty ? details.first : null;
+
+  CustomerSaleEvent? get saleEvent => firstDetail?.saleEvent;
+
+  String get eventName => saleEvent?.name ?? 'Unknown Event';
 
   DateTime get bookingDate => transactionDate;
 
   int get totalAmount => grandTotal;
+
+  String get locationName => saleEvent?.displayLocationName ?? '-';
+
+  String get locationAddress => saleEvent?.displayAddress ?? '-';
+
+  double? get latitude => saleEvent?.location?.latitude;
+
+  double? get longitude => saleEvent?.location?.longitude;
 
   List<CustomerTicket> get allTickets {
     final out = <CustomerTicket>[];
@@ -228,7 +265,6 @@ class CustomerTransactionDetail {
   @JsonKey(fromJson: _intFromJson, defaultValue: 0)
   final int total;
 
-  // ✅ FIX: anti-null
   @JsonKey(fromJson: _ticketsFromJson)
   final List<CustomerTicket> tickets;
 
@@ -249,6 +285,37 @@ class CustomerTransactionDetail {
 }
 
 @JsonSerializable()
+class CustomerLocation {
+  @JsonKey(fromJson: _intFromJson, defaultValue: 0)
+  final int id;
+
+  @JsonKey(defaultValue: '')
+  final String name;
+
+  @JsonKey(defaultValue: '')
+  final String address;
+
+  @JsonKey(fromJson: _doubleFromJson)
+  final double? latitude;
+
+  @JsonKey(fromJson: _doubleFromJson)
+  final double? longitude;
+
+  CustomerLocation({
+    required this.id,
+    required this.name,
+    required this.address,
+    this.latitude,
+    this.longitude,
+  });
+
+  factory CustomerLocation.fromJson(Map<String, dynamic> json) =>
+      _$CustomerLocationFromJson(json);
+
+  Map<String, dynamic> toJson() => _$CustomerLocationToJson(this);
+}
+
+@JsonSerializable(explicitToJson: true)
 class CustomerSaleEvent {
   @JsonKey(fromJson: _intFromJson, defaultValue: 0)
   final int id;
@@ -261,6 +328,16 @@ class CustomerSaleEvent {
 
   final String? description;
 
+  // ✅ tambahan dari API kamu
+  @JsonKey(name: 'location_id', fromJson: _nullableIntFromJson)
+  final int? locationId;
+
+  @JsonKey(name: 'location_name')
+  final String? locationName;
+
+  @JsonKey(fromJson: _locationFromJson)
+  final CustomerLocation? location;
+
   @JsonKey(name: 'created_at', fromJson: _dateFromJson)
   final DateTime createdAt;
 
@@ -272,6 +349,9 @@ class CustomerSaleEvent {
     required this.name,
     required this.price,
     this.description,
+    this.locationId,
+    this.locationName,
+    this.location,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -280,6 +360,22 @@ class CustomerSaleEvent {
       _$CustomerSaleEventFromJson(json);
 
   Map<String, dynamic> toJson() => _$CustomerSaleEventToJson(this);
+
+  // ✅ helpers aman untuk UI
+  String get displayLocationName {
+    final a = (locationName ?? '').trim();
+    if (a.isNotEmpty) return a;
+
+    final b = (location?.name ?? '').trim();
+    if (b.isNotEmpty) return b;
+
+    return '-';
+  }
+
+  String get displayAddress {
+    final a = (location?.address ?? '').trim();
+    return a.isNotEmpty ? a : '-';
+  }
 }
 
 @JsonSerializable()

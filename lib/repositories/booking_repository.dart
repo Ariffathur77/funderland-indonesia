@@ -282,14 +282,16 @@ class BookingRepository {
   }
 
   Future<List<Transaction>> _getTransactionsFromTransactions() async {
+    // 1) coba pakai token normal (admin/kasir)
     try {
       final response = await _apiClient.get(
         '/transactions',
-        useCustomerToken: true,
+        useCustomerToken: false, // ✅ penting
       );
-      final list = _extractList(response);
 
+      final list = _extractList(response);
       final result = <Transaction>[];
+
       for (final item in list) {
         final m = _asMap(item);
         if (m == null) continue;
@@ -303,9 +305,38 @@ class BookingRepository {
 
         result.add(Transaction.fromJson(normalized));
       }
+
       return result;
-    } catch (_) {
-      return [];
+    } catch (e) {
+      // 2) fallback: kalau ternyata endpoint ini memang pakai customer token di backend kamu
+      try {
+        final response = await _apiClient.get(
+          '/transactions',
+          useCustomerToken: true,
+        );
+
+        final list = _extractList(response);
+        final result = <Transaction>[];
+
+        for (final item in list) {
+          final m = _asMap(item);
+          if (m == null) continue;
+
+          final normalized = Map<String, dynamic>.from(m);
+          normalized['transaction_date'] =
+              normalized['transaction_date'] ??
+              normalized['transactionDate'] ??
+              normalized['created_at'] ??
+              normalized['createdAt'];
+
+          result.add(Transaction.fromJson(normalized));
+        }
+
+        return result;
+      } catch (e2) {
+        // ✅ jangan return [] biar UI tau ini error beneran
+        throw Exception('Gagal load /transactions: $e2 (awal: $e)');
+      }
     }
   }
 
@@ -314,7 +345,7 @@ class BookingRepository {
     try {
       final response = await _apiClient.get(
         '/transactions',
-        useCustomerToken: true,
+        useCustomerToken: false,
       );
       final list = _extractList(response);
 

@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:shimmer/shimmer.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
@@ -38,6 +39,50 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
     symbol: 'Rp ',
     decimalDigits: 0,
   );
+
+  // ===== TZ Location cache (biar nggak getLocation berulang) =====
+  late final tz.Location _jakarta;
+
+  @override
+  void initState() {
+    super.initState();
+
+    // Pastikan timezone sudah di-initialize di main.dart (lihat catatan bawah).
+    _jakarta = tz.getLocation('Asia/Jakarta');
+  }
+
+  // =========================================================
+  // ✅ TIMEZONE FIX (UTC -> WIB)
+  // =========================================================
+
+  /// Ini "obat" untuk kasus kamu:
+  /// - API kirim waktu UTC tapi string tidak punya "Z/offset"
+  /// - Flutter parse jadi local/naive => jam jadi 00:09 padahal itu UTC
+  ///
+  /// Maka:
+  /// - Kalau dt.isUtc: aman, langsung convert
+  /// - Kalau dt bukan UTC: kita anggap itu UTC (rebuild DateTime.utc dari komponennya)
+  tz.TZDateTime _toWib(DateTime dt) {
+    final DateTime utc = dt.isUtc
+        ? dt
+        : DateTime.utc(
+            dt.year,
+            dt.month,
+            dt.day,
+            dt.hour,
+            dt.minute,
+            dt.second,
+            dt.millisecond,
+            dt.microsecond,
+          );
+
+    return tz.TZDateTime.from(utc, _jakarta);
+  }
+
+  String _fmtWib(DateTime dt, {String pattern = 'dd/MM/yyyy HH:mm'}) {
+    final wib = _toWib(dt);
+    return DateFormat(pattern, 'id_ID').format(wib);
+  }
 
   bool _isDateSelected() {
     if (_reportDateType == ReportDateType.daily) return _selectedDate != null;
@@ -254,40 +299,42 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
   }
 
   // =========================
-  // FILTER DATE (LOCAL SAFE)
+  // FILTER DATE (WIB)
   // =========================
   List<Transaction> _filterByDate(List<Transaction> items) {
     if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      final start = DateTime(
+      // start/end dihitung di WIB (bukan local device)
+      final startWib = tz.TZDateTime(
+        _jakarta,
         _selectedDate!.year,
         _selectedDate!.month,
         _selectedDate!.day,
       );
-      final end = start.add(const Duration(days: 1));
+      final endWib = startWib.add(const Duration(days: 1));
 
       return items.where((t) {
-        final dt = t.transactionDate.toLocal();
-        return dt.isAfter(start.subtract(const Duration(milliseconds: 1))) &&
-            dt.isBefore(end);
+        final dtWib = _toWib(t.transactionDate);
+        return !dtWib.isBefore(startWib) && dtWib.isBefore(endWib);
       }).toList();
     }
 
     if (_reportDateType == ReportDateType.range && _selectedDateRange != null) {
-      final start = DateTime(
+      final startWib = tz.TZDateTime(
+        _jakarta,
         _selectedDateRange!.start.year,
         _selectedDateRange!.start.month,
         _selectedDateRange!.start.day,
       );
-      final end = DateTime(
+      final endWib = tz.TZDateTime(
+        _jakarta,
         _selectedDateRange!.end.year,
         _selectedDateRange!.end.month,
         _selectedDateRange!.end.day,
       ).add(const Duration(days: 1));
 
       return items.where((t) {
-        final dt = t.transactionDate.toLocal();
-        return dt.isAfter(start.subtract(const Duration(milliseconds: 1))) &&
-            dt.isBefore(end);
+        final dtWib = _toWib(t.transactionDate);
+        return !dtWib.isBefore(startWib) && dtWib.isBefore(endWib);
       }).toList();
     }
 
@@ -610,7 +657,7 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
 
     final bytes = await pdf.save();
     final baseName =
-        'laporan_rekap_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}';
+        'laporan_rekap_${DateFormat('yyyyMMdd_HHmm').format(_toWib(DateTime.now()))}';
 
     await FileSaver.instance.saveFile(
       name: baseName,
@@ -635,7 +682,7 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
     sb.writeln('LAPORAN REKAP PENJUALAN');
     sb.writeln('Periode,${_csv(_periodText())}');
     sb.writeln(
-      'Export,${_csv(DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now()))}',
+      'Export (WIB),${_csv(_fmtWib(DateTime.now(), pattern: 'dd/MM/yyyy HH:mm:ss'))}',
     );
     sb.writeln('Total Transaksi,$totalTransactions');
     sb.writeln('Total Pendapatan,${_csv(_currency.format(totalRevenue))}');

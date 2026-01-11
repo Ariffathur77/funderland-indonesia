@@ -22,6 +22,44 @@ import 'package:funderland_indonesia/screens/content/transaksi/sales_detail_scre
 import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:shimmer/shimmer.dart';
 
+/// ===============================================================
+/// ✅ TIMEZONE FIX (Asia/Jakarta / WIB)
+/// ===============================================================
+/// Catatan penting:
+/// - Tanpa package timezone, kita tidak bisa “convert timezone” secara robust
+///   untuk semua kasus (DST, dll). Tapi Indonesia (Asia/Jakarta) offsetnya stabil
+///   WIB = UTC+7, jadi aman pakai offset +7.
+/// - Banyak backend kirim waktu UTC (Z) atau epoch UTC.
+/// - Kalau DateTime yang kamu dapat sudah local, kita biarkan.
+/// - Kalau DateTime UTC, kita ubah jadi WIB.
+/// ===============================================================
+DateTime toWib(DateTime dt) {
+  if (dt.isUtc) {
+    return dt.toLocal().add(const Duration(hours: 0)).toWibAssumeLocal();
+  }
+  // bila dt dianggap local, kita asumsikan itu local device (bisa bukan WIB).
+  // Untuk memaksa WIB, kita geser ke WIB secara fixed:
+  return dt.toWibAssumeLocal();
+}
+
+/// Mengubah DateTime "local device" -> WIB (fixed UTC+7) tanpa plugin timezone.
+/// Jika device timezone bukan WIB, hasil jamnya akan mengikuti konversi fixed UTC+7
+/// berdasarkan UTC moment.
+extension _WibExt on DateTime {
+  DateTime toWibAssumeLocal() {
+    // Konversi moment ke UTC, lalu tambah 7 jam => WIB
+    final utc = isUtc ? this : toUtc();
+    return utc.add(const Duration(hours: 7));
+  }
+}
+
+/// Format helper (WIB)
+final DateFormat _fmtDateTimeWib = DateFormat('d MMM yyyy, HH:mm', 'id_ID');
+final DateFormat _fmtDateOnlyWib = DateFormat('dd MMM yyyy', 'id_ID');
+final DateFormat _fmtExportNowWib = DateFormat('dd MMMM yyyy, HH:mm', 'id_ID');
+final DateFormat _fmtExportFileNameWib = DateFormat('yyyyMMdd_HHmm', 'id_ID');
+final DateFormat _fmtDateTimeShortWib = DateFormat('dd/MM/yyyy HH:mm', 'id_ID');
+
 class _SearchField extends StatelessWidget {
   final TextEditingController controller;
   final Function(String) onSearchChanged;
@@ -222,7 +260,8 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         int cmp;
         switch (columnIndex) {
           case 0:
-            cmp = a.transactionDate.compareTo(b.transactionDate);
+            // ✅ sort pakai WIB
+            cmp = toWib(a.transactionDate).compareTo(toWib(b.transactionDate));
             break;
           case 1:
             cmp = (a.cashierName ?? '').toLowerCase().compareTo(
@@ -238,7 +277,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
             );
             break;
           default:
-            cmp = a.transactionDate.compareTo(b.transactionDate);
+            cmp = toWib(a.transactionDate).compareTo(toWib(b.transactionDate));
         }
         return ascending ? cmp : -cmp;
       });
@@ -275,8 +314,11 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
 
           if (state is SalesHistoryLoaded) {
             transactions = List.of(state.transactions);
+
+            // ✅ sort default: terbaru dulu pakai WIB
             transactions.sort(
-              (a, b) => b.transactionDate.compareTo(a.transactionDate),
+              (a, b) =>
+                  toWib(b.transactionDate).compareTo(toWib(a.transactionDate)),
             );
             filteredTransactions = List.from(transactions);
           }
@@ -453,7 +495,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
 
     final rangeText = selectedDateRange == null
         ? 'Semua periode'
-        : '${DateFormat('dd MMM yyyy', 'id_ID').format(selectedDateRange!.start)}  —  ${DateFormat('dd MMM yyyy', 'id_ID').format(selectedDateRange!.end)}';
+        : '${_fmtDateOnlyWib.format(toWib(selectedDateRange!.start))}  —  ${_fmtDateOnlyWib.format(toWib(selectedDateRange!.end))}';
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -558,6 +600,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         if (!mounted) return;
 
         if (picked != null) {
+          // ✅ simpan range apa adanya, tapi tampilan kita format WIB
           setState(() => selectedDateRange = picked);
           _loadTransactionsWithFilters(
             searchQuery: searchQuery.isEmpty ? null : searchQuery,
@@ -686,9 +729,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
             _buildEmptyElegant()
           else
             isDesktop
-                ? _buildDesktopTableLikeScreenshot(
-                    filteredTransactions,
-                  ) // ✅ custom
+                ? _buildDesktopTableLikeScreenshot(filteredTransactions)
                 : _buildMobileList(filteredTransactions),
         ],
       ),
@@ -757,7 +798,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   // ==========================
-  // ✅ DESKTOP TABLE (CUSTOM mirip screenshot)
+  // ✅ DESKTOP TABLE (CUSTOM mirip screenshot) + WIB time
   // ==========================
 
   Widget _buildDesktopTableLikeScreenshot(List<Transaction> txs) {
@@ -766,7 +807,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
       symbol: 'Rp ',
       decimalDigits: 0,
     );
-    final dateFmt = DateFormat('d MMM yyyy, HH:mm', 'id_ID');
 
     // ratio kolom mirip screenshot
     const wDate = 2.2;
@@ -817,7 +857,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                       'Kasir',
                       flex: (wCashier * 10).toInt(),
                       highlight: true,
-                    ), // highlight kecil kaya tab
+                    ),
                     headerCell(
                       'Grand Total',
                       flex: (wTotal * 10).toInt(),
@@ -843,6 +883,8 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
             final paid = _isPaid(t.paymentStatus);
             final total = t.grandTotal ?? 0;
 
+            final wibDate = toWib(t.transactionDate);
+
             return _HoverRow(
               index: i,
               onTap: () {
@@ -863,7 +905,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                     Row(
                       children: [
                         _cell(
-                          dateFmt.format(t.transactionDate),
+                          _fmtDateTimeWib.format(wibDate),
                           flex: (wDate * 10).toInt(),
                         ),
                         _cell(
@@ -948,7 +990,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   // ==========================
-  // EXPORT DIALOG + EXPORT (tetap)
+  // EXPORT DIALOG + EXPORT
   // ==========================
 
   void _showExportDialog(BuildContext context) {
@@ -1037,6 +1079,8 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         decimalDigits: 0,
       );
 
+      final nowWib = toWib(DateTime.now());
+
       pdf.addPage(
         pw.Page(
           pageFormat: PdfPageFormat.a4,
@@ -1053,7 +1097,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                 ),
                 pw.SizedBox(height: 12),
                 pw.Text(
-                  'Tanggal Export: ${DateFormat('dd MMMM yyyy, HH:mm', 'id_ID').format(DateTime.now())}',
+                  'Tanggal Export (WIB): ${_fmtExportNowWib.format(nowWib)}',
                   style: const pw.TextStyle(fontSize: 12),
                 ),
                 pw.Text(
@@ -1062,7 +1106,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                 ),
                 if (selectedDateRange != null) ...[
                   pw.Text(
-                    'Periode: ${DateFormat('dd/MM/yyyy').format(selectedDateRange!.start)} - ${DateFormat('dd/MM/yyyy').format(selectedDateRange!.end)}',
+                    'Periode: ${DateFormat('dd/MM/yyyy').format(toWib(selectedDateRange!.start))} - ${DateFormat('dd/MM/yyyy').format(toWib(selectedDateRange!.end))}',
                     style: const pw.TextStyle(fontSize: 12),
                   ),
                 ],
@@ -1073,13 +1117,14 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         ),
       );
 
-      final headers = ['No', 'Tanggal', 'Kasir', 'Total', 'Status'];
+      final headers = ['No', 'Tanggal (WIB)', 'Kasir', 'Total', 'Status'];
       final data = filteredTransactions.asMap().entries.map((entry) {
         final index = entry.key + 1;
         final t = entry.value;
+        final wibDate = toWib(t.transactionDate);
         return [
           index.toString(),
-          DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(t.transactionDate),
+          _fmtDateTimeShortWib.format(wibDate),
           t.cashierName ?? '',
           currency.format(t.grandTotal ?? 0),
           (t.paymentStatus.isNotEmpty) ? t.paymentStatus : '-',
@@ -1114,13 +1159,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
 
       final output = await getTemporaryDirectory();
       final file = File(
-        '${output.path}/laporan_penjualan_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.pdf',
+        '${output.path}/laporan_penjualan_${_fmtExportFileNameWib.format(nowWib)}.pdf',
       );
       await file.writeAsBytes(await pdf.save());
 
       await Share.shareXFiles([
         XFile(file.path),
-      ], text: 'Laporan Penjualan Tiket');
+      ], text: 'Laporan Penjualan Tiket (WIB)');
 
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -1138,16 +1183,17 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     try {
       final csvData = StringBuffer();
       csvData.writeln(
-        'No,Tanggal Transaksi,Kasir,Total Pembayaran,Status Pembayaran',
+        'No,Tanggal Transaksi (WIB),Kasir,Total Pembayaran,Status Pembayaran',
       );
 
       for (var i = 0; i < filteredTransactions.length; i++) {
         final t = filteredTransactions[i];
         final total = (t.grandTotal ?? 0);
+        final wibDate = toWib(t.transactionDate);
 
         final row = [
           (i + 1).toString(),
-          DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(t.transactionDate),
+          _fmtDateTimeShortWib.format(wibDate),
           t.cashierName ?? '',
           total.toString(),
           t.paymentStatus,
@@ -1158,14 +1204,15 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
       }
 
       final output = await getTemporaryDirectory();
+      final nowWib = toWib(DateTime.now());
       final file = File(
-        '${output.path}/laporan_penjualan_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.csv',
+        '${output.path}/laporan_penjualan_${_fmtExportFileNameWib.format(nowWib)}.csv',
       );
       await file.writeAsString(csvData.toString());
 
       await Share.shareXFiles([
         XFile(file.path),
-      ], text: 'Laporan Penjualan Tiket');
+      ], text: 'Laporan Penjualan Tiket (WIB)');
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1404,9 +1451,9 @@ class _TransactionCard extends StatelessWidget {
       symbol: 'Rp ',
       decimalDigits: 0,
     );
-    final dateFormatter = DateFormat('d MMM yyyy, HH:mm', 'id_ID');
 
     final paid = _isPaid(transaction.paymentStatus);
+    final wibDate = toWib(transaction.transactionDate);
 
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -1471,7 +1518,7 @@ class _TransactionCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      dateFormatter.format(transaction.transactionDate),
+                      _fmtDateTimeWib.format(wibDate),
                       style: GoogleFonts.poppins(
                         fontSize: 12.2,
                         color: Colors.grey.shade600,

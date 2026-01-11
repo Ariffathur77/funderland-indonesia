@@ -114,15 +114,15 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     final isTablet = d.isTablet;
 
     return Scaffold(
-      appBar: (isDesktop || isTablet)
-          ? AppBar(
-              leading: IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-              title: const Text('Detail Transaksi'),
-            )
-          : null,
+      // ✅ AppBar selalu ada, jadi MOBILE juga punya tombol kembali
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: const Text('Detail Transaksi'),
+        centerTitle: !(isDesktop || isTablet),
+      ),
       body: MultiBlocListener(
         listeners: [
           BlocListener<CustomerSalesHistoryBloc, CustomerSalesHistoryState>(
@@ -221,11 +221,15 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     final status = tx.paymentStatus;
     final total = tx.grandTotal;
 
+    final d0 = tx.details.isNotEmpty ? tx.details.first : null;
+    final se = d0?.saleEvent;
+
     final canShareQr = tickets.any((t) => t.qrCode.trim().isNotEmpty);
 
     return _baseScaffold(
       context,
       isDesktop: isDesktop,
+      isTablet: isTablet,
       onShareQr: canShareQr ? () => _shareCustomerQRTicketsAsImages(tx) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -249,11 +253,16 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             context,
             isDesktop: isDesktop,
             eventName: tx.eventName,
+            lokasi: se?.displayLocationName ?? '-',
+            alamat: se?.displayAddress ?? '-',
+            deskripsi: (se?.description ?? '').trim(),
+            hargaTiket: se?.price ?? 0,
+            qtyUtama: d0?.qty ?? 0,
+            qtyPendamping: d0?.companionQty ?? 0,
             totalHargaText: _currency.format(total),
             totalTiketText: tickets.length.toString(),
           ),
           const SizedBox(height: 24),
-
           _cardQrOrInfo(
             context,
             isDesktop: isDesktop,
@@ -261,9 +270,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             tickets: tickets,
           ),
           const SizedBox(height: 24),
-
           if (_isPaid(status)) _sendAllQrToWhatsAppButton(context, tx),
-
           const SizedBox(height: 12),
           Center(
             child: CachedNetworkImage(
@@ -374,13 +381,16 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     final status = tx.paymentStatus;
     final total = tx.grandTotal ?? 0;
 
-    // ⚠️ butuh property ini di Transaction (kalau belum ada, bilang)
+    final d0 = tx.details.isNotEmpty ? tx.details.first : null;
+    final se = d0?.saleEvent;
+
     final tickets = tx.allTickets;
     final canShareQr = tickets.any((t) => t.qrCode.trim().isNotEmpty);
 
     return _baseScaffold(
       context,
       isDesktop: isDesktop,
+      isTablet: isTablet,
       onShareQr: canShareQr ? () => _shareStaffTicketsAsImages(tx) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -404,18 +414,22 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             context,
             isDesktop: isDesktop,
             eventName: tx.eventName,
+            lokasi: se?.displayLocationName ?? '-',
+            alamat: se?.displayAddress ?? '-',
+            deskripsi: (se?.description ?? '').trim(),
+            hargaTiket: se?.price ?? 0,
+            qtyUtama: d0?.qty ?? 0,
+            qtyPendamping: d0?.companionQty ?? 0,
             totalHargaText: _currency.format(total),
             totalTiketText: tx.totalTicketCount.toString(),
           ),
           const SizedBox(height: 24),
-
           _cardQrOrInfo(
             context,
             isDesktop: isDesktop,
             isTablet: isTablet,
             tickets: tickets,
           ),
-
           const SizedBox(height: 12),
           Center(child: Image.network(Gambar.logo, height: 40)),
         ],
@@ -429,9 +443,12 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   Widget _baseScaffold(
     BuildContext context, {
     required bool isDesktop,
+    required bool isTablet,
     required Widget child,
     VoidCallback? onShareQr,
   }) {
+    final bottomPad = onShareQr != null ? 110.0 : 24.0;
+
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -443,11 +460,14 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       child: Stack(
         children: [
           SingleChildScrollView(
-            padding: EdgeInsets.all(isDesktop ? 32.0 : 16.0),
+            padding: EdgeInsets.fromLTRB(
+              isDesktop ? 32 : 16,
+              isDesktop ? 32 : 16,
+              isDesktop ? 32 : 16,
+              bottomPad,
+            ),
             child: child,
           ),
-
-          // floating share button kalau ada QR
           if (onShareQr != null)
             Positioned(
               right: isDesktop ? 32 : 16,
@@ -597,6 +617,14 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required String eventName,
     required String totalHargaText,
     required String totalTiketText,
+
+    // ✅ tambahan
+    required String lokasi,
+    required String alamat,
+    required String deskripsi,
+    required int hargaTiket,
+    required int qtyUtama,
+    required int qtyPendamping,
   }) {
     return Card(
       elevation: isDesktop ? 4 : 2,
@@ -634,7 +662,22 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
               ],
             ),
             const SizedBox(height: 20),
+
             _buildInfoRow('Nama Event', eventName.isNotEmpty ? eventName : '-'),
+            _buildInfoRow('Lokasi', lokasi.trim().isNotEmpty ? lokasi : '-'),
+            _buildInfoRow('Alamat', alamat.trim().isNotEmpty ? alamat : '-'),
+
+            if (deskripsi.trim().isNotEmpty)
+              _buildInfoRow('Deskripsi', deskripsi),
+
+            if (hargaTiket > 0)
+              _buildInfoRow('Harga Tiket', _currency.format(hargaTiket)),
+
+            if (qtyUtama > 0 || qtyPendamping > 0) ...[
+              _buildInfoRow('Qty Tiket Utama', qtyUtama.toString()),
+              _buildInfoRow('Qty Pendamping', qtyPendamping.toString()),
+            ],
+
             _buildInfoRow('Total Harga', totalHargaText),
             _buildInfoRow('Total Tiket', totalTiketText),
           ],
@@ -742,14 +785,30 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required bool isDesktop,
     required bool isTablet,
   }) {
+    final screenW = MediaQuery.of(context).size.width;
+
+    int crossAxisCount;
+    if (isDesktop) {
+      crossAxisCount = 3;
+    } else if (isTablet) {
+      crossAxisCount = 2;
+    } else {
+      // HP kecil 1 kolom biar QR bisa besar
+      crossAxisCount = screenW < 380 ? 1 : 2;
+    }
+
+    final double mainAxisExtent = isDesktop
+        ? 320
+        : (isTablet ? 300 : (crossAxisCount == 1 ? 360 : 300));
+
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: isDesktop ? 3 : (isTablet ? 2 : 2),
-        crossAxisSpacing: isDesktop ? 20 : 16,
-        mainAxisSpacing: isDesktop ? 20 : 16,
-        childAspectRatio: 1,
+        crossAxisCount: crossAxisCount,
+        crossAxisSpacing: isDesktop ? 20 : 14,
+        mainAxisSpacing: isDesktop ? 20 : 14,
+        mainAxisExtent: mainAxisExtent,
       ),
       itemCount: tickets.length,
       itemBuilder: (_, i) {
@@ -757,7 +816,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
         final upper = qrData.toUpperCase();
         final isCompanion =
             upper.contains('COMPANION') || upper.contains('PENDAMPING');
-
         return _buildQRCard(qrData, isCompanion ? 'Pendamping' : 'Tiket');
       },
     );
@@ -914,7 +972,16 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
               borderRadius: BorderRadius.circular(1),
             ),
           ),
-          Expanded(child: widget),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: widget,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -990,43 +1057,60 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     final isDesktop = d.isDesktop;
     final isTablet = d.isTablet;
 
-    final cardSize = isDesktop ? 140.0 : (isTablet ? 120.0 : 100.0);
-    final qrSize = isDesktop ? 90.0 : (isTablet ? 80.0 : 70.0);
-
     return Card(
       elevation: isDesktop ? 3 : 1,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(isDesktop ? 12 : 8),
+        borderRadius: BorderRadius.circular(isDesktop ? 16 : 12),
       ),
-      child: Container(
-        width: cardSize,
-        height: cardSize + 20,
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              type,
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.grey.shade200),
-              ),
-              child: QrImageView(
-                data: qrData.trim().isNotEmpty ? qrData : 'QR_NOT_AVAILABLE',
-                version: QrVersions.auto,
-                size: qrSize,
-              ),
-            ),
-          ],
+      child: Padding(
+        padding: EdgeInsets.all(isDesktop ? 16 : 12),
+        child: LayoutBuilder(
+          builder: (context, c) {
+            final maxQr = isDesktop ? 180.0 : (isTablet ? 170.0 : 160.0);
+            final available = c.maxWidth - 24;
+            final qrSize = available.clamp(120.0, maxQr);
+
+            return Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  type,
+                  style: GoogleFonts.poppins(
+                    fontSize: isDesktop ? 14 : 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.grey.shade200),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.04),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: SizedBox(
+                    width: qrSize,
+                    height: qrSize,
+                    child: QrImageView(
+                      data: qrData.trim().isNotEmpty
+                          ? qrData
+                          : 'QR_NOT_AVAILABLE',
+                      version: QrVersions.auto,
+                      size: qrSize,
+                      gapless: false,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -1072,18 +1156,17 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Shimmer.fromColors(
-            baseColor: ShimmerWidgets.baseColor,
-            highlightColor: ShimmerWidgets.highlightColor,
-            child: Icon(icon, size: 16, color: textColor),
-          ),
+          Icon(icon, size: 16, color: textColor),
           const SizedBox(width: 6),
-          Text(
-            displayText,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: textColor,
+          Flexible(
+            child: Text(
+              displayText,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: textColor,
+              ),
             ),
           ),
         ],

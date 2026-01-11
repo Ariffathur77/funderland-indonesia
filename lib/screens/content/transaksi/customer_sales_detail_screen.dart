@@ -236,6 +236,9 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
 
     final canShowTickets = _canShowTickets(t);
 
+    final d0 = t.details.isNotEmpty ? t.details.first : null;
+    final se = d0?.saleEvent;
+
     return Stack(
       children: [
         SingleChildScrollView(
@@ -287,20 +290,22 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
 
               _infoCard('Detail Event', [
                 _rowKV('Event', t.eventName),
+                _rowKV('Lokasi', t.locationName),
+                _rowKV('Alamat', t.locationAddress),
+
+                if ((se?.description ?? '').trim().isNotEmpty)
+                  _rowKV('Deskripsi', se!.description!.trim()),
+
                 _rowKV(
                   'Harga',
-                  t.details.isNotEmpty && t.details.first.priceAtTransaction > 0
-                      ? currency.format(t.details.first.priceAtTransaction)
-                      : 'Gratis',
+                  d0 != null && d0.priceAtTransaction > 0
+                      ? currency.format(d0.priceAtTransaction)
+                      : (se != null && se.price > 0
+                            ? currency.format(se.price)
+                            : 'Gratis'),
                 ),
-                _rowKV(
-                  'Tiket',
-                  '${t.details.isNotEmpty ? t.details.first.qty : 0}',
-                ),
-                _rowKV(
-                  'Pendamping',
-                  '${t.details.isNotEmpty ? t.details.first.companionQty : 0}',
-                ),
+                _rowKV('Tiket', '${d0?.qty ?? 0}'),
+                _rowKV('Pendamping', '${d0?.companionQty ?? 0}'),
               ]),
 
               const SizedBox(height: 16),
