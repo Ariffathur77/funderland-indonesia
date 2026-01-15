@@ -22,8 +22,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
 
   // --- Konstanta Desain untuk Elegansi & Konsistensi ---
   static final _primaryColor = Colors.orange;
-  static final _primaryColorLight = Colors.orange.shade100;
-  static final _backgroundColor = Colors.grey.shade100;
   static final _surfaceColor = Colors.white;
   static final _textColor = Colors.grey.shade800;
   static final _textLightColor = Colors.grey.shade600;
@@ -1741,6 +1739,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
   }
 }
 
+// ignore: unused_element
 class _LocationCard extends StatelessWidget {
   final EventLocation location;
   final VoidCallback onEdit;

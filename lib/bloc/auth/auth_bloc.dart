@@ -96,12 +96,22 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       return;
     }
 
+    emit(AuthLoading());
+
     try {
       await authRepository.changePassword(
         currentPassword: event.currentPassword,
         newPassword: event.newPassword,
       );
+
+      // ✅ PENTING: setelah password berubah, paksa logout lokal
+      await authRepository.forceLogoutLocal();
+
+      // Kamu bisa emit sukses dulu (buat snackbar), lalu unauthenticated.
       emit(AuthPasswordChangeSuccess('Password berhasil diubah', currentUser));
+
+      // ✅ lalu lempar ke state unauth supaya app balik ke Login
+      emit(AuthUnauthenticated());
     } catch (e) {
       emit(AuthPasswordChangeFailure(_cleanErr(e), currentUser));
     }

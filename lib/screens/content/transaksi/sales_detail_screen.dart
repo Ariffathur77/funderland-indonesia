@@ -17,13 +17,11 @@ import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart
 import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:funderland_indonesia/repositories/customer_auth_repository.dart';
-import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart' as path_provider;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:shimmer/shimmer.dart';
 
 class SalesDetailScreen extends StatefulWidget {
   final String salesId;

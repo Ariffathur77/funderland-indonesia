@@ -111,7 +111,7 @@ class CustomerSalesHistoryBloc
       );
 
       final currentPhone = _normalizePhone(currentUser.phone);
-      final currentName = (currentUser.name ?? '').trim();
+      final currentName = (currentUser.name).trim();
 
       final out = <CustomerTransaction>[];
 
@@ -202,7 +202,7 @@ class CustomerSalesHistoryBloc
 
       final m = Map<String, dynamic>.from(detail);
       final cn = (m['customer_name']?.toString() ?? '').trim();
-      if (cn.isEmpty && (currentUser.name ?? '').trim().isNotEmpty) {
+      if (cn.isEmpty && (currentUser.name).trim().isNotEmpty) {
         m['customer_name'] = currentUser.name;
       }
 

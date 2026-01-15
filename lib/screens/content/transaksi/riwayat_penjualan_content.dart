@@ -491,7 +491,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   // ==========================
 
   Widget _buildToolbarCard({required bool isDesktop}) {
-    final theme = Theme.of(context);
+    Theme.of(context);
 
     final rangeText = selectedDateRange == null
         ? 'Semua periode'
@@ -1304,28 +1304,25 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   Widget _buildMobileLoadingState() {
-    return Padding(
+    return ListView.separated(
       padding: const EdgeInsets.all(18.0),
-      child: Column(
-        children: List.generate(
-          6,
-          (i) => Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Shimmer.fromColors(
-              baseColor: ShimmerWidgets.baseColor,
-              highlightColor: ShimmerWidgets.highlightColor,
-              child: Container(
-                height: 88,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.grey.shade200),
-                ),
-              ),
+      physics: const AlwaysScrollableScrollPhysics(),
+      itemCount: 6,
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      itemBuilder: (context, i) {
+        return Shimmer.fromColors(
+          baseColor: ShimmerWidgets.baseColor,
+          highlightColor: ShimmerWidgets.highlightColor,
+          child: Container(
+            height: 88,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.grey.shade200),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

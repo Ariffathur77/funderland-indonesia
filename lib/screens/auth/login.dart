@@ -21,7 +21,12 @@ class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+
   bool _obscurePassword = true;
+
+  // overlay / anti double navigate
+  bool _redirecting = false;
+
   DateTime? _lastPressedAt;
 
   @override
@@ -32,6 +37,8 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _submitLogin() {
+    if (_redirecting) return;
+
     if (_formKey.currentState?.validate() ?? false) {
       context.read<AuthBloc>().add(
         AuthLoginRequested(
@@ -42,16 +49,60 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  bool _isTokenNoise(String error) {
+    final msg = error.toLowerCase();
+    return msg.contains('token tidak ditemukan') ||
+        msg.contains('unauthorized') ||
+        msg.contains('token expired') ||
+        msg.contains('jwt') ||
+        msg.contains('401');
+  }
+
+  void _showSnack({
+    required String title,
+    required String message,
+    required ContentType type,
+  }) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          elevation: 0,
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.transparent,
+          content: AwesomeSnackbarContent(
+            title: title,
+            message: message,
+            contentType: type,
+          ),
+        ),
+      );
+  }
+
+  void _goToHome() {
+    if (!mounted) return;
+    if (_redirecting) return;
+
+    setState(() => _redirecting = true);
+
+    // aman untuk web/desktop agar tidak double build pop/push
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute(builder: (_) => const HomePage()));
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final isDesktop = size.width > 900;
     final isTablet = size.width > 600 && size.width <= 900;
 
-    // ignore: deprecated_member_use
     return WillPopScope(
       onWillPop: () async {
-        // Handle back button press
         final now = DateTime.now();
         if (_lastPressedAt == null ||
             now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
@@ -64,7 +115,7 @@ class _LoginPageState extends State<LoginPage> {
           );
           return false;
         }
-        return true; // Exit the app
+        return true;
       },
       child: Scaffold(
         appBar: AppBar(
@@ -74,87 +125,141 @@ class _LoginPageState extends State<LoginPage> {
             icon: Icon(Icons.arrow_back, color: Colors.orange.shade600),
             onPressed: () => Navigator.pushReplacement(
               context,
-              MaterialPageRoute(builder: (context) => const LandingPage()),
+              MaterialPageRoute(builder: (_) => const LandingPage()),
             ),
             tooltip: 'Kembali ke Landing Page',
           ),
         ),
-        body: BlocListener<AuthBloc, AuthState>(
-          listener: (context, state) {
+        body: BlocConsumer<AuthBloc, AuthState>(
+          listener: (context, state) async {
+            // ✅ kalau login gagal: matikan overlay redirecting (kalau sempat nyala)
             if (state is AuthFailure) {
-              final msg = state.error.toLowerCase();
+              if (_redirecting) setState(() => _redirecting = false);
 
-              final isTokenMsg =
-                  msg.contains('token tidak ditemukan') ||
-                  msg.contains('unauthorized') ||
-                  msg.contains('token expired') ||
-                  msg.contains('jwt') ||
-                  msg.contains('401');
+              if (_isTokenNoise(state.error)) return;
 
-              // kalau ini error token dari auto-check, jangan munculin snackbar "Login gagal"
-              if (isTokenMsg) return;
-
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  elevation: 0,
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: Colors.transparent,
-                  content: AwesomeSnackbarContent(
-                    title: 'Login Gagal!',
-                    message: state.error,
-                    contentType: ContentType.failure,
-                  ),
-                ),
+              _showSnack(
+                title: 'Login Gagal!',
+                message: state.error,
+                type: ContentType.failure,
               );
             }
 
+            // ✅ sukses login: tampilkan snackbar, tunggu sebentar, lalu navigate
             if (state is AuthAuthenticated) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  elevation: 0,
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: Colors.transparent,
-                  content: AwesomeSnackbarContent(
-                    title: 'Login Berhasil!',
-                    message: 'Selamat datang kembali!',
-                    contentType: ContentType.success,
-                  ),
-                ),
-              );
-              // Check user role and navigate accordingly
+              if (_redirecting) return; // anti double navigate
 
-              // Navigate to DashboardContent for admin/staff users
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (context) => const HomePage()),
+              _showSnack(
+                title: 'Login Berhasil!',
+                message: 'Menyiapkan dashboard...',
+                type: ContentType.success,
               );
+
+              // beri jeda biar user lihat overlay/snackbar
+              await Future.delayed(const Duration(milliseconds: 500));
+
+              if (!mounted) return;
+              _goToHome();
+            }
+
+            // ✅ kalau logout/unauth masuk ke login page, pastikan overlay mati
+            if (state is AuthUnauthenticated || state is AuthInitial) {
+              if (_redirecting) setState(() => _redirecting = false);
             }
           },
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Colors.orange.shade50,
-                  Colors.white,
-                  Colors.orange.shade50,
-                ],
-              ),
-            ),
-            child: Center(
-              child: SingleChildScrollView(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0),
-                    vertical: 24.0,
+          builder: (context, state) {
+            final bool isLoading = state is AuthLoading;
+            final bool showOverlay =
+                isLoading || _redirecting || state is AuthAuthenticated;
+
+            return Stack(
+              children: [
+                // ===== UI LOGIN =====
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.orange.shade50,
+                        Colors.white,
+                        Colors.orange.shade50,
+                      ],
+                    ),
                   ),
-                  child: isDesktop
-                      ? _buildDesktopLayout()
-                      : _buildMobileLayout(),
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isDesktop
+                              ? 48.0
+                              : (isTablet ? 40.0 : 24.0),
+                          vertical: 24.0,
+                        ),
+                        child: isDesktop
+                            ? _buildDesktopLayout()
+                            : _buildMobileLayout(),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
+
+                // ===== OVERLAY LOADING =====
+                if (showOverlay)
+                  Positioned.fill(
+                    child: AbsorbPointer(
+                      absorbing: true,
+                      child: Container(
+                        color: Colors.black.withOpacity(0.35),
+                        child: Center(
+                          child: Container(
+                            width: 360,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 18,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.12),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                const SizedBox(
+                                  width: 26,
+                                  height: 26,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 3,
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Text(
+                                    (state is AuthAuthenticated || _redirecting)
+                                        ? 'Login berhasil, membuka dashboard...'
+                                        : 'Memproses login...',
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -168,39 +273,43 @@ class _LoginPageState extends State<LoginPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         child: Row(
           children: [
-            // Left side - Illustration/Branding
+            // Left side
             Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  CachedNetworkImage(
-                    imageUrl: Gambar.logo,
-                    height: 80,
-                    placeholder: (context, url) =>
-                        const CircularProgressIndicator(),
-                    errorWidget: (context, url, error) =>
-                        const Icon(Icons.error),
-                  ),
-                  const SizedBox(height: 32),
-                  const Text(
-                    'Funderland Indonesia',
-                    style: TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 48),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CachedNetworkImage(
+                      imageUrl: Gambar.logo,
+                      height: 80,
+                      placeholder: (context, url) =>
+                          const CircularProgressIndicator(),
+                      errorWidget: (context, url, error) =>
+                          const Icon(Icons.error),
                     ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Wujudkan impian Anda bersama kami',
-                    style: TextStyle(fontSize: 16, color: Colors.black),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+                    const SizedBox(height: 32),
+                    const Text(
+                      'Funderland Indonesia',
+                      style: TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Wujudkan impian Anda bersama kami',
+                      style: TextStyle(fontSize: 16, color: Colors.black),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
               ),
             ),
-            // Right side - Login Form
+
+            // Right side - Form
             Expanded(
               child: Container(
                 padding: const EdgeInsets.all(48),
@@ -223,7 +332,6 @@ class _LoginPageState extends State<LoginPage> {
           padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
           child: Column(
             children: [
-              // Logo/Icon
               CachedNetworkImage(
                 imageUrl: Gambar.logo,
                 height: 80,
@@ -263,7 +371,7 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 32),
 
-          // Username Input
+          // Username
           TextFormField(
             controller: _usernameController,
             decoration: InputDecoration(
@@ -294,7 +402,7 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 20),
 
-          // Password Input
+          // Password
           TextFormField(
             controller: _passwordController,
             obscureText: _obscurePassword,
@@ -335,13 +443,10 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 12),
 
-          // Forgot Password
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-              onPressed: () {
-                // Handle forgot password
-              },
+              onPressed: () {},
               style: TextButton.styleFrom(
                 foregroundColor: Colors.orange.shade600,
               ),
@@ -350,60 +455,44 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 12),
 
-          // Login Button
-          BlocBuilder<AuthBloc, AuthState>(
-            builder: (context, state) {
-              final isLoading = state is AuthLoading;
-              return Container(
-                height: 56,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.orange.shade400, Colors.orange.shade600],
-                  ),
+          // Login button (tidak perlu BlocBuilder lagi karena overlay sudah ada)
+          Container(
+            height: 56,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Colors.orange.shade400, Colors.orange.shade600],
+              ),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.orange.shade300.withOpacity(0.5),
+                  blurRadius: 8,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: ElevatedButton(
+              onPressed: _redirecting ? null : _submitLogin,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                shadowColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      // ignore: deprecated_member_use
-                      color: Colors.orange.shade300.withOpacity(0.5),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
-                child: ElevatedButton(
-                  onPressed: isLoading ? null : _submitLogin,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    foregroundColor: Colors.white,
-                    shadowColor: Colors.transparent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: isLoading
-                      ? const SizedBox(
-                          height: 24,
-                          width: 24,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2.5,
-                          ),
-                        )
-                      : const Text(
-                          'Masuk',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
+              ),
+              child: const Text(
+                'Masuk',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
                 ),
-              );
-            },
+              ),
+            ),
           ),
           const SizedBox(height: 24),
 
-          // Divider
           Row(
             children: [
               Expanded(child: Divider(color: Colors.grey.shade300)),
@@ -419,7 +508,6 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 24),
 
-          // Register Link
           Wrap(
             alignment: WrapAlignment.center,
             children: [
@@ -431,9 +519,7 @@ class _LoginPageState extends State<LoginPage> {
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (context) => const RegisterPage(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const RegisterPage()),
                   );
                 },
                 style: TextButton.styleFrom(

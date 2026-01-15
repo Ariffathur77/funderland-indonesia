@@ -1,7 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_event.dart';
@@ -591,65 +590,6 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
             style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey),
           ),
         ],
-      ),
-    );
-  }
-
-  // Widget _sendWAButton() {
-  //   return SizedBox(
-  //     width: double.infinity,
-  //     child: ElevatedButton.icon(
-  //       icon: const Icon(Icons.send),
-  //       label: const Text('Kirim QR Available ke WhatsApp'),
-  //       style: ElevatedButton.styleFrom(
-  //         backgroundColor: Colors.green.shade600,
-  //         foregroundColor: Colors.white,
-  //       ),
-  //       onPressed: _sendAllQRCodesToWhatsApp,
-  //     ),
-  //   );
-  // }
-
-  Future<void> _sendAllQRCodesToWhatsApp() async {
-    final api = context.read<ApiClient>();
-
-    // hanya kirim yang available
-    final qrs = _transaction.allTickets
-        .where((t) => t.status == 'available')
-        .map((t) => t.qrCode)
-        .where((qr) => qr.trim().isNotEmpty)
-        .toList();
-
-    if (qrs.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tidak ada tiket available untuk dikirim'),
-        ),
-      );
-      return;
-    }
-
-    int success = 0;
-    for (final qr in qrs) {
-      try {
-        await api.sendWhatsAppQR(
-          phoneNumber: _transaction.phoneNumber == 'N/A'
-              ? ''
-              : _transaction.phoneNumber,
-          qrData: qr,
-          eventName: _transaction.eventName,
-        );
-        success++;
-      } catch (_) {}
-    }
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          success == qrs.length
-              ? '✅ Semua QR available terkirim'
-              : '⚠️ $success dari ${qrs.length} QR available terkirim',
-        ),
       ),
     );
   }

@@ -559,7 +559,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
         t.customerName ?? '-',
       ];
 
-      if (_includeLokasi) row.add((t.lokasiName ?? '-'));
+      if (_includeLokasi) row.add((t.lokasiName));
       if (_includeKasir) row.add(t.cashierName ?? '-');
 
       row.add(_currency.format(t.grandTotal ?? 0));

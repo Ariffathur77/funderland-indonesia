@@ -1,13 +1,12 @@
 // lib/screens/content/pengaturan/ganti_password_content.dart
-
+import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
-import 'package:shimmer/shimmer.dart';
+import 'package:funderland_indonesia/screens/auth/login.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 class GantiPasswordContent extends StatefulWidget {
   const GantiPasswordContent({super.key});
@@ -27,6 +26,16 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
   bool _isNewPasswordVisible = false;
   bool _isConfirmPasswordVisible = false;
 
+  bool _redirecting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _newPasswordController.addListener(() {
+      if (mounted) setState(() {}); // refresh strength indicator
+    });
+  }
+
   @override
   void dispose() {
     _currentPasswordController.dispose();
@@ -35,13 +44,10 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
     super.dispose();
   }
 
-  // --- FUNGSI GANTI PASSWORD YANG SUDAH DIPERBAIKI ---
   void _changePassword() {
-    // Cukup panggil validasi dari Form.
-    // Jika semua validator di TextFormField mengembalikan null (valid),
-    // maka form ini akan bernilai true.
-    if (_formKey.currentState!.validate()) {
-      // Jika form valid, kirim event ke BLoC.
+    if (_redirecting) return;
+
+    if (_formKey.currentState?.validate() == true) {
       context.read<AuthBloc>().add(
         AuthChangePasswordRequested(
           currentPassword: _currentPasswordController.text,
@@ -51,13 +57,13 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
     }
   }
 
-  // Helper untuk menampilkan SnackBar agar tidak duplikasi kode
   void _showStatusSnackbar({
     required String title,
     required String message,
     required ContentType contentType,
   }) {
     if (!mounted) return;
+
     final snackBar = SnackBar(
       elevation: 0,
       behavior: SnackBarBehavior.floating,
@@ -74,188 +80,688 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
       ..showSnackBar(snackBar);
   }
 
+  int _passwordScore(String value) {
+    // score: 0..4
+    if (value.isEmpty) return 0;
+    int score = 0;
+    if (value.length >= 6) score++;
+    if (value.length >= 10) score++;
+    if (RegExp(r'[A-Z]').hasMatch(value)) score++;
+    if (RegExp(r'[0-9]').hasMatch(value) ||
+        RegExp(r'[^A-Za-z0-9]').hasMatch(value)) {
+      score++;
+    }
+    return score.clamp(0, 4);
+  }
+
+  String _passwordLabel(int score) {
+    switch (score) {
+      case 0:
+      case 1:
+        return 'Lemah';
+      case 2:
+        return 'Cukup';
+      case 3:
+        return 'Bagus';
+      case 4:
+        return 'Kuat';
+      default:
+        return '—';
+    }
+  }
+
+  Color _passwordColor(int score) {
+    switch (score) {
+      case 0:
+      case 1:
+        return Colors.red.shade400;
+      case 2:
+        return Colors.orange.shade600;
+      case 3:
+        return Colors.blue.shade600;
+      case 4:
+        return Colors.green.shade600;
+      default:
+        return Colors.grey;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return BlocListener<AuthBloc, AuthState>(
-      listener: (context, state) {
-        if (state is AuthPasswordChangeSuccess) {
-          // Password saat ini juga di-clear karena sekarang sudah berubah
-          setState(() {
-            _currentPasswordController.clear();
-            _newPasswordController.clear();
-            _confirmPasswordController.clear();
-          });
+    final w = MediaQuery.of(context).size.width;
 
-          // Reset form validation setelah success
+    final isMobile = w < 768;
+    final isTablet = w >= 768 && w < 1200;
+    final isDesktop = w >= 1200;
+
+    final useSplitLayout = isTablet || isDesktop;
+
+    final padding = EdgeInsets.symmetric(
+      horizontal: isMobile ? 16 : (isTablet ? 24 : 32),
+      vertical: isMobile ? 16 : 24,
+    );
+
+    return BlocListener<AuthBloc, AuthState>(
+      listener: (context, state) async {
+        if (state is AuthPasswordChangeFailure) {
+          if (_redirecting) setState(() => _redirecting = false);
+
+          _showStatusSnackbar(
+            title: 'Gagal!',
+            message: state.error,
+            contentType: ContentType.failure,
+          );
+        }
+
+        if (state is AuthPasswordChangeSuccess) {
+          _currentPasswordController.clear();
+          _newPasswordController.clear();
+          _confirmPasswordController.clear();
           _formKey.currentState?.reset();
 
           _showStatusSnackbar(
             title: 'Berhasil!',
-            message: 'Password Anda telah berhasil diubah.',
+            message: 'Password berhasil diubah. Silakan login ulang.',
             contentType: ContentType.success,
           );
-        } else if (state is AuthPasswordChangeFailure) {
-          // Tampilkan pesan error apa pun yang dikirim dari BLoC
-          _showStatusSnackbar(
-            title: 'Gagal!',
-            message: state.error, // Lebih simpel dan robust
-            contentType: ContentType.failure,
+
+          if (!_redirecting) setState(() => _redirecting = true);
+
+          await Future.delayed(const Duration(milliseconds: 500));
+          if (!mounted) return;
+
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const LoginPage()),
+            (route) => false,
           );
         }
       },
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final formContent = _buildForm();
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(24.0),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 500),
-                child: constraints.maxWidth > 600
-                    ? Card(
-                        elevation: 2,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(24.0),
-                          child: formContent,
-                        ),
-                      )
-                    : formContent,
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildForm() {
-    return Form(
-      key: _formKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          Text(
-            'Ganti Password',
-            style: GoogleFonts.poppins(
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Field Password Saat Ini
-          _buildPasswordField(
-            controller: _currentPasswordController,
-            label: 'Password Saat Ini',
-            isPasswordVisible: _isCurrentPasswordVisible,
-            onToggleVisibility: () {
-              setState(
-                () => _isCurrentPasswordVisible = !_isCurrentPasswordVisible,
-              );
-            },
-            // Validator sederhana, hanya cek kosong
-            validator: (value) {
-              if (value == null || value.isEmpty) {
-                return 'Password saat ini tidak boleh kosong';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 16),
-
-          // Field Password Baru
-          _buildPasswordField(
-            controller: _newPasswordController,
-            label: 'Password Baru',
-            isPasswordVisible: _isNewPasswordVisible,
-            onToggleVisibility: () {
-              setState(() => _isNewPasswordVisible = !_isNewPasswordVisible);
-            },
-            // Validator untuk cek kosong dan panjang minimal
-            validator: (value) {
-              if (value == null || value.isEmpty) {
-                return 'Password baru tidak boleh kosong';
-              }
-              if (value.length < 6) {
-                return 'Password minimal 6 karakter';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 16),
-
-          // Field Konfirmasi Password Baru
-          _buildPasswordField(
-            controller: _confirmPasswordController,
-            label: 'Konfirmasi Password Baru',
-            isPasswordVisible: _isConfirmPasswordVisible,
-            onToggleVisibility: () {
-              setState(
-                () => _isConfirmPasswordVisible = !_isConfirmPasswordVisible,
-              );
-            },
-            // Validator untuk cek kosong dan mencocokkan dengan password baru
-            validator: (value) {
-              if (value == null || value.isEmpty) {
-                return 'Konfirmasi password tidak boleh kosong';
-              }
-              if (value != _newPasswordController.text) {
-                return 'Konfirmasi password tidak cocok';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 32),
-
-          // Tombol Aksi
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _changePassword,
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                textStyle: GoogleFonts.poppins(fontWeight: FontWeight.bold),
-                backgroundColor: Colors.orange.shade700,
-                foregroundColor: Colors.white,
+          // background
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.orange.shade50,
+                  Colors.white,
+                  Colors.orange.shade50,
+                ],
               ),
-              child: const Text('Ganti Password'),
             ),
+            child: SafeArea(
+              child: SingleChildScrollView(
+                padding: padding,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: isDesktop ? 1100 : (isTablet ? 900 : 720),
+                    ),
+                    child: useSplitLayout
+                        ? _buildSplitShell(isDesktop: isDesktop)
+                        : _buildCardShell(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // overlay loading
+          BlocBuilder<AuthBloc, AuthState>(
+            builder: (context, state) {
+              final showOverlay = state is AuthLoading || _redirecting;
+              if (!showOverlay) return const SizedBox.shrink();
+
+              return Positioned.fill(
+                child: AbsorbPointer(
+                  absorbing: true,
+                  child: Container(
+                    color: Colors.black.withOpacity(0.30),
+                    child: Center(
+                      child: Container(
+                        width: 380,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 16,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.12),
+                              blurRadius: 18,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            const SizedBox(
+                              width: 26,
+                              height: 26,
+                              child: CircularProgressIndicator(strokeWidth: 3),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Text(
+                                _redirecting
+                                    ? 'Password berhasil diubah, mengalihkan ke login...'
+                                    : 'Memproses perubahan password...',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
     );
   }
 
-  Widget _buildPasswordField({
-    required TextEditingController controller,
-    required String label,
-    required bool isPasswordVisible,
-    required VoidCallback onToggleVisibility,
-    String? Function(String?)? validator,
-  }) {
-    return TextFormField(
-      controller: controller,
-      obscureText: !isPasswordVisible,
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
-        suffixIcon: IconButton(
-          icon: Shimmer.fromColors(
-            baseColor: Colors.grey[300]!,
-            highlightColor: Colors.grey[100]!,
-            child: Icon(
-              isPasswordVisible ? Icons.visibility_off : Icons.visibility,
-            ),
+  // =========================
+  // SHELLS
+  // =========================
+
+  Widget _buildSplitShell({required bool isDesktop}) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
           ),
-          onPressed: onToggleVisibility,
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: IntrinsicHeight(
+          // ✅ penting: bikin tinggi Row jadi finite
+          child: Row(
+            crossAxisAlignment:
+                CrossAxisAlignment.stretch, // ✅ anak full tinggi
+            children: [
+              // Left branding
+              Expanded(
+                flex: 5,
+                child: Container(
+                  padding: EdgeInsets.all(isDesktop ? 34 : 28),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.orange.shade500,
+                        Colors.deepOrange.shade600,
+                      ],
+                    ),
+                  ),
+                  child: _buildBrandPanel(isDesktop: isDesktop),
+                ),
+              ),
+
+              // Right form
+              Expanded(
+                flex: 6,
+                child: Container(
+                  color: Colors.white,
+                  padding: EdgeInsets.all(isDesktop ? 34 : 28),
+                  child: _buildFormContent(isDesktop: isDesktop),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _buildCardShell() {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          color: Colors.white,
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              _buildMiniHeader(),
+              const SizedBox(height: 14),
+              _buildFormContent(isDesktop: false),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBrandPanel({required bool isDesktop}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.18),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white.withOpacity(0.18)),
+          ),
+          child: const Icon(
+            Icons.lock_reset_rounded,
+            color: Colors.white,
+            size: 28,
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Keamanan Akun',
+          style: GoogleFonts.poppins(
+            fontSize: isDesktop ? 30 : 26,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'Ganti password secara berkala untuk menjaga akun tetap aman.\n'
+          'Gunakan kombinasi huruf besar, angka, dan simbol.',
+          style: GoogleFonts.poppins(
+            fontSize: 14,
+            height: 1.5,
+            color: Colors.white.withOpacity(0.92),
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.14),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white.withOpacity(0.18)),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.verified_user_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Setelah berhasil, kamu akan diminta login ulang.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    color: Colors.white.withOpacity(0.95),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMiniHeader() {
+    return Row(
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Colors.orange.shade500, Colors.deepOrange.shade600],
+            ),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Icon(Icons.lock_reset_rounded, color: Colors.white),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Ganti Password',
+                style: GoogleFonts.poppins(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Perbarui password untuk keamanan akun.',
+                style: GoogleFonts.poppins(
+                  fontSize: 12,
+                  color: Colors.grey.shade600,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // =========================
+  // FORM
+  // =========================
+
+  Widget _buildFormContent({required bool isDesktop}) {
+    final newPwd = _newPasswordController.text;
+    final score = _passwordScore(newPwd);
+    final scoreColor = _passwordColor(score);
+
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Ganti Password',
+            style: GoogleFonts.poppins(
+              fontSize: isDesktop ? 24 : 18,
+              fontWeight: FontWeight.w800,
+              color: Colors.grey.shade900,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Masukkan password lama, lalu password baru yang lebih kuat.',
+            style: GoogleFonts.poppins(
+              fontSize: 12.5,
+              color: Colors.grey.shade600,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          _PasswordField(
+            controller: _currentPasswordController,
+            label: 'Password Saat Ini',
+            hint: 'Masukkan password lama',
+            icon: Icons.lock_outline_rounded,
+            visible: _isCurrentPasswordVisible,
+            onToggle: () => setState(() {
+              _isCurrentPasswordVisible = !_isCurrentPasswordVisible;
+            }),
+            validator: (v) {
+              if (v == null || v.isEmpty) {
+                return 'Password saat ini tidak boleh kosong';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 14),
+
+          _PasswordField(
+            controller: _newPasswordController,
+            label: 'Password Baru',
+            hint: 'Minimal 6 karakter',
+            icon: Icons.lock_reset_rounded,
+            visible: _isNewPasswordVisible,
+            onToggle: () => setState(() {
+              _isNewPasswordVisible = !_isNewPasswordVisible;
+            }),
+            validator: (v) {
+              if (v == null || v.isEmpty)
+                return 'Password baru tidak boleh kosong';
+              if (v.length < 6) return 'Password minimal 6 karakter';
+              return null;
+            },
+          ),
+          const SizedBox(height: 10),
+
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: scoreColor.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: scoreColor.withOpacity(0.25)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.shield_rounded, size: 18, color: scoreColor),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Kekuatan Password: ${_passwordLabel(score)}',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: scoreColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: (score / 4.0).clamp(0.0, 1.0),
+                          minHeight: 7,
+                          backgroundColor: Colors.grey.shade200,
+                          valueColor: AlwaysStoppedAnimation<Color>(scoreColor),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          _PasswordField(
+            controller: _confirmPasswordController,
+            label: 'Konfirmasi Password Baru',
+            hint: 'Ulangi password baru',
+            icon: Icons.verified_rounded,
+            visible: _isConfirmPasswordVisible,
+            onToggle: () => setState(() {
+              _isConfirmPasswordVisible = !_isConfirmPasswordVisible;
+            }),
+            validator: (v) {
+              if (v == null || v.isEmpty)
+                return 'Konfirmasi password tidak boleh kosong';
+              if (v != _newPasswordController.text)
+                return 'Konfirmasi password tidak cocok';
+              return null;
+            },
+          ),
+
+          const SizedBox(height: 18),
+
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.orange.shade50,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.orange.shade100),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_rounded,
+                  size: 18,
+                  color: Colors.orange.shade700,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Setelah password berhasil diubah, kamu akan diarahkan kembali ke halaman login.',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: Colors.orange.shade900,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          SizedBox(
+            height: 54,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.orange.shade500, Colors.deepOrange.shade600],
+                ),
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.orange.withOpacity(0.25),
+                    blurRadius: 16,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: ElevatedButton(
+                onPressed: _changePassword,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.check_circle_rounded, size: 18),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Simpan Password Baru',
+                      style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PasswordField extends StatelessWidget {
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final IconData icon;
+  final bool visible;
+  final VoidCallback onToggle;
+  final String? Function(String?)? validator;
+
+  const _PasswordField({
+    required this.controller,
+    required this.label,
+    required this.hint,
+    required this.icon,
+    required this.visible,
+    required this.onToggle,
+    this.validator,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final borderRadius = BorderRadius.circular(14);
+
+    return TextFormField(
+      controller: controller,
+      obscureText: !visible,
       validator: validator,
-      // Validasi saat user selesai mengetik untuk feedback lebih cepat
       autovalidateMode: AutovalidateMode.onUserInteraction,
+      style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        labelStyle: GoogleFonts.poppins(
+          fontWeight: FontWeight.w700,
+          color: Colors.grey.shade700,
+        ),
+        hintStyle: GoogleFonts.poppins(
+          fontWeight: FontWeight.w500,
+          color: Colors.grey.shade500,
+        ),
+        prefixIcon: Container(
+          margin: const EdgeInsets.only(left: 12, right: 8),
+          child: Icon(icon, color: Colors.orange.shade700),
+        ),
+        prefixIconConstraints: const BoxConstraints(minWidth: 40),
+        suffixIcon: IconButton(
+          tooltip: visible ? 'Sembunyikan' : 'Tampilkan',
+          onPressed: onToggle,
+          icon: Icon(
+            visible ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+            color: Colors.grey.shade700,
+          ),
+        ),
+        filled: true,
+        fillColor: Colors.grey.shade50,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 16,
+        ),
+        border: OutlineInputBorder(borderRadius: borderRadius),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: borderRadius,
+          borderSide: BorderSide(color: Colors.grey.shade200, width: 1.2),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: borderRadius,
+          borderSide: BorderSide(color: Colors.orange.shade700, width: 1.8),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: borderRadius,
+          borderSide: BorderSide(color: Colors.red.shade300, width: 1.4),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: borderRadius,
+          borderSide: BorderSide(color: Colors.red.shade400, width: 1.8),
+        ),
+      ),
     );
   }
 }

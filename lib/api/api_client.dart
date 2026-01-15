@@ -27,9 +27,9 @@ class ApiClient {
   // final String whatsappQrUrl =
   //     "https://updatemediakerja01.com/api/v1/bookings/send-qr-only";
 
-  final String baseUrl = "https://5d342fd32eb3.ngrok-free.app/api/v1";
+  final String baseUrl = "http://127.0.0.1:8000/api/v1";
   final String whatsappQrUrl =
-      "https://5d342fd32eb3.ngrok-free.app/api/v1/bookings/send-qr-only";
+      "http://127.0.0.1:8000/api/v1/bookings/send-qr-only";
 
   // ===========================
   // STORAGE KEYS
@@ -599,6 +599,45 @@ class ApiClient {
             .timeout(timeout);
 
         _log('RESP PUT $endpoint status=${response.statusCode}');
+        return _handleResponse(
+          response,
+          useCustomerToken: resolvedUseCustomer,
+          endpoint: endpoint,
+        );
+      },
+    );
+  }
+
+  Future<dynamic> patch(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    bool useCustomerToken = false,
+  }) async {
+    final resolvedUseCustomer = await _resolveUseCustomerToken(
+      endpoint: endpoint,
+      requestedUseCustomer: useCustomerToken,
+    );
+
+    return _requestWithAutoRefresh(
+      useCustomerToken: resolvedUseCustomer,
+      endpoint: endpoint,
+      request: () async {
+        final url = Uri.parse('$baseUrl$endpoint');
+        final headers = await _getHeaders(
+          endpoint: endpoint,
+          useCustomerToken: resolvedUseCustomer,
+        );
+
+        _log('PATCH $url');
+        final response = await http
+            .patch(
+              url,
+              headers: headers,
+              body: body != null ? jsonEncode(body) : null,
+            )
+            .timeout(timeout);
+
+        _log('RESP PATCH $endpoint status=${response.statusCode}');
         return _handleResponse(
           response,
           useCustomerToken: resolvedUseCustomer,

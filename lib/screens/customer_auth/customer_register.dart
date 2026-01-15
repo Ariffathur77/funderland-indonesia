@@ -6,8 +6,6 @@ import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart'
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
 import 'package:funderland_indonesia/screens/customer_auth/customer_login.dart';
-import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
-import 'package:shimmer/shimmer.dart';
 
 class CustomerRegisterPage extends StatefulWidget {
   const CustomerRegisterPage({super.key});

@@ -53,6 +53,7 @@ class DeviceBloc extends Bloc<DeviceEvent, DeviceState> {
       final newDevice = await _repository.createDevice(
         name: event.name,
         description: event.description,
+        apiKey: event.apiKey, // ✅ tambah
       );
 
       if (currentState is DeviceLoaded) {
@@ -76,6 +77,7 @@ class DeviceBloc extends Bloc<DeviceEvent, DeviceState> {
         deviceId: event.deviceId,
         name: event.name,
         description: event.description,
+        apiKey: event.apiKey, // ✅ tambah
       );
 
       if (currentState is DeviceLoaded) {

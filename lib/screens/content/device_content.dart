@@ -81,9 +81,9 @@ class _DeviceViewState extends State<DeviceView> {
     if (q.isEmpty) return devices;
 
     return devices.where((d) {
-      final name = d.name.toLowerCase();
-      final desc = (d.description ?? '').toLowerCase();
-      final key = d.apiKey.toLowerCase();
+      final name = (d.name).toLowerCase();
+      final desc = (d.description).toLowerCase();
+      final key = (d.apiKey).toLowerCase();
       final id = d.id.toString();
       return name.contains(q) ||
           desc.contains(q) ||
@@ -163,7 +163,7 @@ class _DeviceViewState extends State<DeviceView> {
             builder: (context, state) {
               final isLoading = state is DeviceLoading;
               final devices = state is DeviceLoaded
-                  ? state.devices
+                  ? (state.devices)
                   : <Device>[];
 
               return LayoutBuilder(
@@ -319,9 +319,9 @@ class _DeviceViewState extends State<DeviceView> {
                     SizedBox(
                       width: 260,
                       child: Text(
-                        (device.description ?? '-').trim().isEmpty
+                        (device.description).trim().isEmpty
                             ? '-'
-                            : device.description!,
+                            : device.description,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -387,6 +387,8 @@ class _DeviceViewState extends State<DeviceView> {
   // MOBILE CARDS
   // =========================
   Widget _buildCardLayout(BuildContext context, List<Device> devices) {
+    // ignore: unnecessary_null_comparison
+    devices = devices.where((d) => d != null).toList();
     return Wrap(
       spacing: 16,
       runSpacing: 16,
@@ -457,8 +459,8 @@ class _DeviceViewState extends State<DeviceView> {
             const SizedBox(height: 10),
 
             _kv("No", "${index + 1}"),
-            if ((device.description ?? '').trim().isNotEmpty)
-              _kv("Description", device.description!.trim()),
+            if ((device.description).trim().isNotEmpty)
+              _kv("Description", device.description.trim()),
 
             const SizedBox(height: 10),
 
@@ -542,6 +544,12 @@ class _DeviceViewState extends State<DeviceView> {
     final descController = TextEditingController(
       text: device?.description ?? '',
     );
+
+    // ✅ Tambahan: API Key manual
+    final apiKeyController = TextEditingController(
+      text: (device?.apiKey ?? '').trim(),
+    );
+
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
@@ -585,6 +593,33 @@ class _DeviceViewState extends State<DeviceView> {
                   ),
                 ),
                 const SizedBox(height: 14),
+
+                // ✅ Tambahan: API Key manual (wajib)
+                TextField(
+                  controller: apiKeyController,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(
+                      RegExp(r'[A-Za-z0-9_\-\.]'),
+                    ),
+                    TextInputFormatter.withFunction((oldValue, newValue) {
+                      return newValue.copyWith(
+                        text: newValue.text.toUpperCase(),
+                      );
+                    }),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: 'API Key (Manual)',
+                    helperText: 'Wajib diisi. Gunakan A-Z 0-9 _ - .',
+                    prefixIcon: Icon(Icons.vpn_key_rounded, color: cs.primary),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    filled: true,
+                    fillColor: Colors.black.withOpacity(0.03),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
                 TextField(
                   controller: descController,
                   maxLines: 2,
@@ -621,11 +656,22 @@ class _DeviceViewState extends State<DeviceView> {
               onPressed: () {
                 final name = nameController.text.trim();
                 final desc = descController.text.trim();
+                final apiKey = apiKeyController.text.trim().toUpperCase();
 
                 if (name.isEmpty) {
                   _snackAwesome(
                     title: "Validasi",
                     message: "Nama device tidak boleh kosong",
+                    type: ContentType.warning,
+                  );
+                  return;
+                }
+
+                // ✅ Validasi api key wajib
+                if (apiKey.isEmpty) {
+                  _snackAwesome(
+                    title: "Validasi",
+                    message: "API Key wajib diisi (manual).",
                     type: ContentType.warning,
                   );
                   return;
@@ -637,11 +683,16 @@ class _DeviceViewState extends State<DeviceView> {
                       deviceId: device.id,
                       name: name,
                       description: desc,
+                      apiKey: apiKey, // ✅ tambah
                     ),
                   );
                 } else {
                   context.read<DeviceBloc>().add(
-                    AddDevice(name: name, description: desc),
+                    AddDevice(
+                      name: name,
+                      description: desc,
+                      apiKey: apiKey, // ✅ tambah
+                    ),
                   );
                 }
                 Navigator.pop(dialogContext);

@@ -99,10 +99,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     );
   }
 
-  String _fmtWib(DateTime dt, {String pattern = 'd MMM yyyy, HH:mm'}) {
-    return DateFormat(pattern, 'id_ID').format(_toWib(dt));
-  }
-
   String _fmtWibFromPicker(
     DateTime? dt, {
     String pattern = 'd MMM yyyy, HH:mm',

@@ -1,4 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
@@ -7,6 +9,7 @@ import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
+
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/device_content.dart';
 import 'package:funderland_indonesia/screens/content/event/kategori_event_content.dart';
@@ -23,6 +26,7 @@ import 'package:funderland_indonesia/screens/content/laporan/laporan_rekap_conte
 import 'package:funderland_indonesia/screens/content/pengaturan_content.dart';
 import 'package:funderland_indonesia/screens/content/ganti_password_content.dart';
 import 'package:funderland_indonesia/screens/content/term_content.dart';
+
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
 import 'package:funderland_indonesia/screens/home/menu/dashboard_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/device_tile.dart';
@@ -46,13 +50,17 @@ class _HomePageState extends State<HomePage> {
   String selectedMenu = "";
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  @override
-  void initState() {
-    super.initState();
+  bool _isDesktopPlatform() {
+    if (kIsWeb) return true;
+    return defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS;
   }
 
   void changeMenu(String menu) {
     setState(() => selectedMenu = menu);
+
+    // close drawer kalau sedang terbuka
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scaffoldKey.currentState?.isDrawerOpen == true) {
         Navigator.of(context).pop();
@@ -98,7 +106,6 @@ class _HomePageState extends State<HomePage> {
       case 'Lokasi Event':
         return const LokasiEventContent();
       case 'Management Event':
-        print("HomePage: Returning ManagementEventContent");
         return const ManagementEventContent();
       case 'Penjualan Tiket':
         return const PenjualanTiketContent();
@@ -185,14 +192,13 @@ class _HomePageState extends State<HomePage> {
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
-              // For cashier role, only show transaction menu
+              // kasir: menu transaksi saja
               if (user.role.name.toLowerCase() == 'kasir')
                 TransaksiTile(
                   selectedMenu: selectedMenu,
                   onSelect: (menu) => changeMenu(menu),
                 )
               else ...[
-                // For other roles, show all menus based on permissions
                 if (user.hasPermission('dashboard:view'))
                   DashboardTile(
                     isSelected: selectedMenu == "Dashboard",
@@ -251,70 +257,75 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  String _pickDefaultMenu(User user) {
+    if (user.role.name.toLowerCase() == 'kasir') {
+      return "Penjualan Tiket";
+    }
+
+    if (user.hasPermission('dashboard:view')) return "Dashboard";
+    if (user.hasPermission('report:view')) return "Laporan Penjualan";
+    if (user.hasPermission('transaction:create') ||
+        user.hasPermission('transaction:read'))
+      return "Penjualan Tiket";
+    if (user.hasPermission('event:manage') ||
+        user.hasPermission('event_category:manage') ||
+        user.hasPermission('event_location:manage'))
+      return "Management Event";
+    if (user.hasPermission('user:manage') ||
+        user.hasPermission('role:manage')) {
+      return "Hak Akses";
+    }
+    if (user.hasPermission('device:manage')) return "Device";
+
+    return "Dashboard";
+  }
+
+  void _ensureDefaultMenu(User user) {
+    if (selectedMenu.isNotEmpty) return;
+
+    final next = _pickDefaultMenu(user);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (selectedMenu.isEmpty) {
+        setState(() => selectedMenu = next);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = context.watch<AuthBloc>().state;
+
+    // ✅ HomePage hanya valid kalau AuthAuthenticated
+    if (authState is! AuthAuthenticated) {
+      return const LoginPage();
+    }
+
+    final user = authState.user;
+    _ensureDefaultMenu(user);
+
     final screenWidth = MediaQuery.of(context).size.width;
 
-    // Breakpoints responsif
+    // Breakpoints
     final bool isMobile = screenWidth < 768;
     final bool isTablet = screenWidth >= 768 && screenWidth < 1200;
-    final bool isDesktop = screenWidth >= 1200;
+
+    // Desktop "lega" (menu atas HoverMenu)
+    final bool isDesktopWide = screenWidth >= 1200;
     final bool isLargeDesktop = screenWidth >= 1600;
 
-    if (authState is! AuthAuthenticated &&
-        authState is! AuthPasswordChangeSuccess &&
-        authState is! AuthPasswordChangeFailure) {
-      return const LoginPage();
-    }
+    // ✅ Desktop/Web tapi window dikecilkan -> pakai drawer
+    final bool isCompactDesktop = _isDesktopPlatform() && screenWidth < 1200;
 
-    User? user;
-    if (authState is AuthAuthenticated) {
-      user = authState.user;
-    } else if (authState is AuthPasswordChangeSuccess) {
-      user = authState.user;
-    } else if (authState is AuthPasswordChangeFailure) {
-      user = authState.user;
-    }
-
-    if (user == null) {
-      return const LoginPage();
-    }
-
-    // Set default menu
-    if (selectedMenu.isEmpty) {
-      // For cashier role, always start with transaction menu
-      if (user.role.name.toLowerCase() == 'kasir') {
-        selectedMenu = "Penjualan Tiket";
-      } else {
-        // For other roles, use permission-based default
-        if (user.hasPermission('dashboard:view')) {
-          selectedMenu = "Dashboard";
-        } else if (user.hasPermission('report:view')) {
-          selectedMenu = "Laporan Penjualan";
-        } else if (user.hasPermission('transaction:create') ||
-            user.hasPermission('transaction:read')) {
-          selectedMenu = "Penjualan Tiket";
-        } else if (user.hasPermission('event:manage') ||
-            user.hasPermission('event_category:manage') ||
-            user.hasPermission('event_location:manage')) {
-          selectedMenu = "Management Event";
-        } else if (user.hasPermission('user:manage') ||
-            user.hasPermission('role:manage')) {
-          selectedMenu = "Hak Akses";
-        } else if (user.hasPermission('device:manage')) {
-          selectedMenu = "Device";
-        } else {
-          selectedMenu = "Dashboard";
-        }
-      }
-    }
+    // ✅ Drawer digunakan di: mobile, tablet, compact desktop
+    final bool showDrawerMenu = isMobile || isTablet || isCompactDesktop;
 
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
-        automaticallyImplyLeading: isMobile ? true : false,
+        automaticallyImplyLeading:
+            showDrawerMenu, // ✅ hamburger muncul kalau drawer aktif
         backgroundColor: Colors.white,
         elevation: isMobile ? 1 : 2,
         // ignore: deprecated_member_use
@@ -336,9 +347,11 @@ class _HomePageState extends State<HomePage> {
             SizedBox(width: isMobile ? 8 : 12),
           ],
         ),
-        actions: isDesktop
+
+        // ✅ Kalau desktop lebar, tampilkan HoverMenu
+        // ✅ Kalau desktop dikecilkan, HoverMenu hilang tapi diganti drawer (jadi menu tidak hilang)
+        actions: isDesktopWide
             ? [
-                // For cashier role, show only transaction menu
                 Flexible(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -397,33 +410,35 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
               ]
-            : (isTablet
-                  ? [
-                      if (user.hasPermission('transaction:create'))
-                        IconButton(
-                          icon: const Icon(Icons.add_shopping_cart),
-                          onPressed: () => changeMenu('Penjualan Tiket'),
-                          tooltip: 'Beli Tiket',
-                          color: Colors.orange,
-                        ),
-                      Container(
-                        margin: const EdgeInsets.only(right: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: IconButton(
-                          icon: const Icon(Icons.power_settings_new, size: 20),
-                          onPressed: () => _logout(context),
-                          tooltip: 'Logout',
-                          color: Colors.red.shade700,
-                        ),
-                      ),
-                    ]
-                  : null),
+            : [
+                // mobile/tablet/compact desktop
+                if (user.hasPermission('transaction:create'))
+                  IconButton(
+                    icon: const Icon(Icons.add_shopping_cart),
+                    onPressed: () => changeMenu('Penjualan Tiket'),
+                    tooltip: 'Beli Tiket',
+                    color: Colors.orange,
+                  ),
+                Container(
+                  margin: const EdgeInsets.only(right: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: IconButton(
+                    icon: const Icon(Icons.power_settings_new, size: 20),
+                    onPressed: () => _logout(context),
+                    tooltip: 'Logout',
+                    color: Colors.red.shade700,
+                  ),
+                ),
+              ],
+
         iconTheme: const IconThemeData(color: Colors.black),
       ),
-      drawer: !isDesktop
+
+      // ✅ Drawer aktif juga untuk desktop yang dikecilkan
+      drawer: showDrawerMenu
           ? Drawer(
               width: isMobile
                   ? MediaQuery.of(context).size.width * 0.75
@@ -431,6 +446,7 @@ class _HomePageState extends State<HomePage> {
               child: _buildDrawerContent(user),
             )
           : null,
+
       body: SafeArea(
         child: Padding(
           padding: EdgeInsets.all(isMobile ? 8 : (isTablet ? 12 : 16)),

@@ -29,7 +29,7 @@ class AuthRepository {
     final loginResponse = LoginResponse.fromJson({
       'status': map['status'] ?? 'success',
       'message': map['message'] ?? '',
-      'data': Map<String, dynamic>.from(payload as Map),
+      'data': Map<String, dynamic>.from(payload),
     });
 
     await _saveSession(loginResponse);
@@ -65,7 +65,7 @@ class AuthRepository {
     final loginResponse = LoginResponse.fromJson({
       'status': map['status'] ?? 'success',
       'message': map['message'] ?? '',
-      'data': Map<String, dynamic>.from(payload as Map),
+      'data': Map<String, dynamic>.from(payload),
     });
 
     await _saveSession(loginResponse);
@@ -91,7 +91,7 @@ class AuthRepository {
       final dynamic userJson = (map['data'] != null) ? map['data'] : map;
       if (userJson is! Map) return null;
 
-      final user = User.fromJson(Map<String, dynamic>.from(userJson as Map));
+      final user = User.fromJson(Map<String, dynamic>.from(userJson));
       await prefs.setString(_userDataKey, jsonEncode(user.toJson()));
       return user;
     } catch (_) {
@@ -108,6 +108,10 @@ class AuthRepository {
     } finally {
       await _clearSession();
     }
+  }
+
+  Future<void> forceLogoutLocal() async {
+    await _clearSession();
   }
 
   Future<User?> getCurrentUser() async {

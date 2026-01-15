@@ -13,10 +13,13 @@ class AddDevice extends DeviceEvent {
   final String name;
   final String? description;
 
-  const AddDevice({required this.name, this.description});
+  // ✅ tambah
+  final String apiKey;
+
+  const AddDevice({required this.name, this.description, required this.apiKey});
 
   @override
-  List<Object?> get props => [name, description];
+  List<Object?> get props => [name, description, apiKey];
 }
 
 class UpdateDevice extends DeviceEvent {
@@ -24,14 +27,18 @@ class UpdateDevice extends DeviceEvent {
   final String name;
   final String? description;
 
+  // ✅ tambah
+  final String apiKey;
+
   const UpdateDevice({
     required this.deviceId,
     required this.name,
     this.description,
+    required this.apiKey,
   });
 
   @override
-  List<Object?> get props => [deviceId, name, description];
+  List<Object?> get props => [deviceId, name, description, apiKey];
 }
 
 class DeleteDevice extends DeviceEvent {

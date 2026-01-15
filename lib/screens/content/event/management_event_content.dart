@@ -607,7 +607,6 @@ class _ManagementEventContentState extends State<ManagementEventContent>
       padding: const EdgeInsets.all(16.0),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isVeryWide = constraints.maxWidth > 1200;
           return Column(
             children: [
               // First row: Sort and Location filters

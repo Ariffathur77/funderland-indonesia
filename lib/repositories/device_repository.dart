@@ -4,121 +4,196 @@ import 'package:funderland_indonesia/models/device.dart';
 class DeviceRepository {
   final ApiClient _apiClient;
 
+  /// Asumsi ApiClient.baseUrl = https://domain.com/api/v1
+  /// sehingga endpoint devices jadi: "devices", "devices/8", dst.
+  ///
+  /// Jika ApiClient.baseUrl kamu ternyata sudah ".../api/v1/devices",
+  /// ubah _base menjadi "" (kosong).
+  static const String _base = '/devices';
+
   DeviceRepository({required ApiClient apiClient}) : _apiClient = apiClient;
 
+  // -----------------------
+  // Helpers
+  // -----------------------
+  String _path([String? suffix]) {
+    final s = (suffix ?? '').trim();
+    if (s.isEmpty) return _base;
+    // pastikan tidak ada leading slash
+    final clean = s.startsWith('/') ? s.substring(1) : s;
+    return '$_base/$clean';
+  }
+
+  /// Ambil `data` kalau response wrapper {success, data, message}
+  /// atau fallback kalau response langsung object/list.
+  T _unwrap<T>(dynamic response) {
+    if (response is Map<String, dynamic> && response.containsKey('data')) {
+      return response['data'] as T;
+    }
+    return response as T;
+  }
+
+  // -----------------------
+  // CRUD Devices
+  // -----------------------
   Future<List<Device>> getDevices({int? locationId, String? type}) async {
     final queryParams = <String, String>{};
     if (locationId != null) queryParams['location_id'] = locationId.toString();
-    if (type != null) queryParams['type'] = type;
+    if (type != null && type.trim().isNotEmpty)
+      queryParams['type'] = type.trim();
 
     final response = await _apiClient.get(
-      '/devices',
-      queryParameters: queryParams,
+      _path(), // "devices"
+      queryParameters: queryParams.isEmpty ? null : queryParams,
     );
-    if (response is Map<String, dynamic> && response.containsKey('data')) {
-      final data = response['data'];
+
+    try {
+      final data = _unwrap<dynamic>(response);
+
       if (data is List) {
-        return data.map((e) => Device.fromJson(e)).toList();
+        return data
+            .whereType<Map<String, dynamic>>()
+            .map((e) => Device.fromJson(e))
+            .toList();
       }
+
+      // kalau backend suatu saat balikin object tunggal, jangan crash
+      return [];
+    } catch (_) {
+      return [];
     }
-    return [];
   }
 
   Future<Device> getDeviceById(int deviceId) async {
-    final response = await _apiClient.get('/devices/$deviceId');
+    final response = await _apiClient.get(_path('$deviceId')); // "devices/8"
 
-    // Handle both direct object response and wrapped response
-    if (response is Map<String, dynamic>) {
-      if (response.containsKey('data')) {
-        return Device.fromJson(response['data']);
-      } else {
-        return Device.fromJson(response);
-      }
+    final data = _unwrap<dynamic>(response);
+
+    if (data is Map<String, dynamic>) {
+      return Device.fromJson(data);
     }
-    throw Exception('Invalid response format');
+
+    throw Exception('Invalid response format (expected object)');
   }
 
   Future<Device> createDevice({
     required String name,
     String? description,
+    String? type,
+    int? locationId,
+    bool? isActive,
+    String? apiKey,
+    Map<String, dynamic>? connectionDetails,
   }) async {
+    final body = <String, dynamic>{
+      'name': name,
+      if (description != null) 'description': description,
+      if (type != null) 'type': type,
+      if (locationId != null) 'location_id': locationId,
+      if (isActive != null) 'is_active': isActive,
+      if (apiKey != null) 'api_key': apiKey,
+      if (connectionDetails != null) 'connection_details': connectionDetails,
+    };
+
     final response = await _apiClient.post(
-      '/devices',
-      body: {'name': name, if (description != null) 'description': description},
+      _path(), // "devices"
+      body: body,
     );
 
-    // Handle both direct object response and wrapped response
-    if (response is Map<String, dynamic>) {
-      if (response.containsKey('data')) {
-        return Device.fromJson(response['data']);
-      } else {
-        return Device.fromJson(response);
-      }
+    final data = _unwrap<dynamic>(response);
+
+    if (data is Map<String, dynamic>) {
+      return Device.fromJson(data);
     }
-    throw Exception('Invalid response format');
+
+    throw Exception('Invalid response format (expected object)');
   }
 
+  /// Pakai PATCH untuk update partial (lebih fleksibel).
+  /// (Kalau mau tetap PUT, kamu bisa ganti _apiClient.patch -> put)
   Future<Device> updateDevice({
     required int deviceId,
-    required String name,
+    String? name,
     String? description,
+    String? type,
+    int? locationId,
+    bool? isActive,
+    String? apiKey,
+    Map<String, dynamic>? connectionDetails,
   }) async {
-    final response = await _apiClient.put(
-      '/devices/$deviceId',
-      body: {'name': name, if (description != null) 'description': description},
+    final body = <String, dynamic>{
+      if (name != null) 'name': name,
+      if (description != null) 'description': description,
+      if (type != null) 'type': type,
+      if (locationId != null) 'location_id': locationId,
+      if (isActive != null) 'is_active': isActive,
+      if (apiKey != null) 'api_key': apiKey,
+      if (connectionDetails != null) 'connection_details': connectionDetails,
+    };
+
+    final response = await _apiClient.patch(
+      _path('$deviceId'), // "devices/8"
+      body: body,
     );
 
-    // Handle both direct object response and wrapped response
-    if (response is Map<String, dynamic>) {
-      if (response.containsKey('data')) {
-        return Device.fromJson(response['data']);
-      } else {
-        return Device.fromJson(response);
-      }
+    final data = _unwrap<dynamic>(response);
+
+    if (data is Map<String, dynamic>) {
+      return Device.fromJson(data);
     }
-    throw Exception('Invalid response format');
+
+    throw Exception('Invalid response format (expected object)');
   }
 
   Future<void> deleteDevice(int deviceId) async {
-    await _apiClient.delete('/devices/$deviceId');
+    await _apiClient.delete(_path('$deviceId')); // "devices/8"
   }
 
-  // Printer-specific methods
+  // -----------------------
+  // Printer-specific
+  // -----------------------
+
   Future<List<Map<String, dynamic>>> scanPrinters() async {
-    final response = await _apiClient.get('/devices/scan/printers');
-    if (response is Map<String, dynamic> && response.containsKey('data')) {
-      final data = response['data'];
+    // endpoint sanic kamu: GET /api/v1/devices/scan/printers
+    final response = await _apiClient.get(_path('scan/printers'));
+
+    try {
+      final data = _unwrap<dynamic>(response);
       if (data is List) {
-        return data.map((e) => e as Map<String, dynamic>).toList();
+        return data.whereType<Map<String, dynamic>>().toList();
       }
+      return [];
+    } catch (_) {
+      return [];
     }
-    return [];
   }
 
+  /// NOTE: endpoint ini di backend kamu BELUM ada dari file device_bp yang kamu kirim.
+  /// Kalau belum ada, ini pasti 404.
+  /// Saran: hapus dulu atau ganti pakai createDevice(type:"printer") sesuai endpoint CRUD.
   Future<Device> registerPrinter({
     required String name,
     required String ipAddress,
     required int port,
     String? description,
+    String? apiKey,
+    Map<String, dynamic>? connectionDetails,
+    int? locationId,
   }) async {
-    final response = await _apiClient.post(
-      '/devices/register/printer',
-      body: {
-        'name': name,
+    // Cara yang cocok dengan backend CRUD yang kita buat:
+    // POST /api/v1/devices dengan type=printer + connection_details
+    final created = await createDevice(
+      name: name,
+      description: description,
+      type: 'printer',
+      apiKey: apiKey,
+      locationId: locationId,
+      connectionDetails: {
         'ip_address': ipAddress,
         'port': port,
-        if (description != null) 'description': description,
+        ...(connectionDetails ?? {}),
       },
     );
-
-    // Handle both direct object response and wrapped response
-    if (response is Map<String, dynamic>) {
-      if (response.containsKey('data')) {
-        return Device.fromJson(response['data']);
-      } else {
-        return Device.fromJson(response);
-      }
-    }
-    throw Exception('Invalid response format');
+    return created;
   }
 }

@@ -5,7 +5,6 @@ import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
-import 'package:shimmer/shimmer.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
