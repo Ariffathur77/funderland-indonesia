@@ -1,9 +1,9 @@
 // lib/screens/content/laporan/laporan_per_kasir_content.dart
 // ignore_for_file: file_names, deprecated_member_use
 
-import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:excel/excel.dart' as ex;
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -17,7 +17,10 @@ import 'package:funderland_indonesia/repositories/user_repository.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
 
-// timezone
+// ✅ app_responsive
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
+
+// ✅ timezone
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -34,10 +37,11 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   final _formKey = GlobalKey<FormState>();
 
   String? _selectedKasir; // wajib
-  String _selectedFormat = 'PDF'; // PDF / CSV
+  String _selectedFormat = 'PDF'; // PDF / EXCEL
   ReportDateType _reportDateType = ReportDateType.daily;
-  DateTime? _selectedDate;
-  DateTimeRange? _selectedDateRange;
+
+  DateTime? _selectedDate; // picker dianggap WIB
+  DateTimeRange? _selectedDateRange; // picker dianggap WIB
 
   List<dynamic> _users = [];
   bool _isLoading = false;
@@ -77,21 +81,19 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
             dt.millisecond,
             dt.microsecond,
           );
-
     return tz.TZDateTime.from(utc, _jakarta());
   }
+
+  tz.TZDateTime _wibNow() => _toWib(DateTime.now());
 
   String _fmtWib(DateTime dt, {String pattern = 'dd/MM/yyyy HH:mm'}) {
     return DateFormat(pattern, 'id_ID').format(_toWib(dt));
   }
 
-  tz.TZDateTime _wibNow() => _toWib(DateTime.now());
-
   @override
   void initState() {
     super.initState();
-    // init tz lebih awal biar aman
-    _jakarta();
+    _jakarta(); // init tz lebih awal
     _loadUsers();
   }
 
@@ -122,7 +124,6 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   // =========================
   List<Transaction> _filterByDate(List<Transaction> items) {
     if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      // start/end dihitung WIB (Asia/Jakarta)
       final startWib = tz.TZDateTime(
         _jakarta(),
         _selectedDate!.year,
@@ -145,13 +146,12 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         _selectedDateRange!.start.day,
       );
 
-      // end inclusive => +1 hari
       final endWib = tz.TZDateTime(
         _jakarta(),
         _selectedDateRange!.end.year,
         _selectedDateRange!.end.month,
         _selectedDateRange!.end.day,
-      ).add(const Duration(days: 1));
+      ).add(const Duration(days: 1)); // inclusive end
 
       return items.where((t) {
         final dtWib = _toWib(t.transactionDate);
@@ -163,12 +163,38 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   }
 
   // =========================
+  // PERIOD TEXT
+  // =========================
+  String _periodText() {
+    if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
+      return 'Harian: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDate!)}';
+    }
+    if (_reportDateType == ReportDateType.range && _selectedDateRange != null) {
+      return 'Periode: '
+          '${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)}'
+          ' - ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.end)}';
+    }
+    return '-';
+  }
+
+  InputDecoration _dec({String? label, String? hint}) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      isDense: true,
+      border: const OutlineInputBorder(),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+    );
+  }
+
+  // =========================
   // GENERATE
   // =========================
   Future<void> _generateReport() async {
     if (_isLoading) return;
 
-    if (!_formKey.currentState!.validate()) return;
+    final formOk = _formKey.currentState?.validate() ?? false;
+    if (!formOk) return;
 
     if (!_isDateSelected()) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -183,8 +209,6 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
 
     try {
       final bookingRepository = context.read<BookingRepository>();
-
-      // ambil semua transaksi
       final transactions = await bookingRepository.getTransactions();
 
       if (transactions.isEmpty) {
@@ -198,7 +222,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
 
       var filtered = List<Transaction>.from(transactions);
 
-      // filter kasir (exact match, lower)
+      // filter kasir exact match (lower)
       final kasirLower = _selectedKasir!.trim().toLowerCase();
       filtered = filtered.where((t) {
         final cashier = (t.cashierName ?? '').trim().toLowerCase();
@@ -240,34 +264,46 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
             (dateSummary[dayKey]!['revenue'] as int) + (t.grandTotal ?? 0);
       }
 
+      // payment breakdown
+      final paymentBreakdown = <String, Map<String, int>>{};
+      for (final t in filtered) {
+        final method = (t.paymentMethod ?? '').trim();
+        if (method.isEmpty) continue;
+        paymentBreakdown.putIfAbsent(method, () => {'count': 0, 'amount': 0});
+        paymentBreakdown[method]!['count'] =
+            (paymentBreakdown[method]!['count'] ?? 0) + 1;
+        paymentBreakdown[method]!['amount'] =
+            (paymentBreakdown[method]!['amount'] ?? 0) + (t.grandTotal ?? 0);
+      }
+
       if (_selectedFormat == 'PDF') {
         await _exportPdf(
           data: filtered,
           dateSummary: dateSummary,
+          paymentBreakdown: paymentBreakdown,
           totalTransactions: totalTransactions,
           totalRevenue: totalRevenue,
           cashierName: _selectedKasir!,
         );
       } else {
-        await _exportCsv(
+        await _exportExcel(
           data: filtered,
           dateSummary: dateSummary,
+          paymentBreakdown: paymentBreakdown,
           totalTransactions: totalTransactions,
           totalRevenue: totalRevenue,
           cashierName: _selectedKasir!,
         );
       }
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✅ ${_selectedFormat.toUpperCase()} berhasil disimpan / didownload',
-            ),
-          ),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✅ ${_selectedFormat.toUpperCase()} berhasil diunduh'),
+        ),
+      );
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('❌ Error: $e')));
@@ -277,44 +313,17 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   }
 
   // =========================
-  // PERIOD TEXT
-  // =========================
-  String _periodText() {
-    if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      return 'Harian: ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDate!)}';
-    }
-    if (_reportDateType == ReportDateType.range && _selectedDateRange != null) {
-      return 'Periode: '
-          '${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)}'
-          ' - ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.end)}';
-    }
-    return '-';
-  }
-
-  // =========================
   // EXPORT PDF (WIB)
   // =========================
   Future<void> _exportPdf({
     required List<Transaction> data,
     required Map<String, Map<String, dynamic>> dateSummary,
+    required Map<String, Map<String, int>> paymentBreakdown,
     required int totalTransactions,
     required int totalRevenue,
     required String cashierName,
   }) async {
     final pdf = pw.Document();
-
-    // payment breakdown
-    final paymentBreakdown = <String, Map<String, int>>{};
-    for (final t in data) {
-      final method = (t.paymentMethod ?? '').trim();
-      if (method.isEmpty) continue;
-
-      paymentBreakdown.putIfAbsent(method, () => {'count': 0, 'amount': 0});
-      paymentBreakdown[method]!['count'] =
-          (paymentBreakdown[method]!['count'] ?? 0) + 1;
-      paymentBreakdown[method]!['amount'] =
-          (paymentBreakdown[method]!['amount'] ?? 0) + (t.grandTotal ?? 0);
-    }
 
     pdf.addPage(
       pw.MultiPage(
@@ -342,13 +351,12 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           ),
           pw.Text(_periodText(), style: const pw.TextStyle(fontSize: 10)),
           pw.Text(
-            'Export (WIB): ${_fmtWib(DateTime.now(), pattern: 'dd/MM/yyyy HH:mm:ss')}',
+            'Export (WIB): ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(_wibNow())}',
             style: const pw.TextStyle(fontSize: 10),
           ),
           pw.Divider(),
           pw.SizedBox(height: 8),
 
-          // Ringkasan
           pw.Container(
             padding: const pw.EdgeInsets.all(10),
             decoration: pw.BoxDecoration(
@@ -366,40 +374,40 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
                   ),
                 ),
                 pw.SizedBox(height: 6),
-                _summaryRow('Total Transaksi', '$totalTransactions'),
-                _summaryRow('Total Pendapatan', _currency.format(totalRevenue)),
+                _summaryRowPdf('Total Transaksi', '$totalTransactions'),
+                _summaryRowPdf(
+                  'Total Pendapatan',
+                  _currency.format(totalRevenue),
+                ),
               ],
             ),
           ),
           pw.SizedBox(height: 12),
 
-          // Breakdown pembayaran
           if (paymentBreakdown.isNotEmpty) ...[
             pw.Text(
               'BREAKDOWN METODE PEMBAYARAN',
               style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
             ),
             pw.SizedBox(height: 6),
-            _paymentTable(paymentBreakdown),
+            _paymentTablePdf(paymentBreakdown),
             pw.SizedBox(height: 12),
           ],
 
-          // Performa harian
           pw.Text(
             'PERFORMA HARIAN',
             style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 6),
-          _dailyTable(dateSummary),
+          _dailyTablePdf(dateSummary),
           pw.SizedBox(height: 12),
 
-          // Detail transaksi
           pw.Text(
             'DETAIL TRANSAKSI',
             style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 6),
-          _transactionTable(data),
+          _transactionTablePdf(data),
         ],
       ),
     );
@@ -420,7 +428,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     );
   }
 
-  pw.Widget _summaryRow(String left, String right) {
+  pw.Widget _summaryRowPdf(String left, String right) {
     return pw.Row(
       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
       children: [
@@ -433,7 +441,25 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     );
   }
 
-  pw.Widget _paymentTable(Map<String, Map<String, int>> breakdown) {
+  pw.Widget _cellPdf(
+    String text, {
+    bool bold = false,
+    pw.TextAlign align = pw.TextAlign.left,
+  }) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(5),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(
+          fontSize: 8.5,
+          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        ),
+      ),
+    );
+  }
+
+  pw.Widget _paymentTablePdf(Map<String, Map<String, int>> breakdown) {
     final entries = breakdown.entries.toList()
       ..sort(
         (a, b) => (b.value['amount'] ?? 0).compareTo(a.value['amount'] ?? 0),
@@ -450,20 +476,19 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         pw.TableRow(
           decoration: const pw.BoxDecoration(color: PdfColors.grey300),
           children: [
-            _cell('Metode', bold: true),
-            _cell('Jumlah', bold: true, align: pw.TextAlign.center),
-            _cell('Total', bold: true, align: pw.TextAlign.right),
+            _cellPdf('Metode', bold: true),
+            _cellPdf('Jumlah', bold: true, align: pw.TextAlign.center),
+            _cellPdf('Total', bold: true, align: pw.TextAlign.right),
           ],
         ),
         ...entries.map((e) {
-          final method = e.key;
           final count = e.value['count'] ?? 0;
           final amount = e.value['amount'] ?? 0;
           return pw.TableRow(
             children: [
-              _cell(method),
-              _cell('$count', align: pw.TextAlign.center),
-              _cell(_currency.format(amount), align: pw.TextAlign.right),
+              _cellPdf(e.key),
+              _cellPdf('$count', align: pw.TextAlign.center),
+              _cellPdf(_currency.format(amount), align: pw.TextAlign.right),
             ],
           );
         }),
@@ -471,7 +496,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     );
   }
 
-  pw.Widget _dailyTable(Map<String, Map<String, dynamic>> summary) {
+  pw.Widget _dailyTablePdf(Map<String, Map<String, dynamic>> summary) {
     final entries = summary.entries.toList()
       ..sort(
         (a, b) => (a.value['date'] as DateTime).compareTo(
@@ -490,9 +515,9 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         pw.TableRow(
           decoration: const pw.BoxDecoration(color: PdfColors.grey300),
           children: [
-            _cell('Tanggal', bold: true),
-            _cell('Transaksi', bold: true, align: pw.TextAlign.center),
-            _cell('Pendapatan', bold: true, align: pw.TextAlign.right),
+            _cellPdf('Tanggal', bold: true),
+            _cellPdf('Transaksi', bold: true, align: pw.TextAlign.center),
+            _cellPdf('Pendapatan', bold: true, align: pw.TextAlign.right),
           ],
         ),
         ...entries.map((e) {
@@ -502,9 +527,9 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
 
           return pw.TableRow(
             children: [
-              _cell(DateFormat('dd/MM/yyyy', 'id_ID').format(d)),
-              _cell('$trx', align: pw.TextAlign.center),
-              _cell(_currency.format(rev), align: pw.TextAlign.right),
+              _cellPdf(DateFormat('dd/MM/yyyy', 'id_ID').format(d)),
+              _cellPdf('$trx', align: pw.TextAlign.center),
+              _cellPdf(_currency.format(rev), align: pw.TextAlign.right),
             ],
           );
         }),
@@ -512,7 +537,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     );
   }
 
-  pw.Widget _transactionTable(List<Transaction> data) {
+  pw.Widget _transactionTablePdf(List<Transaction> data) {
     final headers = [
       'No',
       'Waktu (WIB)',
@@ -526,7 +551,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       border: pw.TableBorder.all(width: 0.5),
       columnWidths: {
         0: const pw.FixedColumnWidth(22),
-        1: const pw.FixedColumnWidth(76),
+        1: const pw.FixedColumnWidth(78),
         2: const pw.FlexColumnWidth(2),
         3: const pw.FlexColumnWidth(2),
         4: const pw.FixedColumnWidth(55),
@@ -535,7 +560,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       children: [
         pw.TableRow(
           decoration: const pw.BoxDecoration(color: PdfColors.grey300),
-          children: headers.map((h) => _cell(h, bold: true)).toList(),
+          children: headers.map((h) => _cellPdf(h, bold: true)).toList(),
         ),
         ...data.asMap().entries.map((entry) {
           final i = entry.key + 1;
@@ -551,12 +576,14 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           ];
 
           return pw.TableRow(
-            children: row.asMap().entries.map((cell) {
-              return _cell(
-                cell.value,
-                align: cell.key == 0
+            children: row.asMap().entries.map((c) {
+              final idx = c.key;
+              final val = c.value;
+              return _cellPdf(
+                val,
+                align: idx == 0
                     ? pw.TextAlign.center
-                    : (cell.key == 5 ? pw.TextAlign.right : pw.TextAlign.left),
+                    : (idx == 5 ? pw.TextAlign.right : pw.TextAlign.left),
               );
             }).toList(),
           );
@@ -565,79 +592,130 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     );
   }
 
-  pw.Widget _cell(
-    String text, {
-    bool bold = false,
-    pw.TextAlign align = pw.TextAlign.left,
-  }) {
-    return pw.Padding(
-      padding: const pw.EdgeInsets.all(5),
-      child: pw.Text(
-        text,
-        textAlign: align,
-        style: pw.TextStyle(
-          fontSize: 8.5,
-          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-        ),
-      ),
-    );
-  }
-
   // =========================
-  // EXPORT CSV (WIB)
+  // EXPORT EXCEL (.xlsx)
   // =========================
-  Future<void> _exportCsv({
+  Future<void> _exportExcel({
     required List<Transaction> data,
     required Map<String, Map<String, dynamic>> dateSummary,
+    required Map<String, Map<String, int>> paymentBreakdown,
     required int totalTransactions,
     required int totalRevenue,
     required String cashierName,
   }) async {
-    final sb = StringBuffer();
+    final excel = ex.Excel.createExcel();
 
-    sb.writeln('LAPORAN PENJUALAN PER KASIR');
-    sb.writeln('Kasir,${_csv(cashierName)}');
-    sb.writeln(_csv(_periodText()));
-    sb.writeln(
-      'Export (WIB),${_csv(_fmtWib(DateTime.now(), pattern: 'dd/MM/yyyy HH:mm:ss'))}',
-    );
-    sb.writeln('Total Transaksi,$totalTransactions');
-    sb.writeln('Total Pendapatan,${_csv(_currency.format(totalRevenue))}');
-    sb.writeln('');
+    // Sheet 1: Rekap
+    final sh = excel['Rekap Kasir'];
 
-    sb.writeln('PERFORMA HARIAN');
-    sb.writeln('Tanggal,Transaksi,Pendapatan');
+    sh.appendRow([ex.TextCellValue('LAPORAN PENJUALAN PER KASIR')]);
+    sh.appendRow([ex.TextCellValue('Kasir'), ex.TextCellValue(cashierName)]);
+    sh.appendRow([
+      ex.TextCellValue('Periode'),
+      ex.TextCellValue(_periodText()),
+    ]);
+    sh.appendRow([
+      ex.TextCellValue('Export (WIB)'),
+      ex.TextCellValue(
+        DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(_wibNow()),
+      ),
+    ]);
+    sh.appendRow([ex.TextCellValue('')]);
 
-    final entries = dateSummary.entries.toList()
-      ..sort(
-        (a, b) => (a.value['date'] as DateTime).compareTo(
-          b.value['date'] as DateTime,
-        ),
-      );
+    sh.appendRow([ex.TextCellValue('RINGKASAN')]);
+    sh.appendRow([
+      ex.TextCellValue('Total Transaksi'),
+      ex.IntCellValue(totalTransactions),
+    ]);
+    sh.appendRow([
+      ex.TextCellValue('Total Pendapatan'),
+      ex.IntCellValue(totalRevenue),
+    ]);
+    sh.appendRow([ex.TextCellValue('')]);
 
-    for (final e in entries) {
-      final d = e.value['date'] as DateTime;
-      sb.writeln(
-        '${_csv(DateFormat('dd/MM/yyyy', 'id_ID').format(d))},'
-        '${e.value['transactions']},'
-        '${_csv(_currency.format(e.value['revenue']))}',
-      );
+    // Breakdown pembayaran
+    if (paymentBreakdown.isNotEmpty) {
+      final entries = paymentBreakdown.entries.toList()
+        ..sort(
+          (a, b) => (b.value['amount'] ?? 0).compareTo(a.value['amount'] ?? 0),
+        );
+
+      sh.appendRow([ex.TextCellValue('BREAKDOWN METODE PEMBAYARAN')]);
+      sh.appendRow([
+        ex.TextCellValue('Metode'),
+        ex.TextCellValue('Jumlah'),
+        ex.TextCellValue('Total'),
+      ]);
+      for (final e in entries) {
+        sh.appendRow([
+          ex.TextCellValue(e.key),
+          ex.IntCellValue(e.value['count'] ?? 0),
+          ex.IntCellValue(e.value['amount'] ?? 0),
+        ]);
+      }
+      sh.appendRow([ex.TextCellValue('')]);
     }
 
-    sb.writeln('');
-    sb.writeln('DETAIL TRANSAKSI');
-    sb.writeln('No,Waktu (WIB),Customer,Pembayaran,Status,Total');
+    // Performa harian
+    if (dateSummary.isNotEmpty) {
+      final entries = dateSummary.entries.toList()
+        ..sort(
+          (a, b) => (a.value['date'] as DateTime).compareTo(
+            b.value['date'] as DateTime,
+          ),
+        );
+
+      sh.appendRow([ex.TextCellValue('PERFORMA HARIAN')]);
+      sh.appendRow([
+        ex.TextCellValue('Tanggal'),
+        ex.TextCellValue('Transaksi'),
+        ex.TextCellValue('Pendapatan'),
+      ]);
+      for (final e in entries) {
+        final d = e.value['date'] as DateTime;
+        sh.appendRow([
+          ex.TextCellValue(DateFormat('dd/MM/yyyy', 'id_ID').format(d)),
+          ex.IntCellValue(e.value['transactions'] as int),
+          ex.IntCellValue(e.value['revenue'] as int),
+        ]);
+      }
+      sh.appendRow([ex.TextCellValue('')]);
+    }
+
+    // Sheet 2: Detail transaksi
+    final detail = excel['Detail Transaksi'];
+    detail.appendRow([
+      ex.TextCellValue('No'),
+      ex.TextCellValue('Waktu (WIB)'),
+      ex.TextCellValue('Customer'),
+      ex.TextCellValue('Pembayaran'),
+      ex.TextCellValue('Status'),
+      ex.TextCellValue('Total'),
+    ]);
 
     for (var i = 0; i < data.length; i++) {
       final t = data[i];
-      sb.writeln(
-        '${i + 1},'
-        '${_csv(_fmtWib(t.transactionDate, pattern: 'dd/MM/yy HH:mm'))},'
-        '${_csv(t.customerName ?? '-')},'
-        '${_csv(t.paymentMethod ?? '-')},'
-        '${_csv(t.paymentStatus.isEmpty ? '-' : t.paymentStatus)},'
-        '${_csv(_currency.format(t.grandTotal ?? 0))}',
+      detail.appendRow([
+        ex.IntCellValue(i + 1),
+        ex.TextCellValue(_fmtWib(t.transactionDate, pattern: 'dd/MM/yy HH:mm')),
+        ex.TextCellValue(t.customerName ?? '-'),
+        ex.TextCellValue(t.paymentMethod ?? '-'),
+        ex.TextCellValue(t.paymentStatus.isEmpty ? '-' : t.paymentStatus),
+        ex.IntCellValue(t.grandTotal ?? 0),
+      ]);
+    }
+
+    if (excel.sheets.keys.contains('Sheet1') && excel.sheets.keys.length > 1) {
+      excel.delete('Sheet1');
+    }
+
+    final bytes = excel.encode();
+    if (bytes == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('❌ Gagal membuat file Excel')),
       );
+      return;
     }
 
     final safeKasir = cashierName
@@ -646,27 +724,34 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     final baseName =
         'laporan_kasir_${safeKasir}_${DateFormat('yyyyMMdd_HHmm').format(_wibNow())}';
 
-    final bytes = utf8.encode(sb.toString());
-
     await FileSaver.instance.saveFile(
       name: baseName,
       bytes: Uint8List.fromList(bytes),
-      ext: 'csv',
-      mimeType: MimeType.csv,
+      ext: 'xlsx',
+      mimeType: MimeType.microsoftExcel,
     );
   }
-
-  String _csv(String v) => '"${v.replaceAll('"', '""')}"';
 
   // =========================
   // UI
   // =========================
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width > 800;
+    final sizes = AppSizes.of(context);
+
+    final isMobile =
+        ResponsiveHelper.isMobile(context) ||
+        ResponsiveHelper.isMobileSmall(context);
+    final isTablet = ResponsiveHelper.isTablet(context);
+    final isDesktop = ResponsiveHelper.isDesktop(context);
+
+    final double hPad = isDesktop ? 32 : (isTablet ? 24 : 16);
+    final double vPad = isMobile ? 16 : 24;
+
+    final double titleSize = isDesktop ? 28 : (isTablet ? 26 : 22);
 
     final content = SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
+      padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
       child: Form(
         key: _formKey,
         child: Column(
@@ -675,13 +760,28 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
             Text(
               'Laporan Penjualan Per Kasir',
               style: GoogleFonts.poppins(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
+                fontSize: titleSize,
+                fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 24),
-            _buildFormFields(),
-            const SizedBox(height: 32),
+            const SizedBox(height: 8),
+            Text(
+              'Pilih kasir dan tanggal/periode untuk generate laporan.',
+              style: GoogleFonts.poppins(
+                fontSize: sizes.caption,
+                color: Colors.grey[600],
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            _sectionCard(
+              sizes: sizes,
+              title: 'Filter',
+              child: _buildFormFields(isMobile: isMobile),
+            ),
+
+            const SizedBox(height: 22),
+
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -701,13 +801,20 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
                         highlightColor: Colors.grey[100]!,
                         child: const Icon(Icons.download_for_offline_outlined),
                       ),
-                label: Text(_isLoading ? 'Memuat...' : 'Download Laporan'),
+                label: Text(
+                  _isLoading ? 'Memuat...' : 'Download Laporan',
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+                ),
                 onPressed: (_isLoading || !_isDateSelected())
                     ? null
                     : _generateReport,
                 style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  textStyle: GoogleFonts.poppins(fontWeight: FontWeight.bold),
+                  padding: EdgeInsets.symmetric(vertical: isMobile ? 14 : 16),
+                  backgroundColor: Colors.blue.shade700,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(sizes.radius),
+                  ),
                 ),
               ),
             ),
@@ -723,7 +830,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           child: Card(
             elevation: 2,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(sizes.radius),
             ),
             child: content,
           ),
@@ -734,21 +841,88 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     return content;
   }
 
-  Widget _buildFormFields() {
+  Widget _sectionCard({
+    required AppSizes sizes,
+    required String title,
+    required Widget child,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      child: Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(sizes.radius),
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(sizes.radius),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: GoogleFonts.poppins(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 14),
+              child,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFormFields({required bool isMobile}) {
     final kasirExists = _users.any((u) => u.name.toString() == _selectedKasir);
+
+    final formatItems = const [
+      _FormatItem('PDF', 'PDF'),
+      _FormatItem('EXCEL', 'Excel (.xlsx)'),
+    ];
+
+    Widget dateTypeSegment() {
+      final seg = SegmentedButton<ReportDateType>(
+        segments: const [
+          ButtonSegment(value: ReportDateType.daily, label: Text('Harian')),
+          ButtonSegment(value: ReportDateType.range, label: Text('Periode')),
+        ],
+        selected: {_reportDateType},
+        onSelectionChanged: (newSelection) {
+          setState(() {
+            _reportDateType = newSelection.first;
+            _selectedDate = null;
+            _selectedDateRange = null;
+          });
+        },
+      );
+
+      if (isMobile) {
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 320),
+            child: seg,
+          ),
+        );
+      }
+      return seg;
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Pilih Kasir *',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 8),
+        // Kasir
         DropdownButtonFormField<String>(
+          isExpanded: true,
           value: kasirExists ? _selectedKasir : null,
           hint: const Text('Pilih seorang kasir'),
-          validator: (value) => (value == null || value.isEmpty)
+          validator: (value) => (value == null || value.trim().isEmpty)
               ? 'Kasir tidak boleh kosong'
               : null,
           onChanged: (value) => setState(() => _selectedKasir = value),
@@ -756,66 +930,94 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
               .map(
                 (user) => DropdownMenuItem<String>(
                   value: user.name.toString(),
-                  child: Text(user.name.toString()),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(
+                      user.name.toString(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ),
               )
               .toList(),
-          decoration: const InputDecoration(border: OutlineInputBorder()),
+          selectedItemBuilder: (context) {
+            return _users.map((user) {
+              final name = user.name.toString();
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              );
+            }).toList();
+          },
+          decoration: _dec(label: 'Pilih Kasir *'),
         ),
-        const SizedBox(height: 24),
 
-        Text(
-          'Format Laporan',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 14),
+
+        // Format
         DropdownButtonFormField<String>(
-          initialValue: _selectedFormat,
+          isExpanded: true,
+          value: _selectedFormat,
           onChanged: (value) =>
               setState(() => _selectedFormat = value ?? 'PDF'),
-          items: const ['PDF', 'CSV']
+          items: formatItems
               .map(
-                (format) =>
-                    DropdownMenuItem(value: format, child: Text(format)),
+                (it) => DropdownMenuItem<String>(
+                  value: it.value,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(
+                      it.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
               )
               .toList(),
-          decoration: const InputDecoration(border: OutlineInputBorder()),
+          selectedItemBuilder: (context) {
+            return formatItems
+                .map(
+                  (it) => Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      it.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                )
+                .toList();
+          },
+          decoration: _dec(label: 'Format Laporan'),
         ),
-        const SizedBox(height: 24),
 
+        const SizedBox(height: 14),
+
+        // Tipe tanggal
         Text(
           'Tipe Laporan Tanggal',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
         ),
-        const SizedBox(height: 8),
-        SegmentedButton<ReportDateType>(
-          segments: const [
-            ButtonSegment(value: ReportDateType.daily, label: Text('Harian')),
-            ButtonSegment(value: ReportDateType.range, label: Text('Periode')),
-          ],
-          selected: {_reportDateType},
-          onSelectionChanged: (newSelection) {
-            setState(() {
-              _reportDateType = newSelection.first;
-              _selectedDate = null;
-              _selectedDateRange = null;
-            });
-          },
-        ),
-        const SizedBox(height: 16),
-        if (_reportDateType == ReportDateType.daily)
-          _buildDatePicker('Pilih Tanggal')
-        else
-          _buildDatePicker('Pilih Range Tanggal'),
+        const SizedBox(height: 10),
+        dateTypeSegment(),
+        const SizedBox(height: 12),
+
+        // Picker tanggal/range
+        _buildDatePickerUi(),
       ],
     );
   }
 
-  Widget _buildDatePicker(String label) {
-    String text = 'Belum dipilih';
+  Widget _buildDatePickerUi() {
+    String placeholderText = 'Belum dipilih';
 
     if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      text = DateFormat('d MMMM yyyy', 'id_ID').format(_selectedDate!);
+      placeholderText = DateFormat(
+        'd MMMM yyyy',
+        'id_ID',
+      ).format(_selectedDate!);
     } else if (_reportDateType == ReportDateType.range &&
         _selectedDateRange != null) {
       final start = DateFormat(
@@ -826,73 +1028,56 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         'd MMM yyyy',
         'id_ID',
       ).format(_selectedDateRange!.end);
-      text = '$start - $end';
+      placeholderText = '$start - $end';
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        InkWell(
-          onTap: () async {
-            if (_reportDateType == ReportDateType.daily) {
-              final date = await showDatePicker(
-                context: context,
-                initialDate: _selectedDate ?? DateTime.now(),
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2100),
-              );
-              if (date != null) {
-                setState(() {
-                  _selectedDate = date;
-                  _selectedDateRange = null;
-                });
-              }
-            } else {
-              final range = await showDateRangePicker(
-                context: context,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2100),
-                initialDateRange:
-                    _selectedDateRange ??
-                    DateTimeRange(
-                      start: DateTime.now().subtract(const Duration(days: 30)),
-                      end: DateTime.now(),
-                    ),
-              );
-              if (range != null) {
-                setState(() {
-                  _selectedDateRange = range;
-                  _selectedDate = null;
-                });
-              }
-            }
-          },
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.grey[400]!),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: const Icon(
-                    Icons.calendar_today,
-                    color: Colors.grey,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(child: Text(text)),
-              ],
-            ),
-          ),
+    return InkWell(
+      onTap: () async {
+        if (_reportDateType == ReportDateType.daily) {
+          final date = await showDatePicker(
+            context: context,
+            initialDate: _selectedDate ?? DateTime.now(),
+            firstDate: DateTime(2020),
+            lastDate: DateTime.now(),
+          );
+          if (date != null) setState(() => _selectedDate = date);
+        } else {
+          final range = await showDateRangePicker(
+            context: context,
+            firstDate: DateTime(2020),
+            lastDate: DateTime.now(),
+            initialDateRange: _selectedDateRange,
+          );
+          if (range != null) setState(() => _selectedDateRange = range);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey.shade400),
+          borderRadius: BorderRadius.circular(10),
         ),
-      ],
+        child: Row(
+          children: [
+            const Icon(Icons.calendar_today, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                placeholderText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
+}
+
+class _FormatItem {
+  final String value;
+  final String label;
+  const _FormatItem(this.value, this.label);
 }

@@ -1,19 +1,23 @@
 // lib/screens/content/pengaturan_content.dart
 import 'dart:convert';
-import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart' as fbp;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:responsive_builder/responsive_builder.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/bloc/printer/printer_bloc.dart';
 import 'package:funderland_indonesia/repositories/printer_repository.dart';
 import 'package:funderland_indonesia/widgets/printer_status_widget.dart';
+
+// ✅ app_responsive (JANGAN DIUBAH)
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
 
 enum PrinterType { usb, bluetooth }
 
@@ -27,8 +31,7 @@ class PengaturanContent extends StatefulWidget {
 class _PengaturanContentState extends State<PengaturanContent> {
   PrinterType _selectedPrinterType = PrinterType.usb;
 
-  // ✅ Controllers tetap ada (biar logic & saved config lama tidak rusak),
-  // tapi UI input yang kamu kotakin merah sudah DIHAPUS.
+  // Tetap dipertahankan (backward compatibility config lama)
   final _vendorIdController = TextEditingController();
   final _productIdController = TextEditingController();
   final _apiKeyController = TextEditingController();
@@ -49,13 +52,15 @@ class _PengaturanContentState extends State<PengaturanContent> {
   late final PrinterBloc _printerBloc;
   late final ApiClient _apiClient;
 
-  // UI busy flag
   bool _busyScanUsb = false;
   bool _busyScanBackend = false;
   bool _busyRegister = false;
   bool _busyResolve = false;
   bool _busyTest = false;
   bool _busyStatus = false;
+
+  // ✅ FIX: track last busy action supaya status tidak nyangkut "Scanning..."
+  PrinterBusyAction? _lastBusyAction;
 
   @override
   void initState() {
@@ -67,9 +72,8 @@ class _PengaturanContentState extends State<PengaturanContent> {
     );
 
     _loadSavedPrinterConfig().then((_) {
-      _printerBloc.add(LoadPrinterConfig());
+      _printerBloc.add(const LoadPrinterConfig());
 
-      // kalau sudah ada apiKey tapi selectedPrinter belum punya id -> resolve
       final apiKey = _apiKeyController.text.trim();
       final id = _toIntOrNull(
         _selectedPrinter?['device_id'] ?? _selectedPrinter?['id'],
@@ -102,8 +106,18 @@ class _PengaturanContentState extends State<PengaturanContent> {
     return null;
   }
 
-  bool _isDesktop() =>
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  bool _isDesktopPlatform() {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS;
+  }
+
+  bool _isMobilePlatform() {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+  }
 
   void _showSnack(String title, String message, ContentType type) {
     if (!mounted) return;
@@ -121,9 +135,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
     );
   }
 
-  // AUTO SELECT PRINTER:
-  // 1) kalau ada registered -> pilih yang cocok nama dari apiKey, kalau tidak ada -> pilih registered pertama
-  // 2) fallback: match name dari apiKey
   void _autoSelectByApiKey(List<Map<String, dynamic>> printers) {
     if (printers.isEmpty) return;
 
@@ -159,43 +170,45 @@ class _PengaturanContentState extends State<PengaturanContent> {
 
   void _setBusyFromAction(PrinterBusyAction action, bool v) {
     setState(() {
+      _lastBusyAction = action; // ✅ track last action
       switch (action) {
         case PrinterBusyAction.scanningUsb:
           _busyScanUsb = v;
           if (v) _usbStatus = 'Scanning...';
           break;
-
         case PrinterBusyAction.scanningBackend:
           _busyScanBackend = v;
           break;
-
         case PrinterBusyAction.scanningBluetooth:
           _isScanning = v;
           break;
-
         case PrinterBusyAction.registering:
           _busyRegister = v;
           break;
-
         case PrinterBusyAction.resolvingDevice:
           _busyResolve = v;
           break;
-
         case PrinterBusyAction.testing:
           _busyTest = v;
           break;
-
         case PrinterBusyAction.fetchingStatus:
           _busyStatus = v;
           break;
-
         case PrinterBusyAction.loadingConfig:
-          break;
-
         case PrinterBusyAction.connectingBluetooth:
           break;
       }
     });
+  }
+
+  // ✅ FIX: jika backend linux / scan not supported -> treat as "info", bukan error merah
+  bool _isNotSupportedMessage(String msg) {
+    final m = msg.toLowerCase();
+    return m.contains('not supported') ||
+        m.contains('bukan windows') ||
+        m.contains('server ini bukan windows') ||
+        (m.contains('scan printer') && m.contains('tidak tersedia')) ||
+        (m.contains('tidak didukung') && m.contains('platform'));
   }
 
   void _resetAllBusy() {
@@ -206,7 +219,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
       _busyResolve = false;
       _busyTest = false;
       _busyStatus = false;
-
       _isScanning = false;
     });
   }
@@ -277,7 +289,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
   void _selectAndFillPrinter(Map<String, dynamic> printer) {
     setState(() => _selectedPrinter = printer);
 
-    // kalau scan item sudah di-annotate, isi api_key otomatis kalau manual kosong
     final reg = printer['registered'] == true;
     final apiKeyFromScan = (printer['api_key'] ?? '').toString().trim();
     if (reg &&
@@ -298,7 +309,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
       _savePrinterConfig();
     }
 
-    // kalau belum ada device id tapi apiKey ada -> resolve
     final apiKey = _apiKeyController.text.trim();
     final id = _toIntOrNull(printer['device_id'] ?? printer['id']);
     if (id == null && apiKey.isNotEmpty) {
@@ -306,21 +316,12 @@ class _PengaturanContentState extends State<PengaturanContent> {
     }
   }
 
+  // ✅ Dua tombol sama-sama jalan (scan dari backend)
   void _startScanUsb() {
-    if (!_isDesktop()) {
-      _showSnack(
-        'Info',
-        'Scan USB hanya tersedia di desktop',
-        ContentType.help,
-      );
-      return;
-    }
-
     setState(() {
       _usbPrinters = [];
       _usbStatus = 'Scanning...';
     });
-
     _printerBloc.add(ScanUSBPrinters(locationId: _selectedLocationId));
   }
 
@@ -334,6 +335,23 @@ class _PengaturanContentState extends State<PengaturanContent> {
   // =========================
   @override
   Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+    final isMobile = ResponsiveHelper.isMobile(context) || isMobileSmall;
+    final isTablet = ResponsiveHelper.isTablet(context);
+    final isDesktop = ResponsiveHelper.isDesktop(context);
+
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final double pad = sizes.hPadding;
+    final double gap = sizes.gapMd;
+    final double gapLg = sizes.gapLg;
+
+    final double maxWidth = isDesktop
+        ? 1100
+        : (isTablet ? 900 : double.infinity);
+
     return BlocProvider.value(
       value: _printerBloc,
       child: BlocListener<PrinterBloc, PrinterState>(
@@ -343,6 +361,46 @@ class _PengaturanContentState extends State<PengaturanContent> {
             return;
           }
 
+          // ✅ FIX: HANDLE ERROR DULU SEBELUM reset busy, biar status tidak nyangkut
+          if (state is PrinterError) {
+            final msg = state.error.toString();
+
+            // stop all busy flags
+            _resetAllBusy();
+
+            // kalau error not supported -> jangan merah, jadikan "help" & status normal
+            if (_isNotSupportedMessage(msg)) {
+              setState(() {
+                if (_lastBusyAction == PrinterBusyAction.scanningUsb) {
+                  _usbStatus = 'No device found';
+                  _usbPrinters = [];
+                }
+                if (_lastBusyAction == PrinterBusyAction.scanningBackend) {
+                  _backendPrinters = [];
+                }
+              });
+
+              _showSnack(
+                'Info',
+                'Server ini bukan Windows / platform tidak mendukung scan printer dari SERVER.\n'
+                    'Kalau mau bisa scan & print, jalankan backend/agent di PC Windows kasir.',
+                ContentType.help,
+              );
+              return;
+            }
+
+            // error beneran -> merah
+            setState(() {
+              if (_lastBusyAction == PrinterBusyAction.scanningUsb) {
+                _usbStatus = 'Disconnected';
+              }
+            });
+
+            _showSnack('Error', msg, ContentType.failure);
+            return;
+          }
+
+          // selain error -> aman reset busy
           _resetAllBusy();
 
           if (state is PrinterConfigLoaded) {
@@ -381,7 +439,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
             _showSnack(
               'USB Printers',
               _usbPrinters.isEmpty
-                  ? 'USB printer tidak ditemukan'
+                  ? 'USB printer tidak ditemukan (atau server tidak mendukung scan).'
                   : 'Ditemukan ${_usbPrinters.length} printer USB',
               _usbPrinters.isEmpty ? ContentType.help : ContentType.success,
             );
@@ -395,7 +453,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
             _showSnack(
               'Backend Printers',
               _backendPrinters.isEmpty
-                  ? 'Printer backend tidak ditemukan'
+                  ? 'Printer tidak ditemukan (atau server tidak mendukung scan).'
                   : 'Ditemukan ${_backendPrinters.length} printer',
               _backendPrinters.isEmpty ? ContentType.help : ContentType.success,
             );
@@ -441,18 +499,19 @@ class _PengaturanContentState extends State<PengaturanContent> {
             final hint = (s['hint'] ?? '').toString();
 
             String statusMessage;
-            if (paper == 'OK')
+            if (paper == 'OK') {
               statusMessage = 'OK (Printer siap)';
-            else if (paper == 'OFFLINE')
+            } else if (paper == 'OFFLINE') {
               statusMessage = 'OFFLINE (Printer tidak terhubung)';
-            else if (paper == 'PAPER_OUT')
+            } else if (paper == 'PAPER_OUT') {
               statusMessage = 'PAPER_OUT (Kertas habis)';
-            else if (paper == 'PAUSED')
+            } else if (paper == 'PAUSED') {
               statusMessage = 'PAUSED (Printer pause)';
-            else if (paper == 'ERROR')
+            } else if (paper == 'ERROR') {
               statusMessage = 'ERROR (Ada masalah printer)';
-            else
+            } else {
               statusMessage = 'Status: $paper';
+            }
 
             _showSnack(
               'Status Printer',
@@ -469,95 +528,128 @@ class _PengaturanContentState extends State<PengaturanContent> {
             );
           }
 
-          if (state is PrinterError) {
+          if (state is BluetoothDevicesScanned) {
             setState(() {
-              _isScanning = false;
-              if (_busyScanUsb) _usbStatus = 'Error';
+              _bluetoothDevices = state.devices
+                  .whereType<fbp.BluetoothDevice>()
+                  .toList();
             });
-            _showSnack('Error', state.error, ContentType.failure);
           }
         },
-        child: ScreenTypeLayout.builder(
-          mobile: (context) => _buildSettingsContent(context, isMobile: true),
-          tablet: (context) => _buildSettingsContent(context, isTablet: true),
-          desktop: (context) => _buildSettingsContent(context, isDesktop: true),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                pad,
+                isMobile ? 16 : 20,
+                pad,
+                isMobile ? 24 : 28,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Pengaturan',
+                    style: GoogleFonts.poppins(
+                      fontSize: isMobile ? 22 : (isTablet ? 24 : 26),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  SizedBox(height: gap),
+                  Text(
+                    'Pengaturan Printer',
+                    style: GoogleFonts.poppins(
+                      fontSize: isMobile ? 16 : 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  SizedBox(height: isMobile ? 10 : 12),
+                  Divider(height: isMobile ? 16 : 22),
+                  SegmentedButton<PrinterType>(
+                    segments: const [
+                      ButtonSegment(
+                        value: PrinterType.usb,
+                        label: Text('Printer USB'),
+                        icon: Icon(Icons.usb),
+                      ),
+                      ButtonSegment(
+                        value: PrinterType.bluetooth,
+                        label: Text('Printer Bluetooth'),
+                        icon: Icon(Icons.bluetooth),
+                      ),
+                    ],
+                    selected: {_selectedPrinterType},
+                    onSelectionChanged: (s) {
+                      setState(() => _selectedPrinterType = s.first);
+                      _savePrinterConfig();
+                    },
+                  ),
+                  SizedBox(height: gapLg),
+                  if (_selectedPrinterType == PrinterType.usb)
+                    _buildUsbSettings(
+                      isMobile: isMobile,
+                      sizes: sizes,
+                      theme: theme,
+                      cs: cs,
+                    )
+                  else
+                    _buildBluetoothSettings(isMobile: isMobile, sizes: sizes),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildSettingsContent(
-    BuildContext context, {
-    bool isMobile = false,
-    bool isTablet = false,
-    bool isDesktop = false,
+  // =========================
+  // USB SETTINGS
+  // =========================
+  Widget _buildUsbSettings({
+    required bool isMobile,
+    required AppSizes sizes,
+    required ThemeData theme,
+    required ColorScheme cs,
   }) {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(isMobile ? 16.0 : (isTablet ? 20.0 : 24.0)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Pengaturan',
-            style: GoogleFonts.poppins(
-              fontSize: isMobile ? 24 : (isTablet ? 26 : 28),
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          SizedBox(height: isMobile ? 16 : 24),
-          Text(
-            'Pengaturan Printer',
-            style: GoogleFonts.poppins(
-              fontSize: isMobile ? 18 : 20,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          Divider(height: isMobile ? 16 : 24),
-          SegmentedButton<PrinterType>(
-            segments: const [
-              ButtonSegment(
-                value: PrinterType.usb,
-                label: Text('Printer USB'),
-                icon: Icon(Icons.usb),
-              ),
-              ButtonSegment(
-                value: PrinterType.bluetooth,
-                label: Text('Printer Bluetooth'),
-                icon: Icon(Icons.bluetooth),
-              ),
-            ],
-            selected: {_selectedPrinterType},
-            onSelectionChanged: (s) {
-              setState(() => _selectedPrinterType = s.first);
-              _savePrinterConfig();
-            },
-          ),
-          SizedBox(height: isMobile ? 16 : 24),
-          if (_selectedPrinterType == PrinterType.usb)
-            _buildUsbSettings(isMobile: isMobile)
-          else
-            _buildBluetoothSettings(isMobile: isMobile),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildUsbSettings({required bool isMobile}) {
-    final isDesktop = _isDesktop();
+    final double gap = sizes.gapMd;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ✅ HAPUS BLOK INPUT MERAH:
-        // - USB Vendor ID
-        // - USB Product ID
-        // - API Key (Manual)
-        // (inputnya sudah dihilangkan sesuai permintaan)
+        if (kIsWeb)
+          Container(
+            padding: EdgeInsets.all(sizes.cardPadding),
+            decoration: BoxDecoration(
+              color: Colors.orange.shade50,
+              borderRadius: BorderRadius.circular(sizes.radius),
+              border: Border.all(color: Colors.orange.shade200),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, color: Colors.orange.shade700),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Kamu sedang membuka Web. Scan di halaman ini mengambil data dari SERVER. '
+                    'Kalau server bukan Windows / tidak terhubung printer, hasilnya bisa kosong.',
+                    style: GoogleFonts.poppins(
+                      fontSize: sizes.body,
+                      color: Colors.orange.shade700,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        SizedBox(height: gap),
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.all(sizes.cardPadding),
           decoration: BoxDecoration(
             color: Colors.blue.shade50,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(sizes.radius),
             border: Border.all(color: Colors.blue.shade200),
           ),
           child: Row(
@@ -568,16 +660,16 @@ class _PengaturanContentState extends State<PengaturanContent> {
                 child: Text(
                   'Status USB: $_usbStatus',
                   style: GoogleFonts.poppins(
-                    fontSize: 13,
+                    fontSize: sizes.body,
                     color: Colors.blue.shade700,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: gap),
         Wrap(
           spacing: 10,
           runSpacing: 10,
@@ -591,7 +683,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
                     )
                   : const Icon(Icons.usb),
               label: Text(_busyScanUsb ? 'Scanning...' : 'Scan USB Printers'),
-              onPressed: (!isDesktop || _busyScanUsb || _busyScanBackend)
+              onPressed: (_busyScanUsb || _busyScanBackend)
                   ? null
                   : _startScanUsb,
             ),
@@ -612,22 +704,22 @@ class _PengaturanContentState extends State<PengaturanContent> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: gap),
         if (_usbPrinters.isNotEmpty) ...[
-          _buildUsbPrintersList(isMobile: isMobile),
-          const SizedBox(height: 14),
+          _buildUsbPrintersList(isMobile: isMobile, sizes: sizes),
+          SizedBox(height: gap),
         ],
         if (_backendPrinters.isNotEmpty) ...[
-          _buildBackendPrintersList(isMobile: isMobile),
-          const SizedBox(height: 14),
+          _buildBackendPrintersList(isMobile: isMobile, sizes: sizes),
+          SizedBox(height: gap),
         ],
         if (_selectedPrinter != null)
-          _buildSelectedPrinterCard(isMobile: isMobile),
+          _buildSelectedPrinterCard(isMobile: isMobile, sizes: sizes),
       ],
     );
   }
 
-  Widget _badgeRegistered() {
+  Widget _badgeRegistered(AppSizes sizes) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
@@ -638,7 +730,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
       child: Text(
         'Sudah masuk',
         style: GoogleFonts.poppins(
-          fontSize: 11,
+          fontSize: sizes.caption,
           color: Colors.green.shade700,
           fontWeight: FontWeight.w600,
         ),
@@ -646,17 +738,25 @@ class _PengaturanContentState extends State<PengaturanContent> {
     );
   }
 
-  Widget _buildUsbPrintersList({required bool isMobile}) {
+  Widget _buildUsbPrintersList({
+    required bool isMobile,
+    required AppSizes sizes,
+  }) {
+    final double maxH = isMobile ? 220 : 280;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'USB Printers (Scan Result):',
-          style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600),
+          style: GoogleFonts.poppins(
+            fontSize: sizes.body,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         const SizedBox(height: 8),
         Container(
-          constraints: BoxConstraints(maxHeight: isMobile ? 220 : 280),
+          constraints: BoxConstraints(maxHeight: maxH),
           child: ListView.builder(
             shrinkWrap: true,
             itemCount: _usbPrinters.length,
@@ -680,7 +780,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
                       Expanded(
                         child: Text((printer['name'] ?? '-').toString()),
                       ),
-                      if (isRegistered) _badgeRegistered(),
+                      if (isRegistered) _badgeRegistered(sizes),
                     ],
                   ),
                   subtitle: Text(
@@ -710,17 +810,25 @@ class _PengaturanContentState extends State<PengaturanContent> {
     );
   }
 
-  Widget _buildBackendPrintersList({required bool isMobile}) {
+  Widget _buildBackendPrintersList({
+    required bool isMobile,
+    required AppSizes sizes,
+  }) {
+    final double maxH = isMobile ? 220 : 280;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Printer (Scan Result):',
-          style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600),
+          style: GoogleFonts.poppins(
+            fontSize: sizes.body,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         const SizedBox(height: 8),
         Container(
-          constraints: BoxConstraints(maxHeight: isMobile ? 220 : 280),
+          constraints: BoxConstraints(maxHeight: maxH),
           child: ListView.builder(
             shrinkWrap: true,
             itemCount: _backendPrinters.length,
@@ -744,7 +852,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
                       Expanded(
                         child: Text((printer['name'] ?? '-').toString()),
                       ),
-                      if (isRegistered) _badgeRegistered(),
+                      if (isRegistered) _badgeRegistered(sizes),
                     ],
                   ),
                   subtitle: Text(
@@ -765,9 +873,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
                             (isRegistered || _busyRegister || _busyResolve)
                             ? null
                             : () {
-                                // ✅ Karena field manual dihapus, api key diambil dari:
-                                // 1) scan result (printer['api_key'])
-                                // 2) saved config (_apiKeyController) kalau sebelumnya sudah tersimpan
                                 final apiKeyFromScan =
                                     (printer['api_key'] ?? '')
                                         .toString()
@@ -788,7 +893,6 @@ class _PengaturanContentState extends State<PengaturanContent> {
                                   return;
                                 }
 
-                                // simpan supaya resolve & flow lain tetap jalan
                                 _apiKeyController.text = apiKeyUse
                                     .toUpperCase();
                                 _savePrinterConfig();
@@ -828,16 +932,19 @@ class _PengaturanContentState extends State<PengaturanContent> {
     );
   }
 
-  Widget _buildSelectedPrinterCard({required bool isMobile}) {
+  Widget _buildSelectedPrinterCard({
+    required bool isMobile,
+    required AppSizes sizes,
+  }) {
     final p = _selectedPrinter!;
     final type = (p['type'] ?? '').toString();
     final deviceId = _toIntOrNull(p['device_id'] ?? p['id']);
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(sizes.cardPadding),
       decoration: BoxDecoration(
         color: Colors.blue.shade50,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(sizes.radius),
         border: Border.all(color: Colors.blue.shade200),
       ),
       child: Column(
@@ -846,8 +953,8 @@ class _PengaturanContentState extends State<PengaturanContent> {
           Text(
             'Printer Terpilih: ${(p['name'] ?? '-')}',
             style: GoogleFonts.poppins(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
+              fontSize: sizes.body,
+              fontWeight: FontWeight.w700,
               color: Colors.blue.shade800,
             ),
           ),
@@ -855,7 +962,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
           Text(
             'Type: $type | Status: ${(p['status'] ?? 'Unknown')}',
             style: GoogleFonts.poppins(
-              fontSize: 12,
+              fontSize: sizes.caption,
               color: Colors.blue.shade700,
             ),
           ),
@@ -864,7 +971,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
             Text(
               'Device ID: $deviceId',
               style: GoogleFonts.poppins(
-                fontSize: 12,
+                fontSize: sizes.caption,
                 color: Colors.blue.shade700,
               ),
             ),
@@ -934,20 +1041,29 @@ class _PengaturanContentState extends State<PengaturanContent> {
     );
   }
 
-  Widget _buildBluetoothSettings({required bool isMobile}) {
-    final isMobilePlatform = Platform.isAndroid || Platform.isIOS;
+  // =========================
+  // BLUETOOTH SETTINGS
+  // =========================
+  Widget _buildBluetoothSettings({
+    required bool isMobile,
+    required AppSizes sizes,
+  }) {
+    final isMobilePlatform = _isMobilePlatform();
 
     if (!isMobilePlatform) {
       return Container(
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.all(sizes.cardPadding),
         decoration: BoxDecoration(
           color: Colors.blue.shade50,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(sizes.radius),
           border: Border.all(color: Colors.blue.shade200),
         ),
         child: Text(
-          'Bluetooth printing hanya tersedia di Android/iOS. Untuk desktop, gunakan USB.',
-          style: GoogleFonts.poppins(fontSize: 13, color: Colors.blue.shade700),
+          'Bluetooth printing hanya tersedia di Android/iOS. Untuk desktop/web, gunakan USB/Backend.',
+          style: GoogleFonts.poppins(
+            fontSize: sizes.body,
+            color: Colors.blue.shade700,
+          ),
         ),
       );
     }
@@ -966,7 +1082,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
           label: Text(_isScanning ? 'Scanning...' : 'Scan Perangkat Bluetooth'),
           onPressed: () {
             setState(() => _isScanning = true);
-            _printerBloc.add(ScanBluetoothDevices());
+            _printerBloc.add(const ScanBluetoothDevices());
           },
         ),
         const SizedBox(height: 12),
@@ -987,9 +1103,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
   Future<void> _connectToDevice(fbp.BluetoothDevice device) async {
     try {
       await device.connect(timeout: const Duration(seconds: 10));
-      setState(() {
-        _isScanning = false;
-      });
+      setState(() => _isScanning = false);
       _showSnack(
         'Terhubung',
         'Connected to ${device.platformName}',

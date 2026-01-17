@@ -1,3 +1,4 @@
+// lib/screens/content/transaksi/sales_detail_screen.dart
 // ignore_for_file: deprecated_member_use
 
 import 'dart:io';
@@ -17,11 +18,29 @@ import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart
 import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:funderland_indonesia/repositories/customer_auth_repository.dart';
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart' as path_provider;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+
+// ==========================
+// WIB HELPERS (konsisten)
+// ==========================
+DateTime toWib(DateTime dt) {
+  if (dt.isUtc) {
+    return dt.toLocal().toWibAssumeLocal();
+  }
+  return dt.toWibAssumeLocal();
+}
+
+extension _WibExt on DateTime {
+  DateTime toWibAssumeLocal() {
+    final utc = isUtc ? this : toUtc();
+    return utc.add(const Duration(hours: 7));
+  }
+}
 
 class SalesDetailScreen extends StatefulWidget {
   final String salesId;
@@ -57,13 +76,11 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   }
 
   // =========================
-  // DEVICE BREAKPOINT
+  // RESPONSIVE
   // =========================
-  ({bool isDesktop, bool isTablet}) _device(BuildContext context) {
-    final w = MediaQuery.of(context).size.width;
-    final isDesktop = w >= 1024;
-    final isTablet = w >= 768 && w < 1024;
-    return (isDesktop: isDesktop, isTablet: isTablet);
+  bool _isDesktopLike(BuildContext context) {
+    final device = ResponsiveHelper.deviceSize(context);
+    return device == DeviceSize.desktop || device == DeviceSize.tablet;
   }
 
   // =========================
@@ -100,26 +117,23 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           );
         }
       } catch (_) {
-        // diam saja
+        // ignore
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final d = _device(context);
-    final isDesktop = d.isDesktop;
-    final isTablet = d.isTablet;
+    final isDesktop = _isDesktopLike(context);
 
     return Scaffold(
-      // ✅ AppBar selalu ada, jadi MOBILE juga punya tombol kembali
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: const Text('Detail Transaksi'),
-        centerTitle: !(isDesktop || isTablet),
+        centerTitle: !isDesktop,
       ),
       body: MultiBlocListener(
         listeners: [
@@ -211,9 +225,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     BuildContext context,
     CustomerTransaction tx,
   ) {
-    final d = _device(context);
-    final isDesktop = d.isDesktop;
-    final isTablet = d.isTablet;
+    final isDesktop = _isDesktopLike(context);
 
     final tickets = tx.allTickets;
     final status = tx.paymentStatus;
@@ -227,7 +239,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     return _baseScaffold(
       context,
       isDesktop: isDesktop,
-      isTablet: isTablet,
       onShareQr: canShareQr ? () => _shareCustomerQRTicketsAsImages(tx) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,9 +246,8 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           _cardHeaderInfo(
             context,
             isDesktop: isDesktop,
-            isTablet: isTablet,
             orderId: (tx.orderId ?? tx.id).toString(),
-            transactionDateText: _dateFmt.format(tx.transactionDate),
+            transactionDateText: _dateFmt.format(toWib(tx.transactionDate)),
             customerName: tx.displayCustomerName,
             customerPhone: tx.phoneNumber,
             cashierName: tx.displayCashierName,
@@ -246,7 +256,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                 ? tx.paymentMethod!.trim()
                 : 'N/A',
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           _cardEventInfo(
             context,
             isDesktop: isDesktop,
@@ -260,14 +270,9 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             totalHargaText: _currency.format(total),
             totalTiketText: tickets.length.toString(),
           ),
-          const SizedBox(height: 24),
-          _cardQrOrInfo(
-            context,
-            isDesktop: isDesktop,
-            isTablet: isTablet,
-            tickets: tickets,
-          ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
+          _cardQrOrInfo(context, isDesktop: isDesktop, tickets: tickets),
+          const SizedBox(height: 16),
           if (_isPaid(status)) _sendAllQrToWhatsAppButton(context, tx),
           const SizedBox(height: 12),
           Center(
@@ -372,9 +377,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   // STAFF VIEW (fallback)
   // =========================================================
   Widget _buildDetailFromStaff(BuildContext context, Transaction tx) {
-    final d = _device(context);
-    final isDesktop = d.isDesktop;
-    final isTablet = d.isTablet;
+    final isDesktop = _isDesktopLike(context);
 
     final status = tx.paymentStatus;
     final total = tx.grandTotal ?? 0;
@@ -388,7 +391,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     return _baseScaffold(
       context,
       isDesktop: isDesktop,
-      isTablet: isTablet,
       onShareQr: canShareQr ? () => _shareStaffTicketsAsImages(tx) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -396,9 +398,8 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           _cardHeaderInfo(
             context,
             isDesktop: isDesktop,
-            isTablet: isTablet,
             orderId: (tx.orderId ?? tx.id),
-            transactionDateText: _dateFmt.format(tx.transactionDate),
+            transactionDateText: _dateFmt.format(toWib(tx.transactionDate)),
             customerName: (tx.customerName ?? '-'),
             customerPhone: (tx.customerPhone ?? '-'),
             cashierName: (tx.cashierName ?? '-'),
@@ -407,7 +408,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                 ? tx.paymentMethod!.trim()
                 : 'N/A',
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           _cardEventInfo(
             context,
             isDesktop: isDesktop,
@@ -421,15 +422,10 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             totalHargaText: _currency.format(total),
             totalTiketText: tx.totalTicketCount.toString(),
           ),
-          const SizedBox(height: 24),
-          _cardQrOrInfo(
-            context,
-            isDesktop: isDesktop,
-            isTablet: isTablet,
-            tickets: tickets,
-          ),
+          const SizedBox(height: 16),
+          _cardQrOrInfo(context, isDesktop: isDesktop, tickets: tickets),
           const SizedBox(height: 12),
-          Center(child: Image.network(Gambar.logo, height: 40)),
+          Center(child: CachedNetworkImage(imageUrl: Gambar.logo, height: 40)),
         ],
       ),
     );
@@ -441,35 +437,51 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   Widget _baseScaffold(
     BuildContext context, {
     required bool isDesktop,
-    required bool isTablet,
     required Widget child,
     VoidCallback? onShareQr,
   }) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final padH = switch (device) {
+      DeviceSize.desktop => 34.0,
+      DeviceSize.tablet => 26.0,
+      DeviceSize.mobile => 16.0,
+      DeviceSize.mobileSmall => 14.0,
+    };
+
+    final padV = switch (device) {
+      DeviceSize.desktop => 28.0,
+      DeviceSize.tablet => 22.0,
+      DeviceSize.mobile => 16.0,
+      DeviceSize.mobileSmall => 14.0,
+    };
+
     final bottomPad = onShareQr != null ? 110.0 : 24.0;
 
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [Colors.grey.shade50, Colors.white, Colors.grey.shade50],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+          colors: [
+            Theme.of(context).colorScheme.primary.withOpacity(0.05),
+            Colors.white,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
       ),
       child: Stack(
         children: [
           SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              isDesktop ? 32 : 16,
-              isDesktop ? 32 : 16,
-              isDesktop ? 32 : 16,
-              bottomPad,
+            padding: EdgeInsets.fromLTRB(padH, padV, padH, bottomPad),
+            child: SizedBox(
+              width: double.infinity, // ✅ full container
+              child: child,
             ),
-            child: child,
           ),
           if (onShareQr != null)
             Positioned(
-              right: isDesktop ? 32 : 16,
-              bottom: isDesktop ? 32 : 16,
+              right: padH,
+              bottom: padV,
               child: FloatingActionButton.extended(
                 onPressed: onShareQr,
                 icon: const Icon(Icons.share),
@@ -482,12 +494,11 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   }
 
   // =========================================================
-  // CARDS
+  // CARDS (FULL + RATA KIRI)
   // =========================================================
   Widget _cardHeaderInfo(
     BuildContext context, {
     required bool isDesktop,
-    required bool isTablet,
     required String orderId,
     required String transactionDateText,
     required String customerName,
@@ -496,114 +507,152 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required String paymentStatus,
     required String paymentMethod,
   }) {
-    return Card(
-      elevation: isDesktop ? 4 : 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(isDesktop ? 16 : 12),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(isDesktop ? 24.0 : 16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.shade100,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    Icons.receipt_long,
-                    color: Colors.blue.shade600,
-                    size: isDesktop ? 24 : 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  'Informasi Transaksi',
-                  style: GoogleFonts.poppins(
-                    fontSize: isDesktop ? 20 : 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey.shade800,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            if (isDesktop || isTablet)
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final titleSize = switch (device) {
+      DeviceSize.desktop => 20.0,
+      DeviceSize.tablet => 19.0,
+      DeviceSize.mobile => 18.0,
+      DeviceSize.mobileSmall => 17.0,
+    };
+
+    final pad = switch (device) {
+      DeviceSize.desktop => 22.0,
+      DeviceSize.tablet => 20.0,
+      DeviceSize.mobile => 16.0,
+      DeviceSize.mobileSmall => 14.0,
+    };
+
+    return SizedBox(
+      width: double.infinity, // ✅ full width
+      child: Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          padding: EdgeInsets.all(pad),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, // ✅ rata kiri
+            children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Expanded(
-                    child: Column(
-                      children: [
-                        _buildInfoRow(
-                          'Order ID',
-                          orderId.isNotEmpty ? orderId : '-',
-                        ),
-                        _buildInfoRow('Tanggal Transaksi', transactionDateText),
-                        _buildInfoRow(
-                          'Nama Customer',
-                          customerName.isNotEmpty ? customerName : '-',
-                        ),
-                        _buildInfoRow(
-                          'No. HP Customer',
-                          customerPhone.isNotEmpty ? customerPhone : '-',
-                        ),
-                      ],
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.blue.shade100),
+                    ),
+                    child: Icon(
+                      Icons.receipt_long,
+                      color: Colors.blue.shade700,
+                      size: isDesktop ? 24 : 20,
                     ),
                   ),
-                  const SizedBox(width: 32),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      children: [
-                        _buildInfoRow(
-                          'Nama Kasir',
-                          cashierName.isNotEmpty ? cashierName : '-',
-                        ),
-                        _buildInfoRowWithWidget(
-                          'Status Pembayaran',
-                          _buildPaymentStatusBadge(paymentStatus),
-                        ),
-                        _buildInfoRow(
-                          'Metode Pembayaran',
-                          paymentMethod.isNotEmpty ? paymentMethod : 'N/A',
-                        ),
-                      ],
+                    child: Text(
+                      'Informasi Transaksi',
+                      textAlign: TextAlign.left,
+                      style: GoogleFonts.poppins(
+                        fontSize: titleSize,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.grey.shade900,
+                        letterSpacing: -0.2,
+                      ),
                     ),
-                  ),
-                ],
-              )
-            else
-              Column(
-                children: [
-                  _buildInfoRow('Order ID', orderId.isNotEmpty ? orderId : '-'),
-                  _buildInfoRow('Tanggal Transaksi', transactionDateText),
-                  _buildInfoRow(
-                    'Nama Customer',
-                    customerName.isNotEmpty ? customerName : '-',
-                  ),
-                  _buildInfoRow(
-                    'No. HP Customer',
-                    customerPhone.isNotEmpty ? customerPhone : '-',
-                  ),
-                  _buildInfoRow(
-                    'Nama Kasir',
-                    cashierName.isNotEmpty ? cashierName : '-',
-                  ),
-                  _buildInfoRowWithWidget(
-                    'Status Pembayaran',
-                    _buildPaymentStatusBadge(paymentStatus),
-                  ),
-                  _buildInfoRow(
-                    'Metode Pembayaran',
-                    paymentMethod.isNotEmpty ? paymentMethod : 'N/A',
                   ),
                 ],
               ),
-          ],
+              const SizedBox(height: 14),
+
+              // ✅ Desktop/Tablet: 2 kolom, semuanya rata kiri & full
+              if (isDesktop)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _infoTile(
+                            'Order ID',
+                            orderId.isNotEmpty ? orderId : '-',
+                          ),
+                          _infoTile('Tanggal Transaksi', transactionDateText),
+                          _infoTile(
+                            'Nama Customer',
+                            customerName.isNotEmpty ? customerName : '-',
+                          ),
+                          _infoTile(
+                            'No. HP Customer',
+                            customerPhone.isNotEmpty ? customerPhone : '-',
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _infoTile(
+                            'Nama Kasir',
+                            cashierName.isNotEmpty ? cashierName : '-',
+                          ),
+                          _infoTileWidget(
+                            'Status Pembayaran',
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: _buildPaymentStatusBadge(paymentStatus),
+                            ),
+                          ),
+                          _infoTile(
+                            'Metode Pembayaran',
+                            paymentMethod.isNotEmpty ? paymentMethod : 'N/A',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              else
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _infoTile('Order ID', orderId.isNotEmpty ? orderId : '-'),
+                    _infoTile('Tanggal Transaksi', transactionDateText),
+                    _infoTile(
+                      'Nama Customer',
+                      customerName.isNotEmpty ? customerName : '-',
+                    ),
+                    _infoTile(
+                      'No. HP Customer',
+                      customerPhone.isNotEmpty ? customerPhone : '-',
+                    ),
+                    _infoTile(
+                      'Nama Kasir',
+                      cashierName.isNotEmpty ? cashierName : '-',
+                    ),
+                    _infoTileWidget(
+                      'Status Pembayaran',
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _buildPaymentStatusBadge(paymentStatus),
+                      ),
+                    ),
+                    _infoTile(
+                      'Metode Pembayaran',
+                      paymentMethod.isNotEmpty ? paymentMethod : 'N/A',
+                    ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -615,8 +664,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required String eventName,
     required String totalHargaText,
     required String totalTiketText,
-
-    // ✅ tambahan
     required String lokasi,
     required String alamat,
     required String deskripsi,
@@ -624,61 +671,86 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required int qtyUtama,
     required int qtyPendamping,
   }) {
-    return Card(
-      elevation: isDesktop ? 4 : 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(isDesktop ? 16 : 12),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(isDesktop ? 24.0 : 16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.green.shade100,
-                    borderRadius: BorderRadius.circular(8),
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final titleSize = switch (device) {
+      DeviceSize.desktop => 20.0,
+      DeviceSize.tablet => 19.0,
+      DeviceSize.mobile => 18.0,
+      DeviceSize.mobileSmall => 17.0,
+    };
+
+    final pad = switch (device) {
+      DeviceSize.desktop => 22.0,
+      DeviceSize.tablet => 20.0,
+      DeviceSize.mobile => 16.0,
+      DeviceSize.mobileSmall => 14.0,
+    };
+
+    return SizedBox(
+      width: double.infinity, // ✅ full width
+      child: Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          padding: EdgeInsets.all(pad),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, // ✅ rata kiri
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.green.shade100),
+                    ),
+                    child: Icon(
+                      Icons.event,
+                      color: Colors.green.shade700,
+                      size: isDesktop ? 24 : 20,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.event,
-                    color: Colors.green.shade600,
-                    size: isDesktop ? 24 : 20,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Detail Event',
+                      textAlign: TextAlign.left,
+                      style: GoogleFonts.poppins(
+                        fontSize: titleSize,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.grey.shade900,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  'Detail Event',
-                  style: GoogleFonts.poppins(
-                    fontSize: isDesktop ? 20 : 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey.shade800,
-                  ),
-                ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              _infoTile('Nama Event', eventName.isNotEmpty ? eventName : '-'),
+              _infoTile('Lokasi', lokasi.trim().isNotEmpty ? lokasi : '-'),
+              _infoTile('Alamat', alamat.trim().isNotEmpty ? alamat : '-'),
+
+              if (deskripsi.trim().isNotEmpty)
+                _infoTile('Deskripsi', deskripsi),
+              if (hargaTiket > 0)
+                _infoTile('Harga Tiket', _currency.format(hargaTiket)),
+
+              if (qtyUtama > 0 || qtyPendamping > 0) ...[
+                _infoTile('Qty Tiket Utama', qtyUtama.toString()),
+                _infoTile('Qty Pendamping', qtyPendamping.toString()),
               ],
-            ),
-            const SizedBox(height: 20),
 
-            _buildInfoRow('Nama Event', eventName.isNotEmpty ? eventName : '-'),
-            _buildInfoRow('Lokasi', lokasi.trim().isNotEmpty ? lokasi : '-'),
-            _buildInfoRow('Alamat', alamat.trim().isNotEmpty ? alamat : '-'),
-
-            if (deskripsi.trim().isNotEmpty)
-              _buildInfoRow('Deskripsi', deskripsi),
-
-            if (hargaTiket > 0)
-              _buildInfoRow('Harga Tiket', _currency.format(hargaTiket)),
-
-            if (qtyUtama > 0 || qtyPendamping > 0) ...[
-              _buildInfoRow('Qty Tiket Utama', qtyUtama.toString()),
-              _buildInfoRow('Qty Pendamping', qtyPendamping.toString()),
+              _infoTile('Total Harga', totalHargaText),
+              _infoTile('Total Tiket', totalTiketText),
             ],
-
-            _buildInfoRow('Total Harga', totalHargaText),
-            _buildInfoRow('Total Tiket', totalTiketText),
-          ],
+          ),
         ),
       ),
     );
@@ -688,88 +760,124 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   Widget _cardQrOrInfo(
     BuildContext context, {
     required bool isDesktop,
-    required bool isTablet,
     required List<CustomerTicket> tickets,
   }) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final pad = switch (device) {
+      DeviceSize.desktop => 22.0,
+      DeviceSize.tablet => 20.0,
+      DeviceSize.mobile => 16.0,
+      DeviceSize.mobileSmall => 14.0,
+    };
+
     if (tickets.isEmpty) {
-      return Card(
-        elevation: isDesktop ? 4 : 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(isDesktop ? 16 : 12),
-        ),
-        child: Padding(
-          padding: EdgeInsets.all(isDesktop ? 24.0 : 16.0),
-          child: Row(
-            children: [
-              Icon(Icons.info_outline, color: Colors.orange.shade700),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'QR belum tersedia untuk transaksi ini.',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    color: Colors.grey.shade800,
+      return SizedBox(
+        width: double.infinity,
+        child: Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            padding: EdgeInsets.all(pad),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(Icons.info_outline, color: Colors.orange.shade700),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'QR belum tersedia untuk transaksi ini.',
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      color: Colors.grey.shade800,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
     }
 
-    return _cardQrSection(
-      context,
-      isDesktop: isDesktop,
-      isTablet: isTablet,
-      tickets: tickets,
-    );
+    return _cardQrSection(context, isDesktop: isDesktop, tickets: tickets);
   }
 
   Widget _cardQrSection(
     BuildContext context, {
     required bool isDesktop,
-    required bool isTablet,
     required List<CustomerTicket> tickets,
   }) {
-    return Card(
-      elevation: isDesktop ? 4 : 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(isDesktop ? 16 : 12),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(isDesktop ? 24.0 : 16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.purple.shade100,
-                    borderRadius: BorderRadius.circular(8),
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final titleSize = switch (device) {
+      DeviceSize.desktop => 20.0,
+      DeviceSize.tablet => 19.0,
+      DeviceSize.mobile => 18.0,
+      DeviceSize.mobileSmall => 17.0,
+    };
+
+    final pad = switch (device) {
+      DeviceSize.desktop => 22.0,
+      DeviceSize.tablet => 20.0,
+      DeviceSize.mobile => 16.0,
+      DeviceSize.mobileSmall => 14.0,
+    };
+
+    return SizedBox(
+      width: double.infinity,
+      child: Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          padding: EdgeInsets.all(pad),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.purple.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.purple.shade100),
+                    ),
+                    child: Icon(
+                      Icons.qr_code,
+                      color: Colors.purple.shade700,
+                      size: isDesktop ? 24 : 20,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.qr_code,
-                    color: Colors.purple.shade600,
-                    size: isDesktop ? 24 : 20,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'QR Code Tiket Masuk',
+                      textAlign: TextAlign.left,
+                      style: GoogleFonts.poppins(
+                        fontSize: titleSize,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.grey.shade900,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  'QR Code Tiket Masuk',
-                  style: GoogleFonts.poppins(
-                    fontSize: isDesktop ? 20 : 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey.shade800,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            _qrGrid(tickets: tickets, isDesktop: isDesktop, isTablet: isTablet),
-          ],
+                ],
+              ),
+              const SizedBox(height: 14),
+              _qrGrid(context: context, tickets: tickets),
+            ],
+          ),
         ),
       ),
     );
@@ -779,33 +887,40 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   // QR GRID
   // =========================================================
   Widget _qrGrid({
+    required BuildContext context,
     required List<CustomerTicket> tickets,
-    required bool isDesktop,
-    required bool isTablet,
   }) {
-    final screenW = MediaQuery.of(context).size.width;
+    final device = ResponsiveHelper.deviceSize(context);
+    final w = MediaQuery.of(context).size.width;
 
-    int crossAxisCount;
-    if (isDesktop) {
-      crossAxisCount = 3;
-    } else if (isTablet) {
-      crossAxisCount = 2;
-    } else {
-      // HP kecil 1 kolom biar QR bisa besar
-      crossAxisCount = screenW < 380 ? 1 : 2;
-    }
+    int crossAxisCount = switch (device) {
+      DeviceSize.desktop => 3,
+      DeviceSize.tablet => 2,
+      DeviceSize.mobileSmall => 1,
+      DeviceSize.mobile => (w < 380 ? 1 : 2),
+    };
 
-    final double mainAxisExtent = isDesktop
-        ? 320
-        : (isTablet ? 300 : (crossAxisCount == 1 ? 360 : 300));
+    final mainAxisExtent = switch (device) {
+      DeviceSize.desktop => 310.0,
+      DeviceSize.tablet => 290.0,
+      DeviceSize.mobileSmall => 360.0,
+      DeviceSize.mobile => (crossAxisCount == 1 ? 360.0 : 300.0),
+    };
+
+    final spacing = switch (device) {
+      DeviceSize.desktop => 18.0,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.mobile => 12.0,
+      DeviceSize.mobileSmall => 12.0,
+    };
 
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        crossAxisSpacing: isDesktop ? 20 : 14,
-        mainAxisSpacing: isDesktop ? 20 : 14,
+        crossAxisSpacing: spacing,
+        mainAxisSpacing: spacing,
         mainAxisExtent: mainAxisExtent,
       ),
       itemCount: tickets.length,
@@ -814,7 +929,11 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
         final upper = qrData.toUpperCase();
         final isCompanion =
             upper.contains('COMPANION') || upper.contains('PENDAMPING');
-        return _buildQRCard(qrData, isCompanion ? 'Pendamping' : 'Tiket');
+        return _buildQRCard(
+          context,
+          qrData,
+          isCompanion ? 'Pendamping' : 'Tiket',
+        );
       },
     );
   }
@@ -841,7 +960,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           emptyColor: const Color(0xFFFFFFFF),
         );
 
-        final picData = await qrPainter.toImageData(300);
+        final picData = await qrPainter.toImageData(320);
         if (picData != null) {
           final bytes = picData.buffer.asUint8List();
           final tempDir = await path_provider.getTemporaryDirectory();
@@ -871,7 +990,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   }
 
   // =========================================================
-  // SHARE QR (Staff Transaction)
+  // SHARE QR (Staff)
   // =========================================================
   Future<void> _shareStaffTicketsAsImages(Transaction tx) async {
     try {
@@ -892,7 +1011,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           emptyColor: const Color(0xFFFFFFFF),
         );
 
-        final picData = await qrPainter.toImageData(300);
+        final picData = await qrPainter.toImageData(320);
         if (picData != null) {
           final bytes = picData.buffer.asUint8List();
           final tempDir = await path_provider.getTemporaryDirectory();
@@ -922,160 +1041,163 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   }
 
   // =========================================================
-  // UI SMALL WIDGETS
+  // SMALL UI (ELEGAN, FULL, RATA KIRI)
   // =========================================================
-  Widget _buildInfoRowWithWidget(String label, Widget widget) {
-    final d = _device(context);
-    final isDesktop = d.isDesktop;
-    final isTablet = d.isTablet;
+  Widget _infoTile(String label, String value, {bool strike = false}) {
+    final device = ResponsiveHelper.deviceSize(context);
 
-    final labelWidth = isDesktop ? 170.0 : (isTablet ? 150.0 : 130.0);
-    final fontSize = isDesktop ? 15.0 : (isTablet ? 14.0 : 13.0);
+    final labelSize = switch (device) {
+      DeviceSize.desktop => 12.5,
+      DeviceSize.tablet => 12.5,
+      DeviceSize.mobile => 12.0,
+      DeviceSize.mobileSmall => 11.5,
+    };
 
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8.0),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 16.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12.0),
-        border: Border.all(color: Colors.grey.shade200, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.shade100,
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          SizedBox(
-            width: labelWidth,
-            child: Text(
+    final valueSize = switch (device) {
+      DeviceSize.desktop => 14.5,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.mobile => 13.5,
+      DeviceSize.mobileSmall => 13.0,
+    };
+
+    final padV = switch (device) {
+      DeviceSize.desktop => 12.0,
+      DeviceSize.tablet => 12.0,
+      DeviceSize.mobile => 11.0,
+      DeviceSize.mobileSmall => 10.0,
+    };
+
+    return SizedBox(
+      width: double.infinity,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: padV),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(14.0),
+          border: Border.all(color: Colors.grey.shade200, width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, // ✅ rata kiri
+          children: [
+            Text(
               label,
+              textAlign: TextAlign.left,
               style: GoogleFonts.poppins(
-                fontSize: fontSize,
+                fontSize: labelSize,
                 fontWeight: FontWeight.w600,
                 color: Colors.grey.shade700,
               ),
             ),
-          ),
-          Container(
-            width: 2,
-            height: 24,
-            margin: const EdgeInsets.symmetric(horizontal: 16.0),
-            decoration: BoxDecoration(
-              color: Colors.blue.shade200,
-              borderRadius: BorderRadius.circular(1),
-            ),
-          ),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: widget,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoRow(
-    String label,
-    String value, {
-    bool isStrikethrough = false,
-  }) {
-    final d = _device(context);
-    final isDesktop = d.isDesktop;
-    final isTablet = d.isTablet;
-
-    final labelWidth = isDesktop ? 170.0 : (isTablet ? 150.0 : 130.0);
-    final fontSize = isDesktop ? 15.0 : (isTablet ? 14.0 : 13.0);
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8.0),
-      padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 16.0),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12.0),
-        border: Border.all(color: Colors.grey.shade200, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.shade100,
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: labelWidth,
-            child: Text(
-              label,
-              style: GoogleFonts.poppins(
-                fontSize: fontSize,
-                fontWeight: FontWeight.w600,
-                color: Colors.grey.shade700,
-              ),
-            ),
-          ),
-          Container(
-            width: 2,
-            height: 24,
-            margin: const EdgeInsets.symmetric(horizontal: 16.0),
-            decoration: BoxDecoration(
-              color: Colors.blue.shade200,
-              borderRadius: BorderRadius.circular(1),
-            ),
-          ),
-          Expanded(
-            child: Text(
+            const SizedBox(height: 6),
+            Text(
               value,
+              textAlign: TextAlign.left,
               style: GoogleFonts.poppins(
-                fontSize: fontSize,
-                fontWeight: FontWeight.w500,
-                color: Colors.black87,
-                decoration: isStrikethrough ? TextDecoration.lineThrough : null,
+                fontSize: valueSize,
+                fontWeight: FontWeight.w700,
+                color: Colors.grey.shade900,
+                decoration: strike ? TextDecoration.lineThrough : null,
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildQRCard(String qrData, String type) {
-    final d = _device(context);
-    final isDesktop = d.isDesktop;
-    final isTablet = d.isTablet;
+  Widget _infoTileWidget(String label, Widget widget) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final labelSize = switch (device) {
+      DeviceSize.desktop => 12.5,
+      DeviceSize.tablet => 12.5,
+      DeviceSize.mobile => 12.0,
+      DeviceSize.mobileSmall => 11.5,
+    };
+
+    final padV = switch (device) {
+      DeviceSize.desktop => 12.0,
+      DeviceSize.tablet => 12.0,
+      DeviceSize.mobile => 11.0,
+      DeviceSize.mobileSmall => 10.0,
+    };
+
+    return SizedBox(
+      width: double.infinity,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: padV),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(14.0),
+          border: Border.all(color: Colors.grey.shade200, width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, // ✅ rata kiri
+          children: [
+            Text(
+              label,
+              textAlign: TextAlign.left,
+              style: GoogleFonts.poppins(
+                fontSize: labelSize,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(alignment: Alignment.centerLeft, child: widget),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQRCard(BuildContext context, String qrData, String type) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final isDesktopLike =
+        device == DeviceSize.desktop || device == DeviceSize.tablet;
+
+    final titleSize = switch (device) {
+      DeviceSize.desktop => 14.0,
+      DeviceSize.tablet => 13.5,
+      DeviceSize.mobile => 13.0,
+      DeviceSize.mobileSmall => 12.5,
+    };
 
     return Card(
-      elevation: isDesktop ? 3 : 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(isDesktop ? 16 : 12),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(isDesktop ? 16 : 12),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
+        padding: EdgeInsets.all(isDesktopLike ? 14 : 12),
         child: LayoutBuilder(
           builder: (context, c) {
-            final maxQr = isDesktop ? 180.0 : (isTablet ? 170.0 : 160.0);
-            final available = c.maxWidth - 24;
-            final qrSize = available.clamp(120.0, maxQr);
+            final maxQr = switch (device) {
+              DeviceSize.desktop => 185.0,
+              DeviceSize.tablet => 175.0,
+              DeviceSize.mobile => 165.0,
+              DeviceSize.mobileSmall => 165.0,
+            };
+
+            final available = c.maxWidth - 18;
+            final qrSize = available.clamp(130.0, maxQr);
 
             return Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Text(
-                  type,
-                  style: GoogleFonts.poppins(
-                    fontSize: isDesktop ? 14 : 13,
-                    fontWeight: FontWeight.w700,
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    type,
+                    style: GoogleFonts.poppins(
+                      fontSize: titleSize,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.grey.shade900,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -1085,13 +1207,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: Colors.grey.shade200),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.04),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
                   ),
                   child: SizedBox(
                     width: qrSize,
@@ -1103,6 +1218,21 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                       version: QrVersions.auto,
                       size: qrSize,
                       gapless: false,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    qrData.trim().isEmpty ? '-' : qrData,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.left,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11.5,
+                      color: Colors.grey.shade700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -1144,25 +1274,34 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       displayText = status.trim().isNotEmpty ? status : 'Tidak Diketahui';
     }
 
+    final device = ResponsiveHelper.deviceSize(context);
+    final fontSize = switch (device) {
+      DeviceSize.desktop => 12.0,
+      DeviceSize.tablet => 12.0,
+      DeviceSize.mobile => 11.5,
+      DeviceSize.mobileSmall => 11.0,
+    };
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: textColor.withOpacity(0.3), width: 1),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: textColor.withOpacity(0.28), width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 16, color: textColor),
           const SizedBox(width: 6),
-          Flexible(
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
             child: Text(
               displayText,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+                fontSize: fontSize,
+                fontWeight: FontWeight.w800,
                 color: textColor,
               ),
             ),

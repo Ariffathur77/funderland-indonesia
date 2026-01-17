@@ -1,8 +1,9 @@
 // lib/bloc/printer/printer_bloc.dart
 import 'dart:convert';
-import 'dart:io' show Platform;
 
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -42,10 +43,11 @@ class PrinterBloc extends Bloc<PrinterEvent, PrinterState> {
   String _prettyError(Object e) =>
       e.toString().replaceFirst('Exception: ', '').trim();
 
-  bool _isDesktop() =>
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-
-  bool _isMobile() => Platform.isAndroid || Platform.isIOS;
+  bool _isMobile() {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+  }
 
   Future<void> _onLoadPrinterConfig(
     LoadPrinterConfig event,
@@ -85,17 +87,11 @@ class PrinterBloc extends Bloc<PrinterEvent, PrinterState> {
     }
   }
 
+  // ✅ USB scan di app ini = scan backend + filter usb (jadi tetap aman di Web)
   Future<void> _onScanUSBPrinters(
     ScanUSBPrinters event,
     Emitter<PrinterState> emit,
   ) async {
-    if (!_isDesktop()) {
-      emit(
-        const PrinterError(error: 'USB scanning hanya tersedia di desktop.'),
-      );
-      return;
-    }
-
     emit(const PrinterBusy(action: PrinterBusyAction.scanningUsb));
     try {
       final printers = await _repository.scanUSBPrinters(

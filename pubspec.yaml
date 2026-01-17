@@ -8,21 +8,20 @@ environment:
   sdk: ^3.8.1
 
 dependencies:
-  flutter:
-    sdk: flutter
-
-  cupertino_icons: ^1.0.8
-
   awesome_snackbar_content: ^0.1.8
   bloc: ^9.0.0
   cached_network_image: ^3.4.1
   collection: ^1.19.1
+  cupertino_icons: ^1.0.8
   desktop_webview_window: ^0.2.3
   dio: ^5.4.0
   dropdown_button2: ^2.3.9
   equatable: ^2.0.7
+  excel: ^4.0.6
   file_saver: ^0.2.14
   fl_chart: ^0.69.0
+  flutter:
+    sdk: flutter
   flutter_bloc: ^9.1.1
   flutter_blue_plus: ^1.36.8
   flutter_widget_from_html_core: ^0.17.0
@@ -55,16 +54,15 @@ dependencies:
   window_manager: ^0.5.1
 
 dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^5.0.0
-
   # ✅ Dev tools taruh di dev_dependencies
   build_runner: ^2.8.0
-  json_serializable: ^6.11.1
 
   # ✅ launcher icons seharusnya dev_dependency
   flutter_launcher_icons: ^0.14.4
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+  json_serializable: ^6.11.1
 
 flutter:
   uses-material-design: true

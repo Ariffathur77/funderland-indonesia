@@ -1,15 +1,17 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/booking/booking_bloc.dart';
-import 'package:shimmer/shimmer.dart';
-import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/repositories/event_management_repository.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/widgets/booking_form.dart';
-import 'package:intl/intl.dart';
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
+import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'dart:ui';
+import 'package:intl/intl.dart';
+import 'package:shimmer/shimmer.dart';
 
 class PenjualanTiketContent extends StatefulWidget {
   const PenjualanTiketContent({super.key});
@@ -23,22 +25,26 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
   List<EventManagement> _activeEvents = [];
   bool _isLoading = true;
   String? _error;
-  late AnimationController _fadeController;
-  late Animation<double> _fadeAnimation;
+
+  late final AnimationController _fadeController;
+  late final Animation<double> _fadeAnimation;
+
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
+
     _fadeController = AnimationController(
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 650),
       vsync: this,
     );
-    _fadeAnimation = Tween<double>(
-      begin: 0.0,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: _fadeController, curve: Curves.easeOut));
+    _fadeAnimation = CurvedAnimation(
+      parent: _fadeController,
+      curve: Curves.easeOut,
+    );
+
     _searchController.addListener(_onSearchChanged);
     _loadActiveEvents();
   }
@@ -59,9 +65,12 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
   List<EventManagement> get _filteredEvents {
     if (_searchQuery.isEmpty) return _activeEvents;
     return _activeEvents.where((event) {
-      return event.name.toLowerCase().contains(_searchQuery) ||
-          event.location.name.toLowerCase().contains(_searchQuery) ||
-          event.category.name.toLowerCase().contains(_searchQuery);
+      final name = event.name.toLowerCase();
+      final loc = event.location.name.toLowerCase();
+      final cat = event.category.name.toLowerCase();
+      return name.contains(_searchQuery) ||
+          loc.contains(_searchQuery) ||
+          cat.contains(_searchQuery);
     }).toList();
   }
 
@@ -83,7 +92,10 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
         _activeEvents = events;
         _isLoading = false;
       });
-      _fadeController.forward();
+
+      _fadeController
+        ..reset()
+        ..forward();
     } catch (e) {
       if (!mounted) return;
 
@@ -94,59 +106,71 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     }
   }
 
-  bool _isMobile(BuildContext context) {
-    final w = MediaQuery.of(context).size.width;
-    return w < 768; // sama kayak pattern kamu di Home
-  }
-
+  // ✅ FIX: mobile jangan 1 kolom + ukuran pakai app_responsive
   SliverGridDelegate _gridDelegate(BuildContext context) {
-    final isMobile = _isMobile(context);
+    final sizes = AppSizes.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
 
-    // ✅ MOBILE: pakai 2 kolom (lebih rapat, card tidak "segede gaban")
-    if (isMobile) {
-      return const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 0.78, // lebih pendek biar card tidak tinggi banget
-      );
-    }
+    // ✅ paksa 2 kolom untuk mobileSmall & mobile (sesuai request kamu)
+    final int columns = switch (device) {
+      DeviceSize.mobileSmall => 2,
+      DeviceSize.mobile => 2,
+      DeviceSize.tablet => 3,
+      DeviceSize.desktop => 4,
+    };
 
-    // ✅ TABLET/DESKTOP: tetap seperti code kamu (jangan diubah)
-    return const SliverGridDelegateWithMaxCrossAxisExtent(
-      maxCrossAxisExtent: 400,
-      mainAxisSpacing: 24,
-      crossAxisSpacing: 24,
-      childAspectRatio: 0.85,
+    // ✅ card dibuat lebih pendek biar nggak "segede gaban"
+    final double aspect = switch (device) {
+      DeviceSize.mobileSmall => 0.84,
+      DeviceSize.mobile => 0.78,
+      DeviceSize.tablet => 0.82,
+      DeviceSize.desktop => 0.90,
+    };
+
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: columns,
+      mainAxisSpacing: sizes.gapMd,
+      crossAxisSpacing: sizes.gapMd,
+      childAspectRatio: aspect,
     );
   }
 
   EdgeInsets _gridPadding(BuildContext context) {
-    final isMobile = _isMobile(context);
-    return EdgeInsets.all(isMobile ? 14 : 24);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final pad = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 14.0,
+      DeviceSize.tablet => 20.0,
+      DeviceSize.desktop => 24.0,
+    };
+
+    return EdgeInsets.all(pad);
   }
 
   @override
   Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+
     if (_isLoading) {
-      return _buildElegantLoadingState(context);
+      return _buildElegantLoadingState(context, sizes);
     }
 
     if (_error != null) {
-      return _buildErrorState();
+      return _buildErrorState(context, sizes);
     }
 
     if (_activeEvents.isEmpty) {
-      return _buildEmptyState();
+      return _buildEmptyState(context, sizes);
     }
 
     return FadeTransition(
       opacity: _fadeAnimation,
-      child: _buildMainContent(context),
+      child: _buildMainContent(context, sizes),
     );
   }
 
-  Widget _buildElegantLoadingState(BuildContext context) {
+  Widget _buildElegantLoadingState(BuildContext context, AppSizes sizes) {
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -159,7 +183,7 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
         backgroundColor: Colors.transparent,
         body: Column(
           children: [
-            _buildSearchBar(),
+            _buildSearchBar(context, sizes, isLoading: true),
             Expanded(
               child: GridView.builder(
                 padding: _gridPadding(context),
@@ -180,22 +204,22 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     );
   }
 
-  Widget _buildErrorState() {
+  Widget _buildErrorState(BuildContext context, AppSizes sizes) {
     return Center(
       child: Container(
-        padding: const EdgeInsets.all(32),
-        margin: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(28),
+        margin: const EdgeInsets.all(22),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [Colors.white, Colors.grey.shade50],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(22),
           boxShadow: [
             BoxShadow(
-              color: Colors.red.withOpacity(0.1),
-              spreadRadius: 4,
+              color: Colors.red.withOpacity(0.10),
+              spreadRadius: 3,
               blurRadius: 16,
               offset: const Offset(0, 8),
             ),
@@ -205,27 +229,27 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 80,
-              height: 80,
+              width: 76,
+              height: 76,
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
                   colors: [Colors.red, Colors.redAccent],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: BorderRadius.circular(40),
+                borderRadius: BorderRadius.circular(38),
               ),
               child: const Icon(
                 Icons.error_outline,
                 color: Colors.white,
-                size: 40,
+                size: 38,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
             Text(
               'Terjadi Kesalahan',
               style: GoogleFonts.poppins(
-                fontSize: 20,
+                fontSize: sizes.h3,
                 fontWeight: FontWeight.w600,
                 color: Colors.grey.shade800,
               ),
@@ -235,28 +259,24 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
               _error ?? 'Tidak dapat memuat data event',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
-                fontSize: 14,
+                fontSize: sizes.body,
                 color: Colors.grey.shade600,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
             ElevatedButton.icon(
               onPressed: _loadActiveEvents,
-              icon: Shimmer.fromColors(
-                baseColor: ShimmerWidgets.baseColor,
-                highlightColor: ShimmerWidgets.highlightColor,
-                child: const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh),
+              label: Text(
+                'Coba Lagi',
+                style: TextStyle(fontSize: sizes.buttonFontSize),
               ),
-              label: const Text('Coba Lagi'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.orange,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 12,
-                ),
+                padding: sizes.buttonPadding,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(sizes.radius),
                 ),
               ),
             ),
@@ -266,22 +286,22 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(BuildContext context, AppSizes sizes) {
     return Center(
       child: Container(
-        padding: const EdgeInsets.all(48),
-        margin: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(40),
+        margin: const EdgeInsets.all(22),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [Colors.white, Colors.grey.shade50],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(22),
           boxShadow: [
             BoxShadow(
-              color: Colors.grey.withOpacity(0.1),
-              spreadRadius: 4,
+              color: Colors.grey.withOpacity(0.10),
+              spreadRadius: 3,
               blurRadius: 16,
               offset: const Offset(0, 8),
             ),
@@ -291,31 +311,27 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 80,
-              height: 80,
+              width: 76,
+              height: 76,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [Colors.grey.shade400, Colors.grey.shade600],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: BorderRadius.circular(40),
+                borderRadius: BorderRadius.circular(38),
               ),
-              child: Shimmer.fromColors(
-                baseColor: ShimmerWidgets.baseColor,
-                highlightColor: ShimmerWidgets.highlightColor,
-                child: const Icon(
-                  Icons.event_busy,
-                  color: Colors.white,
-                  size: 40,
-                ),
+              child: const Icon(
+                Icons.event_busy,
+                color: Colors.white,
+                size: 38,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
             Text(
               'Tidak Ada Event Aktif',
               style: GoogleFonts.poppins(
-                fontSize: 20,
+                fontSize: sizes.h3,
                 fontWeight: FontWeight.w600,
                 color: Colors.grey.shade800,
               ),
@@ -325,7 +341,7 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
               'Saat ini belum ada event yang tersedia untuk penjualan tiket',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
-                fontSize: 14,
+                fontSize: sizes.body,
                 color: Colors.grey.shade600,
               ),
             ),
@@ -335,7 +351,7 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     );
   }
 
-  Widget _buildMainContent(BuildContext context) {
+  Widget _buildMainContent(BuildContext context, AppSizes sizes) {
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -348,22 +364,19 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
         backgroundColor: Colors.transparent,
         body: Column(
           children: [
-            _buildSearchBar(),
+            _buildSearchBar(context, sizes),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: _loadActiveEvents,
                 child: _filteredEvents.isEmpty && _searchQuery.isNotEmpty
-                    ? _buildEmptySearchState()
+                    ? _buildEmptySearchState(context, sizes)
                     : GridView.builder(
                         padding: _gridPadding(context),
                         gridDelegate: _gridDelegate(context),
                         itemCount: _filteredEvents.length,
                         itemBuilder: (context, index) {
                           final event = _filteredEvents[index];
-                          return _EventSaleCard(
-                            event: event,
-                            isMobile: _isMobile(context),
-                          );
+                          return _EventSaleCard(event: event);
                         },
                       ),
               ),
@@ -374,9 +387,29 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     );
   }
 
-  Widget _buildSearchBar() {
+  Widget _buildSearchBar(
+    BuildContext context,
+    AppSizes sizes, {
+    bool isLoading = false,
+  }) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final pad = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 14.0,
+      DeviceSize.tablet => 18.0,
+      DeviceSize.desktop => 18.0,
+    };
+
+    final iconBox = switch (device) {
+      DeviceSize.mobileSmall => 38.0,
+      DeviceSize.mobile => 40.0,
+      DeviceSize.tablet => 44.0,
+      DeviceSize.desktop => 44.0,
+    };
+
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(pad),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [Colors.white, Colors.grey.shade50],
@@ -385,43 +418,48 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withOpacity(0.1),
+            color: Colors.grey.withOpacity(0.10),
             spreadRadius: 1,
-            blurRadius: 4,
+            blurRadius: 6,
             offset: const Offset(0, 2),
           ),
         ],
       ),
       child: TextField(
         controller: _searchController,
+        enabled: !isLoading,
         decoration: InputDecoration(
           hintText: 'Cari event...',
           hintStyle: GoogleFonts.poppins(
             color: Colors.grey.shade500,
-            fontSize: 16,
+            fontSize: sizes.body + 2,
           ),
           prefixIcon: Container(
-            margin: const EdgeInsets.all(12),
+            width: iconBox,
+            height: iconBox,
+            margin: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 colors: [Colors.orange, Colors.deepOrange],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: Shimmer.fromColors(
-              baseColor: ShimmerWidgets.baseColor,
-              highlightColor: ShimmerWidgets.highlightColor,
-              child: const Icon(Icons.search, color: Colors.white, size: 20),
-            ),
+            child: isLoading
+                ? const Center(
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : const Icon(Icons.search, color: Colors.white, size: 20),
           ),
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
                   icon: const Icon(Icons.clear, color: Colors.grey),
-                  onPressed: () {
-                    _searchController.clear();
-                  },
+                  onPressed: () => _searchController.clear(),
                 )
               : null,
           border: OutlineInputBorder(
@@ -431,31 +469,34 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
           filled: true,
           fillColor: Colors.grey.shade100,
           contentPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 16,
+            horizontal: 18,
+            vertical: 14,
           ),
         ),
-        style: GoogleFonts.poppins(fontSize: 16, color: Colors.grey.shade800),
+        style: GoogleFonts.poppins(
+          fontSize: sizes.body + 2,
+          color: Colors.grey.shade800,
+        ),
       ),
     );
   }
 
-  Widget _buildEmptySearchState() {
+  Widget _buildEmptySearchState(BuildContext context, AppSizes sizes) {
     return Center(
       child: Container(
-        padding: const EdgeInsets.all(48),
-        margin: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(40),
+        margin: const EdgeInsets.all(22),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [Colors.white, Colors.grey.shade50],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(22),
           boxShadow: [
             BoxShadow(
-              color: Colors.grey.withOpacity(0.1),
-              spreadRadius: 4,
+              color: Colors.grey.withOpacity(0.10),
+              spreadRadius: 3,
               blurRadius: 16,
               offset: const Offset(0, 8),
             ),
@@ -465,31 +506,27 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 80,
-              height: 80,
+              width: 76,
+              height: 76,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [Colors.grey.shade400, Colors.grey.shade600],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: BorderRadius.circular(40),
+                borderRadius: BorderRadius.circular(38),
               ),
-              child: Shimmer.fromColors(
-                baseColor: ShimmerWidgets.baseColor,
-                highlightColor: ShimmerWidgets.highlightColor,
-                child: const Icon(
-                  Icons.search_off,
-                  color: Colors.white,
-                  size: 40,
-                ),
+              child: const Icon(
+                Icons.search_off,
+                color: Colors.white,
+                size: 38,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
             Text(
               'Event Tidak Ditemukan',
               style: GoogleFonts.poppins(
-                fontSize: 20,
+                fontSize: sizes.h3,
                 fontWeight: FontWeight.w600,
                 color: Colors.grey.shade800,
               ),
@@ -499,7 +536,7 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
               'Coba kata kunci yang berbeda',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
-                fontSize: 14,
+                fontSize: sizes.body,
                 color: Colors.grey.shade600,
               ),
             ),
@@ -512,9 +549,8 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
 
 class _EventSaleCard extends StatelessWidget {
   final EventManagement event;
-  final bool isMobile;
 
-  const _EventSaleCard({required this.event, required this.isMobile});
+  const _EventSaleCard({required this.event});
 
   void _openBookingForm(BuildContext context) {
     showDialog(
@@ -527,29 +563,62 @@ class _EventSaleCard extends StatelessWidget {
     );
   }
 
-  String _getDisplayPrice(EventManagement event) {
+  int _effectivePrice(EventManagement e) {
     final now = DateTime.now();
-    final isWeekend = now.weekday == 6 || now.weekday == 7;
-    final priceToShow = isWeekend ? event.weekendPrice : event.ticketPrice;
+    final isWeekend =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
 
-    final priceFormatter = NumberFormat.currency(
+    final ticket = e.ticketPrice ?? 0;
+    final weekend = e.weekendPrice ?? ticket;
+    return isWeekend ? weekend : ticket;
+  }
+
+  String _getDisplayPrice(EventManagement e) {
+    final priceToShow = _effectivePrice(e);
+    return NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
       decimalDigits: 0,
-    );
-
-    return priceFormatter.format(priceToShow);
+    ).format(priceToShow);
   }
 
   @override
   Widget build(BuildContext context) {
-    final titleSize = isMobile ? 14.5 : 22.0;
-    final locationSize = isMobile ? 11.5 : 14.0;
-    final gradientHeight = isMobile ? 110.0 : 150.0;
-    final padding = isMobile ? 12.0 : 16.0;
+    final sizes = AppSizes.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final titleSize = switch (device) {
+      DeviceSize.mobileSmall => sizes.body + 1,
+      DeviceSize.mobile => sizes.body + 1,
+      DeviceSize.tablet => sizes.h3 - 4,
+      DeviceSize.desktop => sizes.h3 - 2,
+    };
+
+    final locationSize = switch (device) {
+      DeviceSize.mobileSmall => sizes.caption,
+      DeviceSize.mobile => sizes.caption,
+      DeviceSize.tablet => sizes.body,
+      DeviceSize.desktop => sizes.body,
+    };
+
+    // ✅ dibuat lebih pendek di mobile biar chip/title gak kepotong
+    final gradientHeight = switch (device) {
+      DeviceSize.mobileSmall => 76.0,
+      DeviceSize.mobile => 84.0,
+      DeviceSize.tablet => 115.0,
+      DeviceSize.desktop => 125.0,
+    };
+
+    final padding = switch (device) {
+      DeviceSize.mobileSmall => 10.0,
+      DeviceSize.mobile => 12.0,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.desktop => 16.0,
+    };
 
     return InkWell(
       onTap: () => _openBookingForm(context),
+      borderRadius: BorderRadius.circular(16),
       child: Card(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         clipBehavior: Clip.antiAlias,
@@ -558,9 +627,12 @@ class _EventSaleCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             Image.network(
-              event.bannerImage ?? 'URL_DEFAULT_JIKA_KOSONG',
+              (event.bannerImage != null && event.bannerImage!.isNotEmpty)
+                  ? event.bannerImage!
+                  : 'https://via.placeholder.com/800x450.png?text=Event',
               fit: BoxFit.cover,
-              errorBuilder: (ctx, err, stack) => Container(color: Colors.grey),
+              errorBuilder: (ctx, err, stack) =>
+                  Container(color: Colors.grey.shade300),
             ),
             Positioned(
               bottom: 0,
@@ -572,11 +644,15 @@ class _EventSaleCard extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.bottomCenter,
                     end: Alignment.topCenter,
-                    colors: [Colors.black.withOpacity(0.8), Colors.transparent],
+                    colors: [
+                      Colors.black.withOpacity(0.82),
+                      Colors.transparent,
+                    ],
                   ),
                 ),
               ),
             ),
+
             Positioned.fill(
               child: Padding(
                 padding: EdgeInsets.all(padding),
@@ -584,25 +660,60 @@ class _EventSaleCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Shimmer.fromColors(
-                          baseColor: ShimmerWidgets.baseColor,
-                          highlightColor: ShimmerWidgets.highlightColor,
-                          child: _buildInfoChip(
-                            icon: Icons.star,
-                            text: "4.8",
-                            iconColor: Colors.amber,
-                            isMobile: isMobile,
-                          ),
-                        ),
-                        _buildInfoChip(
-                          text: _getDisplayPrice(event),
-                          isMobile: isMobile,
-                        ),
-                      ],
+                    // ✅ CHIP ATAS: saling menjauh (spaceBetween) + aman dari overflow
+                    LayoutBuilder(
+                      builder: (context, c) {
+                        final maxW = c.maxWidth;
+
+                        // budget width supaya gak saling tabrak
+                        final leftMax = maxW * 0.52;
+                        final rightMax = maxW * 0.44;
+
+                        // fallback kalo super sempit
+                        if (maxW < 210) {
+                          return Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(maxWidth: leftMax),
+                                child: const _InfoChip(
+                                  text: "4.8",
+                                  icon: Icons.star,
+                                  iconColor: Colors.amber,
+                                ),
+                              ),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(maxWidth: rightMax),
+                                child: _InfoChip(text: _getDisplayPrice(event)),
+                              ),
+                            ],
+                          );
+                        }
+
+                        return Row(
+                          children: [
+                            Flexible(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(maxWidth: leftMax),
+                                child: const _InfoChip(
+                                  text: "4.8",
+                                  icon: Icons.star,
+                                  iconColor: Colors.amber,
+                                ),
+                              ),
+                            ),
+                            const Spacer(), // ✅ bikin jauh kiri-kanan
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: rightMax),
+                              child: _InfoChip(text: _getDisplayPrice(event)),
+                            ),
+                          ],
+                        );
+                      },
                     ),
+
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -616,20 +727,16 @@ class _EventSaleCard extends StatelessWidget {
                               Shadow(blurRadius: 2, color: Colors.black54),
                             ],
                           ),
-                          maxLines: isMobile ? 2 : 2,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 6),
                         Row(
                           children: [
-                            Shimmer.fromColors(
-                              baseColor: Colors.grey[300]!,
-                              highlightColor: Colors.grey[100]!,
-                              child: const Icon(
-                                Icons.location_on,
-                                color: Colors.white70,
-                                size: 16,
-                              ),
+                            const Icon(
+                              Icons.location_on,
+                              color: Colors.white70,
+                              size: 16,
                             ),
                             const SizedBox(width: 6),
                             Expanded(
@@ -656,46 +763,71 @@ class _EventSaleCard extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildInfoChip({
-    String? text,
-    IconData? icon,
-    Color? iconColor,
-    required bool isMobile,
-  }) {
-    final chipPadH = isMobile ? 8.0 : 10.0;
-    final chipPadV = isMobile ? 5.0 : 6.0;
-    final textSize = isMobile ? 10.5 : 12.0;
-    final iconSize = isMobile ? 12.0 : 14.0;
+class _InfoChip extends StatelessWidget {
+  final String text;
+  final IconData? icon;
+  final Color? iconColor;
+
+  const _InfoChip({required this.text, this.icon, this.iconColor});
+
+  @override
+  Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final chipPadH = switch (device) {
+      DeviceSize.mobileSmall => 8.0,
+      DeviceSize.mobile => 10.0,
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 12.0,
+    };
+
+    final chipPadV = switch (device) {
+      DeviceSize.mobileSmall => 6.0,
+      DeviceSize.mobile => 6.0,
+      DeviceSize.tablet => 7.0,
+      DeviceSize.desktop => 7.0,
+    };
+
+    final textSize = switch (device) {
+      DeviceSize.mobileSmall => sizes.caption,
+      DeviceSize.mobile => sizes.caption,
+      DeviceSize.tablet => sizes.body - 1,
+      DeviceSize.desktop => sizes.body - 1,
+    };
+
+    final iconSize = switch (device) {
+      DeviceSize.mobileSmall => 13.0,
+      DeviceSize.mobile => 14.0,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.desktop => 14.0,
+    };
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
         child: Container(
           padding: EdgeInsets.symmetric(
             horizontal: chipPadH,
             vertical: chipPadV,
           ),
           decoration: BoxDecoration(
-            color: Colors.black.withOpacity(0.3),
+            color: Colors.black.withOpacity(0.32),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null)
-                Shimmer.fromColors(
-                  baseColor: ShimmerWidgets.baseColor,
-                  highlightColor: ShimmerWidgets.highlightColor,
-                  child: Icon(
-                    icon,
-                    color: iconColor ?? Colors.white,
-                    size: iconSize,
-                  ),
-                ),
-              if (icon != null && text != null) const SizedBox(width: 4),
-              if (text != null)
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, color: iconColor ?? Colors.white, size: iconSize),
+                  const SizedBox(width: 5),
+                ],
                 Text(
                   text,
                   style: GoogleFonts.poppins(
@@ -704,7 +836,8 @@ class _EventSaleCard extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

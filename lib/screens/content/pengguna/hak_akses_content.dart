@@ -11,6 +11,9 @@ import 'package:funderland_indonesia/bloc/roles/role_management_event.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
 import 'widgets/user_form_dialog.dart';
 
+// ✅ app_responsive
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
+
 class HakAksesContent extends StatefulWidget {
   const HakAksesContent({super.key});
 
@@ -119,32 +122,46 @@ class _HakAksesContentState extends State<HakAksesContent> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
+    final sizes = AppSizes.of(context);
+    final isDesktop = ResponsiveHelper.isDesktop(context);
+    final isTablet = ResponsiveHelper.isTablet(context);
+    final isMobile =
+        ResponsiveHelper.isMobile(context) ||
+        ResponsiveHelper.isMobileSmall(context);
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+
+    final double hPad = isDesktop ? 20 : 16;
+    final double listTopPad = isDesktop ? 16 : 14;
+    final double bottomSafe = isMobile ? 110 : 120;
+
+    final titleStyle = theme.textTheme.titleLarge?.copyWith(
+      fontWeight: FontWeight.w800,
+      fontSize: isDesktop ? 22 : (isMobileSmall ? 18 : 20),
+    );
+
+    final subStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
+      fontSize: isMobileSmall ? 11 : 12,
+    );
+
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8FB),
 
-      // ✅ NO BACK BUTTON
       appBar: AppBar(
         automaticallyImplyLeading: false,
         elevation: 0,
         centerTitle: false,
         backgroundColor: cs.surface,
         surfaceTintColor: cs.surface,
-        titleSpacing: 20,
+        titleSpacing: hPad.toDouble(),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              "Manajemen User",
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+            Text("Manajemen User", style: titleStyle),
             const SizedBox(height: 2),
             Text(
               "Kelola akun, role, dan status aktif pengguna",
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
-              ),
+              style: subStyle,
             ),
           ],
         ),
@@ -153,12 +170,10 @@ class _HakAksesContentState extends State<HakAksesContent> {
       floatingActionButton: FloatingActionButton.extended(
         elevation: 2,
         onPressed: () => _showUserDialog(context),
-        icon: Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
-          child: const Icon(Icons.person_add_alt_1_rounded),
-        ),
-        label: const Text('Tambah User'),
+        icon: Icon(Icons.person_add_alt_1_rounded),
+        // ✅ label dipendekin untuk HP kecil
+        label: Text(isMobileSmall ? 'Tambah' : 'Tambah User'),
+        isExtended: !isMobileSmall,
       ),
 
       body: RefreshIndicator(
@@ -183,14 +198,28 @@ class _HakAksesContentState extends State<HakAksesContent> {
           },
           builder: (context, state) {
             if (state is UserManagementLoading) {
-              return const _UserLoadingList();
+              return _UserLoadingList(
+                padding: EdgeInsets.fromLTRB(
+                  hPad,
+                  listTopPad,
+                  hPad,
+                  bottomSafe,
+                ),
+                radius: sizes.radius,
+                isCompact: isMobileSmall,
+              );
             }
 
             if (state is UserManagementLoaded) {
               final filteredUsers = _applySearch(state.users);
 
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+              final list = ListView(
+                padding: EdgeInsets.fromLTRB(
+                  hPad,
+                  listTopPad,
+                  hPad,
+                  bottomSafe,
+                ),
                 children: [
                   _SearchBox(
                     controller: _searchController,
@@ -199,33 +228,48 @@ class _HakAksesContentState extends State<HakAksesContent> {
                       _searchController.clear();
                       setState(() {});
                     },
+                    isCompact: isMobileSmall,
+                    radius: sizes.radius,
                   ),
                   const SizedBox(height: 12),
 
                   if (state.users.isEmpty)
-                    _EmptyUserState(onAdd: () => _showUserDialog(context))
+                    _EmptyUserState(
+                      onAdd: () => _showUserDialog(context),
+                      radius: sizes.radius,
+                      isCompact: isMobileSmall,
+                    )
                   else if (filteredUsers.isEmpty)
                     const _NoSearchResult()
                   else ...[
                     Row(
                       children: [
-                        Text(
-                          "Total: ${filteredUsers.length} user",
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: theme.textTheme.bodySmall?.color
-                                ?.withOpacity(0.75),
-                          ),
-                        ),
-                        const Spacer(),
-                        if (_searchController.text.trim().isNotEmpty)
-                          Text(
-                            "Filter: “${_searchController.text.trim()}”",
+                        Expanded(
+                          child: Text(
+                            "Total: ${filteredUsers.length} user",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
                               color: theme.textTheme.bodySmall?.color
-                                  ?.withOpacity(0.65),
+                                  ?.withOpacity(0.75),
                             ),
                           ),
+                        ),
+                        if (_searchController.text.trim().isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              "Filter: “${_searchController.text.trim()}”",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.textTheme.bodySmall?.color
+                                    ?.withOpacity(0.65),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -236,12 +280,27 @@ class _HakAksesContentState extends State<HakAksesContent> {
                           user: u,
                           onEdit: () => _showUserDialog(context, user: u),
                           onDelete: () => _showDeleteConfirmation(context, u),
+                          radius: sizes.radius,
+                          isCompact: isMobileSmall,
+                          isWide: isDesktop || isTablet,
                         ),
                       ),
                     ),
                   ],
                 ],
               );
+
+              // ✅ center + maxWidth di tablet/desktop
+              if (isDesktop || isTablet) {
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1000),
+                    child: list,
+                  ),
+                );
+              }
+
+              return list;
             }
 
             return const Center(child: Text('Tidak ada data user'));
@@ -256,11 +315,15 @@ class _SearchBox extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
+  final bool isCompact;
+  final double radius;
 
   const _SearchBox({
     required this.controller,
     required this.onChanged,
     required this.onClear,
+    required this.isCompact,
+    required this.radius,
   });
 
   @override
@@ -271,7 +334,7 @@ class _SearchBox extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: cs.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
         boxShadow: [
           BoxShadow(
@@ -284,12 +347,13 @@ class _SearchBox extends StatelessWidget {
       child: TextField(
         controller: controller,
         onChanged: onChanged,
+        textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           hintText: 'Cari nama / username / email / role...',
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 14,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 12 : 14,
+            vertical: isCompact ? 12 : 14,
           ),
           prefixIcon: Padding(
             padding: const EdgeInsets.only(left: 12, right: 6),
@@ -316,11 +380,18 @@ class _UserCard extends StatelessWidget {
   final User user;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final double radius;
+
+  final bool isCompact;
+  final bool isWide; // tablet/desktop
 
   const _UserCard({
     required this.user,
     required this.onEdit,
     required this.onDelete,
+    required this.radius,
+    required this.isCompact,
+    required this.isWide,
   });
 
   @override
@@ -331,78 +402,123 @@ class _UserCard extends StatelessWidget {
     final isActive = user.isActive;
     final roleName = user.role.name;
 
+    // ✅ di HP kecil: tombol aksi pindah ke bawah (biar ga mepet)
+    final showActionsOnSide = isWide && !isCompact;
+
     return Card(
       elevation: 0,
       color: cs.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+      ),
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(radius),
           border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
         ),
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: EdgeInsets.all(isCompact ? 12 : 14),
+        child: Column(
           children: [
-            _Avatar(name: user.name),
-            const SizedBox(width: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _Avatar(name: user.name, isCompact: isCompact),
+                SizedBox(width: isCompact ? 10 : 12),
 
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          user.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              user.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                fontSize: isCompact ? 14.5 : null,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 8),
+                          _StatusPill(isActive: isActive, isCompact: isCompact),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      _StatusPill(isActive: isActive),
+                      const SizedBox(height: 6),
+
+                      Wrap(
+                        spacing: isCompact ? 6 : 8,
+                        runSpacing: isCompact ? 6 : 8,
+                        children: [
+                          _InfoChip(
+                            icon: Icons.person_rounded,
+                            text: user.username,
+                            isCompact: isCompact,
+                          ),
+                          _InfoChip(
+                            icon: Icons.mail_rounded,
+                            text: user.email,
+                            isCompact: isCompact,
+                          ),
+                          _RolePill(text: roleName, isCompact: isCompact),
+                        ],
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                ),
 
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                if (showActionsOnSide) ...[
+                  const SizedBox(width: 10),
+                  Column(
                     children: [
-                      _InfoChip(
-                        icon: Icons.person_rounded,
-                        text: user.username,
+                      _IconAction(
+                        tooltip: 'Edit',
+                        icon: Icons.edit_rounded,
+                        onTap: onEdit,
+                        isCompact: isCompact,
                       ),
-                      _InfoChip(icon: Icons.mail_rounded, text: user.email),
-                      _RolePill(text: roleName),
+                      const SizedBox(height: 8),
+                      _IconAction(
+                        tooltip: 'Hapus',
+                        icon: Icons.delete_rounded,
+                        isDanger: true,
+                        onTap: onDelete,
+                        isCompact: isCompact,
+                      ),
                     ],
                   ),
                 ],
-              ),
-            ),
-
-            const SizedBox(width: 10),
-
-            Column(
-              children: [
-                _IconAction(
-                  tooltip: 'Edit',
-                  icon: Icons.edit_rounded,
-                  onTap: onEdit,
-                ),
-                const SizedBox(height: 8),
-                _IconAction(
-                  tooltip: 'Hapus',
-                  icon: Icons.delete_rounded,
-                  isDanger: true,
-                  onTap: onDelete,
-                ),
               ],
             ),
+
+            if (!showActionsOnSide) ...[
+              SizedBox(height: isCompact ? 12 : 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_rounded, size: 18),
+                      label: const Text('Edit'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.red,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: onDelete,
+                      icon: const Icon(Icons.delete_rounded, size: 18),
+                      label: const Text('Hapus'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -412,7 +528,9 @@ class _UserCard extends StatelessWidget {
 
 class _Avatar extends StatelessWidget {
   final String name;
-  const _Avatar({required this.name});
+  final bool isCompact;
+
+  const _Avatar({required this.name, required this.isCompact});
 
   @override
   Widget build(BuildContext context) {
@@ -426,17 +544,24 @@ class _Avatar extends StatelessWidget {
               .map((e) => e.isNotEmpty ? e[0].toUpperCase() : "")
               .join();
 
+    final double size = isCompact ? 40 : 44;
+    final double radius = isCompact ? 12 : 14;
+
     return Container(
-      width: 44,
-      height: 44,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(radius),
         color: cs.primary.withOpacity(0.12),
       ),
       alignment: Alignment.center,
       child: Text(
         initials,
-        style: TextStyle(color: cs.primary, fontWeight: FontWeight.w900),
+        style: TextStyle(
+          color: cs.primary,
+          fontWeight: FontWeight.w900,
+          fontSize: isCompact ? 13 : 14,
+        ),
       ),
     );
   }
@@ -444,7 +569,9 @@ class _Avatar extends StatelessWidget {
 
 class _StatusPill extends StatelessWidget {
   final bool isActive;
-  const _StatusPill({required this.isActive});
+  final bool isCompact;
+
+  const _StatusPill({required this.isActive, required this.isCompact});
 
   @override
   Widget build(BuildContext context) {
@@ -455,7 +582,10 @@ class _StatusPill extends StatelessWidget {
     final fg = isActive ? Colors.green : Colors.red;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompact ? 9 : 10,
+        vertical: isCompact ? 5 : 6,
+      ),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
@@ -466,6 +596,7 @@ class _StatusPill extends StatelessWidget {
         style: theme.textTheme.labelSmall?.copyWith(
           fontWeight: FontWeight.w800,
           color: fg,
+          fontSize: isCompact ? 10.5 : null,
         ),
       ),
     );
@@ -474,7 +605,9 @@ class _StatusPill extends StatelessWidget {
 
 class _RolePill extends StatelessWidget {
   final String text;
-  const _RolePill({required this.text});
+  final bool isCompact;
+
+  const _RolePill({required this.text, required this.isCompact});
 
   @override
   Widget build(BuildContext context) {
@@ -482,7 +615,10 @@ class _RolePill extends StatelessWidget {
     final cs = theme.colorScheme;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompact ? 9 : 10,
+        vertical: isCompact ? 6 : 7,
+      ),
       decoration: BoxDecoration(
         color: cs.secondary.withOpacity(0.12),
         borderRadius: BorderRadius.circular(999),
@@ -495,9 +631,12 @@ class _RolePill extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelSmall?.copyWith(
               fontWeight: FontWeight.w800,
               color: theme.textTheme.labelSmall?.color?.withOpacity(0.85),
+              fontSize: isCompact ? 10.5 : null,
             ),
           ),
         ],
@@ -509,38 +648,53 @@ class _RolePill extends StatelessWidget {
 class _InfoChip extends StatelessWidget {
   final IconData icon;
   final String text;
+  final bool isCompact;
 
-  const _InfoChip({required this.icon, required this.text});
+  const _InfoChip({
+    required this.icon,
+    required this.text,
+    required this.isCompact,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 320),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.03),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: Colors.black.withOpacity(0.55)),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: Colors.black.withOpacity(0.70),
+    // ✅ maxWidth adaptif: supaya chip email ga bikin overflow di HP
+    final w = MediaQuery.of(context).size.width;
+    final maxW = (w * 0.72).clamp(180.0, 360.0);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxW),
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: isCompact ? 9 : 10,
+          vertical: isCompact ? 6 : 7,
+        ),
+        decoration: BoxDecoration(
+          color: Colors.black.withOpacity(0.03),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: Colors.black.withOpacity(0.55)),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.black.withOpacity(0.70),
+                  fontSize: isCompact ? 10.5 : null,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -551,12 +705,14 @@ class _IconAction extends StatelessWidget {
   final IconData icon;
   final bool isDanger;
   final VoidCallback onTap;
+  final bool isCompact;
 
   const _IconAction({
     required this.tooltip,
     required this.icon,
     required this.onTap,
     this.isDanger = false,
+    required this.isCompact,
   });
 
   @override
@@ -577,13 +733,13 @@ class _IconAction extends StatelessWidget {
         child: Tooltip(
           message: tooltip,
           child: Container(
-            padding: const EdgeInsets.all(8),
+            padding: EdgeInsets.all(isCompact ? 7 : 8),
             decoration: BoxDecoration(
               color: bg,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: theme.dividerColor.withOpacity(0.08)),
             ),
-            child: Icon(icon, size: 18, color: fg),
+            child: Icon(icon, size: isCompact ? 17 : 18, color: fg),
           ),
         ),
       ),
@@ -592,25 +748,33 @@ class _IconAction extends StatelessWidget {
 }
 
 class _UserLoadingList extends StatelessWidget {
-  const _UserLoadingList();
+  final EdgeInsets padding;
+  final double radius;
+  final bool isCompact;
+
+  const _UserLoadingList({
+    required this.padding,
+    required this.radius,
+    required this.isCompact,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+      padding: padding,
       itemCount: 7,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      separatorBuilder: (_, __) => SizedBox(height: isCompact ? 10 : 12),
       itemBuilder: (_, __) {
         return Shimmer.fromColors(
           baseColor: Colors.grey[300]!,
           highlightColor: Colors.grey[100]!,
           child: Container(
-            height: 96,
+            height: isCompact ? 90 : 96,
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(radius),
               border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
             ),
           ),
@@ -622,7 +786,14 @@ class _UserLoadingList extends StatelessWidget {
 
 class _EmptyUserState extends StatelessWidget {
   final VoidCallback onAdd;
-  const _EmptyUserState({required this.onAdd});
+  final double radius;
+  final bool isCompact;
+
+  const _EmptyUserState({
+    required this.onAdd,
+    required this.radius,
+    required this.isCompact,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -634,22 +805,25 @@ class _EmptyUserState extends StatelessWidget {
       child: Card(
         elevation: 0,
         color: cs.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+        ),
         child: Container(
-          padding: const EdgeInsets.all(22),
+          width: double.infinity,
+          padding: EdgeInsets.all(isCompact ? 18 : 22),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(radius),
             border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 56,
-                height: 56,
+                width: isCompact ? 50 : 56,
+                height: isCompact ? 50 : 56,
                 decoration: BoxDecoration(
                   color: cs.primary.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(isCompact ? 16 : 18),
                 ),
                 child: Icon(Icons.people_alt_rounded, color: cs.primary),
               ),
@@ -658,6 +832,7 @@ class _EmptyUserState extends StatelessWidget {
                 'Belum ada User',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w800,
+                  fontSize: isCompact ? 15 : null,
                 ),
               ),
               const SizedBox(height: 6),
@@ -666,13 +841,14 @@ class _EmptyUserState extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.textTheme.bodyMedium?.color?.withOpacity(0.7),
+                  fontSize: isCompact ? 12.5 : null,
                 ),
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: onAdd,
                 icon: const Icon(Icons.person_add_alt_1_rounded),
-                label: const Text('Tambah User Pertama'),
+                label: Text(isCompact ? 'Tambah User' : 'Tambah User Pertama'),
               ),
             ],
           ),

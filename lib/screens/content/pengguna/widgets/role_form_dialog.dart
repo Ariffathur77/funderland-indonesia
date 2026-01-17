@@ -2,10 +2,14 @@
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import 'package:funderland_indonesia/bloc/roles/role_management_bloc.dart';
 import 'package:funderland_indonesia/bloc/roles/role_management_event.dart';
 import 'package:funderland_indonesia/bloc/roles/role_management_state.dart';
-import 'package:funderland_indonesia/models/login_response.dart'; // Role & Permission ada di sini
+import 'package:funderland_indonesia/models/login_response.dart'; // Role & Permission
+
+// ✅ app_responsive
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
 
 class RoleFormDialog extends StatefulWidget {
   final Role? role;
@@ -29,14 +33,22 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
         widget.role?.permissions.map((p) => p.id).toSet() ?? {};
   }
 
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
   void _submit(BuildContext context) {
-    if (_nameController.text.trim().isEmpty) return;
+    final name = _nameController.text.trim();
+    if (name.isEmpty) return;
 
     final bloc = context.read<RoleManagementBloc>();
+
     if (widget.role == null) {
       bloc.add(
         CreateRoleRequested(
-          name: _nameController.text.trim(),
+          name: name,
           permissionIds: _selectedPermissionIds.toList(),
         ),
       );
@@ -44,7 +56,7 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
       bloc.add(
         UpdateRoleRequested(
           roleId: widget.role!.id,
-          name: _nameController.text.trim(),
+          name: name,
           permissionIds: _selectedPermissionIds.toList(),
         ),
       );
@@ -53,16 +65,41 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // Kelompokkan permission berdasarkan group
+    final sizes = AppSizes.of(context);
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+    final isMobile =
+        ResponsiveHelper.isMobile(context) ||
+        ResponsiveHelper.isMobileSmall(context);
+    final isDesktop = ResponsiveHelper.isDesktop(context);
+
+    // ✅ group permission by group name
     final groupedPermissions = <String, List<Permission>>{};
-    for (var p in widget.allPermissions) {
-      (groupedPermissions[p.group] ??= []).add(p);
+    for (final p in widget.allPermissions) {
+      final g = (p.group).toString().trim().isEmpty ? 'Lainnya' : p.group;
+      (groupedPermissions[g] ??= []).add(p);
     }
+
+    // sort groups + sort permissions by name
+    final groupEntries = groupedPermissions.entries.toList()
+      ..sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()));
+    for (final e in groupEntries) {
+      e.value.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+    }
+
+    final title = widget.role == null ? "Tambah Role Baru" : "Edit Role";
+    final subtitle = widget.role == null
+        ? "Buat role dan pilih permission yang dibutuhkan."
+        : "Perbarui nama role dan permission.";
+
+    // dialog sizing
+    final double maxDialogWidth = isDesktop ? 680 : 740;
 
     return BlocListener<RoleManagementBloc, RoleManagementState>(
       listener: (context, state) {
         if (state is RoleManagementActionSuccess) {
-          Navigator.of(context).pop(); // Tutup dialog
+          Navigator.of(context).pop();
         } else if (state is RoleManagementFailure) {
           final snackBar = SnackBar(
             elevation: 0,
@@ -79,91 +116,237 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
             ..showSnackBar(snackBar);
         }
       },
-      child: Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.role == null ? "Tambah Role Baru" : "Edit Role",
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: _nameController,
-                  decoration: const InputDecoration(
-                    labelText: "Nama Role",
-                    border: OutlineInputBorder(),
+      child: BlocBuilder<RoleManagementBloc, RoleManagementState>(
+        builder: (context, state) {
+          final bool isSaving = state is RoleManagementLoading;
+
+          return AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: isMobileSmall ? 12 : 18,
+              vertical: isMobileSmall ? 14 : 24,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(sizes.radius),
+            ),
+            titlePadding: EdgeInsets.fromLTRB(
+              isMobileSmall ? 14 : 18,
+              16,
+              isMobileSmall ? 14 : 18,
+              10,
+            ),
+            contentPadding: EdgeInsets.fromLTRB(
+              isMobileSmall ? 12 : 16,
+              10,
+              isMobileSmall ? 12 : 16,
+              6,
+            ),
+            actionsPadding: EdgeInsets.fromLTRB(
+              isMobileSmall ? 14 : 18,
+              8,
+              isMobileSmall ? 14 : 18,
+              14,
+            ),
+            title: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxDialogWidth),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      fontSize: isMobileSmall ? 16 : 18,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 24),
-                const Text(
-                  "Permissions",
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const Divider(),
-                ...groupedPermissions.entries.map((entry) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 16.0, bottom: 8.0),
-                        child: Text(
-                          entry.key,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.black54,
-                          ),
-                        ),
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: entry.value.map((permission) {
-                          final isSelected = _selectedPermissionIds.contains(
-                            permission.id,
-                          );
-                          return FilterChip(
-                            label: Text(permission.name),
-                            selected: isSelected,
-                            onSelected: (selected) {
-                              setState(() {
-                                if (selected) {
-                                  _selectedPermissionIds.add(permission.id);
-                                } else {
-                                  _selectedPermissionIds.remove(permission.id);
-                                }
-                              });
-                            },
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  );
-                }),
-                const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.color?.withOpacity(0.7),
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            content: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxDialogWidth),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text("Batal"),
+                    TextField(
+                      controller: _nameController,
+                      enabled: !isSaving,
+                      decoration: const InputDecoration(
+                        labelText: "Nama Role",
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      onPressed: () => _submit(context),
-                      child: Text(widget.role == null ? "Simpan" : "Update"),
+
+                    SizedBox(height: isMobileSmall ? 14 : 18),
+
+                    Row(
+                      children: [
+                        Text(
+                          "Permissions",
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const Spacer(),
+                        if (_selectedPermissionIds.isNotEmpty)
+                          Text(
+                            "${_selectedPermissionIds.length} dipilih",
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.color
+                                      ?.withOpacity(0.7),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                      ],
                     ),
+                    const SizedBox(height: 8),
+                    const Divider(height: 1),
+
+                    const SizedBox(height: 10),
+
+                    ...groupEntries.map((entry) {
+                      final groupName = entry.key;
+                      final perms = entry.value;
+
+                      return Padding(
+                        padding: EdgeInsets.only(top: isMobileSmall ? 12 : 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              groupName,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.black.withOpacity(0.65),
+                                  ),
+                            ),
+                            const SizedBox(height: 10),
+
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: perms.map((permission) {
+                                final isSelected = _selectedPermissionIds
+                                    .contains(permission.id);
+
+                                return FilterChip(
+                                  selected: isSelected,
+                                  onSelected: isSaving
+                                      ? null
+                                      : (selected) {
+                                          setState(() {
+                                            if (selected) {
+                                              _selectedPermissionIds.add(
+                                                permission.id,
+                                              );
+                                            } else {
+                                              _selectedPermissionIds.remove(
+                                                permission.id,
+                                              );
+                                            }
+                                          });
+                                        },
+                                  labelPadding: EdgeInsets.symmetric(
+                                    horizontal: isMobileSmall ? 8 : 10,
+                                    vertical: isMobileSmall ? 6 : 7,
+                                  ),
+                                  label: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      // ✅ batasi agar chip tidak “melebar” bikin layout jelek di HP kecil
+                                      maxWidth: isMobileSmall ? 220 : 260,
+                                    ),
+                                    child: Text(
+                                      permission.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+
+                    SizedBox(height: isMobileSmall ? 10 : 14),
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
+            actions: [
+              if (isMobile) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: isSaving
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    child: const Text("Batal"),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: isSaving ? null : () => _submit(context),
+                    child: isSaving
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(widget.role == null ? "Simpan" : "Update"),
+                  ),
+                ),
+              ] else ...[
+                TextButton(
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(context).pop(),
+                  child: const Text("Batal"),
+                ),
+                FilledButton(
+                  onPressed: isSaving ? null : () => _submit(context),
+                  child: isSaving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(widget.role == null ? "Simpan" : "Update"),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }

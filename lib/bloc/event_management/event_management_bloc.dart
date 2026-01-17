@@ -20,40 +20,109 @@ class EventManagementBloc
     on<DeleteEvent>(_onDeleteEvent);
   }
 
-  void _onLoadEvents(
+  /// ✅ Samakan dengan logic harga yang kamu tampilkan di _EventCard:
+  /// weekendPrice dipakai hanya kalau event aktif hari ini dan hari ini weekend.
+  int _getEffectivePrice(EventManagement e, DateTime now) {
+    final start = DateTime(
+      e.startDate.year,
+      e.startDate.month,
+      e.startDate.day,
+    );
+    final end = DateTime(
+      e.endDate.year,
+      e.endDate.month,
+      e.endDate.day,
+      23,
+      59,
+      59,
+    );
+
+    final isActiveToday =
+        now.isAfter(start.subtract(const Duration(seconds: 1))) &&
+        now.isBefore(end);
+
+    final isWeekendToday =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+
+    final ticketPrice = e.ticketPrice ?? 0;
+    final weekendPrice = e.weekendPrice ?? ticketPrice;
+
+    return (isActiveToday && isWeekendToday) ? weekendPrice : ticketPrice;
+  }
+
+  /// ✅ sorter aman + deterministic (kalau harga sama, urut nama)
+  List<EventManagement> _sortClientSide(
+    List<EventManagement> input,
+    String sortBy,
+  ) {
+    final now = DateTime.now();
+    final list = List<EventManagement>.from(input);
+
+    int compareName(EventManagement a, EventManagement b) =>
+        a.name.toLowerCase().compareTo(b.name.toLowerCase());
+
+    list.sort((a, b) {
+      final priceA = _getEffectivePrice(a, now);
+      final priceB = _getEffectivePrice(b, now);
+
+      if (priceA == priceB) {
+        return compareName(a, b);
+      }
+
+      if (sortBy == 'price_asc') {
+        return priceA.compareTo(priceB);
+      }
+      if (sortBy == 'price_desc') {
+        return priceB.compareTo(priceA);
+      }
+
+      // unknown sort → jangan ubah urutan
+      return 0;
+    });
+
+    return list;
+  }
+
+  Future<void> _onLoadEvents(
     LoadEvents event,
     Emitter<EventManagementState> emit,
   ) async {
+    // ignore: avoid_print
     print(
-      "EventManagementBloc: _onLoadEvents called with query: ${event.query}, locationId: ${event.locationId}, sortBy: ${event.sortBy}",
+      "[EventManagementBloc] LoadEvents query=${event.query} locationId=${event.locationId} sortBy=${event.sortBy} page=${event.page} perPage=${event.perPage}",
     );
+
     emit(EventManagementLoading());
-    print("EventManagementBloc: Emitted EventManagementLoading");
+
     try {
       final response = await _repository.getEvents(
         query: event.query,
         locationId: event.locationId,
-        sortBy: event.sortBy,
+        sortBy: event.sortBy, // backend boleh tetap terima (opsional)
         page: event.page ?? 1,
         perPage: event.perPage ?? 20,
       );
 
-      final events = response['events'] as List<EventManagement>;
-      final pagination = response['pagination'] as Map<String, dynamic>;
+      final rawEvents = (response['events'] as List<EventManagement>);
+      final pagination = (response['pagination'] as Map<String, dynamic>);
+
+      final sort = event.sortBy?.trim();
+      final events = (sort == 'price_asc' || sort == 'price_desc')
+          ? _sortClientSide(rawEvents, sort!)
+          : List<EventManagement>.from(rawEvents);
 
       emit(EventManagementLoaded(events, pagination: pagination));
-      print(
-        "EventManagementBloc: Emitted EventManagementLoaded with ${events.length} events",
-      );
+
+      // ignore: avoid_print
+      print("[EventManagementBloc] Loaded ${events.length} events");
     } catch (e) {
-      emit(
-        EventManagementError(message: "Terjadi kesalahan tidak dikenal: $e"),
-      );
-      print("EventManagementBloc: Emitted EventManagementError: $e");
+      emit(EventManagementError(message: "Terjadi kesalahan: $e"));
+      // ignore: avoid_print
+      print("[EventManagementBloc] Error: $e");
     }
   }
 
-  void _onLoadEventById(
+  Future<void> _onLoadEventById(
     LoadEventById event,
     Emitter<EventManagementState> emit,
   ) async {
@@ -62,25 +131,30 @@ class EventManagementBloc
       final detail = await _repository.getEventById(event.id);
       emit(EventDetailLoaded(detail));
     } catch (e) {
-      emit(
-        EventManagementError(message: "Terjadi kesalahan tidak dikenal: $e"),
-      );
+      emit(EventManagementError(message: "Terjadi kesalahan: $e"));
     }
   }
 
-  void _onCreateEvent(
+  Future<void> _onCreateEvent(
     CreateEvent event,
     Emitter<EventManagementState> emit,
   ) async {
     final currentState = state;
     try {
       final newEvent = await _repository.createEvent(event.event);
+
       if (currentState is EventManagementLoaded) {
         final updatedList = List<EventManagement>.from(currentState.events)
           ..add(newEvent);
-        emit(EventManagementLoaded(updatedList));
+
+        emit(
+          EventManagementLoaded(
+            updatedList,
+            pagination: currentState.pagination,
+          ),
+        );
       } else {
-        add(const LoadEvents()); // Fallback jika state awal bukan list
+        add(const LoadEvents());
       }
     } catch (e) {
       emit(EventManagementError(message: "Gagal membuat event: $e"));
@@ -88,18 +162,25 @@ class EventManagementBloc
     }
   }
 
-  void _onUpdateEvent(
+  Future<void> _onUpdateEvent(
     UpdateEvent event,
     Emitter<EventManagementState> emit,
   ) async {
     final currentState = state;
     try {
       final updatedEvent = await _repository.updateEvent(event.id, event.event);
+
       if (currentState is EventManagementLoaded) {
         final updatedList = currentState.events.map((e) {
           return e.id == updatedEvent.id ? updatedEvent : e;
         }).toList();
-        emit(EventManagementLoaded(updatedList));
+
+        emit(
+          EventManagementLoaded(
+            updatedList,
+            pagination: currentState.pagination,
+          ),
+        );
       } else {
         add(const LoadEvents());
       }
@@ -109,21 +190,26 @@ class EventManagementBloc
     }
   }
 
-  void _onDeleteEvent(
+  Future<void> _onDeleteEvent(
     DeleteEvent event,
     Emitter<EventManagementState> emit,
   ) async {
     final currentState = state;
+
     if (currentState is EventManagementLoaded) {
-      // Langsung hapus item dari list di UI untuk respons instan
       final optimisticList = currentState.events
           .where((e) => e.id != event.id)
           .toList();
-      emit(EventManagementLoaded(optimisticList));
+
+      emit(
+        EventManagementLoaded(
+          optimisticList,
+          pagination: currentState.pagination,
+        ),
+      );
 
       try {
         await _repository.deleteEvent(event.id);
-        // Jika berhasil, UI sudah benar, tidak perlu emit lagi.
       } catch (e) {
         emit(EventManagementError(message: "Gagal menghapus event: $e"));
         emit(currentState);

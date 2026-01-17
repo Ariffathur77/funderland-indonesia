@@ -9,6 +9,9 @@ import 'package:funderland_indonesia/bloc/roles/role_management_state.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
 import 'widgets/role_form_dialog.dart';
 
+// ✅ app_responsive
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
+
 class LevelAksesContent extends StatefulWidget {
   const LevelAksesContent({super.key});
 
@@ -97,6 +100,28 @@ class _LevelAksesContentState extends State<LevelAksesContent> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
+    final sizes = AppSizes.of(context);
+    final isDesktop = ResponsiveHelper.isDesktop(context);
+    final isTablet = ResponsiveHelper.isTablet(context);
+    final isMobile =
+        ResponsiveHelper.isMobile(context) ||
+        ResponsiveHelper.isMobileSmall(context);
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+
+    final double hPad = isDesktop ? 20 : 16;
+    final double listTopPad = isDesktop ? 16 : 14;
+    final double fabBottomPad = isMobile ? 110 : 120;
+
+    final titleStyle = theme.textTheme.titleLarge?.copyWith(
+      fontWeight: FontWeight.w800,
+      fontSize: isDesktop ? 22 : (isMobileSmall ? 18 : 20),
+    );
+
+    final subStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
+      fontSize: isMobileSmall ? 11 : 12,
+    );
+
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8FB),
 
@@ -107,36 +132,39 @@ class _LevelAksesContentState extends State<LevelAksesContent> {
         centerTitle: false,
         backgroundColor: cs.surface,
         surfaceTintColor: cs.surface,
-        titleSpacing: 20,
+        titleSpacing: hPad.toDouble(),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              "Manajemen Level Akses",
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            Text("Manajemen Level Akses", style: titleStyle),
             const SizedBox(height: 2),
-            Text(
-              "Kelola role dan permission pengguna",
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
-              ),
-            ),
+            Text("Kelola role dan permission pengguna", style: subStyle),
           ],
         ),
+        actions: [
+          // optional action placeholder (biar appbar balance di tablet/desktop)
+          if (isDesktop || isTablet) const SizedBox(width: 8),
+        ],
       ),
 
-      floatingActionButton: FloatingActionButton.extended(
-        elevation: 2,
-        onPressed: () => _showRoleDialog(context),
-        icon: Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
-          child: const Icon(Icons.add),
+      floatingActionButton: Padding(
+        padding: EdgeInsets.only(
+          right: isDesktop ? 6 : 0,
+          bottom: isMobileSmall ? 0 : 0,
         ),
-        label: const Text('Tambah Role'),
+        child: FloatingActionButton.extended(
+          elevation: 2,
+          onPressed: () => _showRoleDialog(context),
+          icon: Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: const Icon(Icons.add),
+          ),
+          // ✅ label dipendekin di mobile kecil biar ga makan tempat
+          label: Text(isMobileSmall ? 'Tambah' : 'Tambah Role'),
+          // ✅ mini untuk hp kecil biar ga nutup konten
+          isExtended: !isMobileSmall,
+        ),
       ),
 
       body: RefreshIndicator(
@@ -161,27 +189,61 @@ class _LevelAksesContentState extends State<LevelAksesContent> {
           },
           builder: (context, state) {
             if (state is RoleManagementLoading) {
-              return const _ElegantLoading();
+              return _ElegantLoading(
+                padding: EdgeInsets.fromLTRB(
+                  hPad,
+                  listTopPad,
+                  hPad,
+                  fabBottomPad,
+                ),
+                cardRadius: sizes.radius,
+                isCompact: isMobileSmall,
+              );
             }
 
             if (state is RoleManagementLoaded) {
               if (state.roles.isEmpty) {
-                return _EmptyState(onAdd: () => _showRoleDialog(context));
+                return _EmptyState(
+                  onAdd: () => _showRoleDialog(context),
+                  maxWidth: isDesktop ? 560 : double.infinity,
+                  radius: sizes.radius,
+                  isCompact: isMobileSmall,
+                );
               }
 
-              return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+              final list = ListView.separated(
+                padding: EdgeInsets.fromLTRB(
+                  hPad,
+                  listTopPad,
+                  hPad,
+                  fabBottomPad,
+                ),
                 itemCount: state.roles.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                separatorBuilder: (_, __) =>
+                    SizedBox(height: isMobileSmall ? 10 : 12),
                 itemBuilder: (context, index) {
                   final role = state.roles[index];
                   return _RoleCard(
                     role: role,
                     onEdit: () => _showRoleDialog(context, role: role),
                     onDelete: () => _showDeleteConfirmation(context, role),
+                    radius: sizes.radius,
+                    isCompact: isMobileSmall,
                   );
                 },
               );
+
+              // ✅ di desktop/tablet, center + maxWidth biar rapi
+              if (isDesktop || isTablet) {
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1000),
+                    child: list,
+                  ),
+                );
+              }
+
+              return list;
             }
 
             return const _EmptyFallback();
@@ -193,24 +255,33 @@ class _LevelAksesContentState extends State<LevelAksesContent> {
 }
 
 class _ElegantLoading extends StatelessWidget {
-  const _ElegantLoading();
+  final EdgeInsets padding;
+  final double cardRadius;
+  final bool isCompact;
+
+  const _ElegantLoading({
+    required this.padding,
+    required this.cardRadius,
+    required this.isCompact,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+      padding: padding,
       itemCount: 6,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      separatorBuilder: (_, __) => SizedBox(height: isCompact ? 10 : 12),
       itemBuilder: (_, __) {
         return Shimmer.fromColors(
           baseColor: Colors.grey[300]!,
           highlightColor: Colors.grey[100]!,
           child: Container(
-            height: 92,
+            height: isCompact ? 84 : 92,
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(cardRadius),
               border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
             ),
           ),
@@ -224,11 +295,15 @@ class _RoleCard extends StatelessWidget {
   final Role role;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final double radius;
+  final bool isCompact;
 
   const _RoleCard({
     required this.role,
     required this.onEdit,
     required this.onDelete,
+    required this.radius,
+    required this.isCompact,
   });
 
   @override
@@ -238,33 +313,42 @@ class _RoleCard extends StatelessWidget {
 
     final permissions = role.permissions.map((p) => p.name).toList();
 
+    final double pad = isCompact ? 12 : 14;
+    final double badge = isCompact ? 40 : 44;
+    final double badgeRadius = isCompact ? 12 : 14;
+    final double actionPad = isCompact ? 7 : 8;
+    final double actionIcon = isCompact ? 17 : 18;
+
     return Card(
       elevation: 0,
       color: cs.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+      ),
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(radius),
           border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
         ),
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.all(pad),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Left icon badge
             Container(
-              width: 44,
-              height: 44,
+              width: badge,
+              height: badge,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(badgeRadius),
                 color: cs.primary.withOpacity(0.10),
               ),
               child: Icon(
                 Icons.admin_panel_settings_rounded,
                 color: cs.primary,
+                size: isCompact ? 20 : 22,
               ),
             ),
-            const SizedBox(width: 12),
+            SizedBox(width: isCompact ? 10 : 12),
 
             // Content
             Expanded(
@@ -280,16 +364,18 @@ class _RoleCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w800,
+                            fontSize: isCompact ? 14.5 : null,
                           ),
                         ),
                       ),
                       const SizedBox(width: 10),
 
-                      // Action buttons
                       _IconAction(
                         tooltip: 'Edit',
                         icon: Icons.edit_rounded,
                         onTap: onEdit,
+                        pad: actionPad,
+                        iconSize: actionIcon,
                       ),
                       const SizedBox(width: 6),
                       _IconAction(
@@ -297,6 +383,8 @@ class _RoleCard extends StatelessWidget {
                         icon: Icons.delete_rounded,
                         isDanger: true,
                         onTap: onDelete,
+                        pad: actionPad,
+                        iconSize: actionIcon,
                       ),
                     ],
                   ),
@@ -309,29 +397,35 @@ class _RoleCard extends StatelessWidget {
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
                       fontWeight: FontWeight.w600,
+                      fontSize: isCompact ? 11.5 : null,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  SizedBox(height: isCompact ? 8 : 10),
 
-                  // Chips
                   if (permissions.isNotEmpty)
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                      spacing: isCompact ? 6 : 8,
+                      runSpacing: isCompact ? 6 : 8,
                       children: permissions
-                          .take(10) // biar rapi, batasi
-                          .map((name) => _PermissionChip(text: name))
+                          .take(isCompact ? 8 : 10)
+                          .map(
+                            (name) => _PermissionChip(
+                              text: name,
+                              isCompact: isCompact,
+                            ),
+                          )
                           .toList(),
                     ),
-                  if (permissions.length > 10) ...[
+                  if (permissions.length > (isCompact ? 8 : 10)) ...[
                     const SizedBox(height: 8),
                     Text(
-                      '+${permissions.length - 10} permission lainnya',
+                      '+${permissions.length - (isCompact ? 8 : 10)} permission lainnya',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.textTheme.bodySmall?.color?.withOpacity(
                           0.6,
                         ),
                         fontWeight: FontWeight.w600,
+                        fontSize: isCompact ? 11.5 : null,
                       ),
                     ),
                   ],
@@ -351,11 +445,16 @@ class _IconAction extends StatelessWidget {
   final bool isDanger;
   final VoidCallback onTap;
 
+  final double pad;
+  final double iconSize;
+
   const _IconAction({
     required this.tooltip,
     required this.icon,
     required this.onTap,
     this.isDanger = false,
+    this.pad = 8,
+    this.iconSize = 18,
   });
 
   @override
@@ -376,13 +475,13 @@ class _IconAction extends StatelessWidget {
         child: Tooltip(
           message: tooltip,
           child: Container(
-            padding: const EdgeInsets.all(8),
+            padding: EdgeInsets.all(pad),
             decoration: BoxDecoration(
               color: bg,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: theme.dividerColor.withOpacity(0.08)),
             ),
-            child: Icon(icon, size: 18, color: fg),
+            child: Icon(icon, size: iconSize, color: fg),
           ),
         ),
       ),
@@ -392,7 +491,9 @@ class _IconAction extends StatelessWidget {
 
 class _PermissionChip extends StatelessWidget {
   final String text;
-  const _PermissionChip({required this.text});
+  final bool isCompact;
+
+  const _PermissionChip({required this.text, required this.isCompact});
 
   @override
   Widget build(BuildContext context) {
@@ -400,7 +501,10 @@ class _PermissionChip extends StatelessWidget {
     final cs = theme.colorScheme;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompact ? 9 : 10,
+        vertical: isCompact ? 6 : 7,
+      ),
       decoration: BoxDecoration(
         color: cs.secondary.withOpacity(0.10),
         borderRadius: BorderRadius.circular(999),
@@ -408,9 +512,12 @@ class _PermissionChip extends StatelessWidget {
       ),
       child: Text(
         text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: theme.textTheme.labelSmall?.copyWith(
           fontWeight: FontWeight.w700,
           color: theme.textTheme.labelSmall?.color?.withOpacity(0.85),
+          fontSize: isCompact ? 10.5 : null,
         ),
       ),
     );
@@ -419,7 +526,16 @@ class _PermissionChip extends StatelessWidget {
 
 class _EmptyState extends StatelessWidget {
   final VoidCallback onAdd;
-  const _EmptyState({required this.onAdd});
+  final double maxWidth;
+  final double radius;
+  final bool isCompact;
+
+  const _EmptyState({
+    required this.onAdd,
+    required this.maxWidth,
+    required this.radius,
+    required this.isCompact,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -429,56 +545,64 @@ class _EmptyState extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24.0),
-        child: Card(
-          elevation: 0,
-          color: cs.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Container(
-            width: 520,
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Card(
+            elevation: 0,
+            color: cs.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(radius),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: cs.primary.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(18),
+            child: Container(
+              width: double.infinity,
+              padding: EdgeInsets.all(isCompact ? 18 : 22),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: isCompact ? 50 : 56,
+                    height: isCompact ? 50 : 56,
+                    decoration: BoxDecoration(
+                      color: cs.primary.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(isCompact ? 16 : 18),
+                    ),
+                    child: Icon(
+                      Icons.admin_panel_settings_rounded,
+                      color: cs.primary,
+                      size: isCompact ? 22 : 24,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.admin_panel_settings_rounded,
-                    color: cs.primary,
+                  const SizedBox(height: 14),
+                  Text(
+                    'Belum ada Role',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      fontSize: isCompact ? 15 : null,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Belum ada Role',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
+                  const SizedBox(height: 6),
+                  Text(
+                    'Tambahkan role untuk mengatur akses fitur dan permission pengguna.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.textTheme.bodyMedium?.color?.withOpacity(
+                        0.7,
+                      ),
+                      fontSize: isCompact ? 12.5 : null,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Tambahkan role untuk mengatur akses fitur dan permission pengguna.',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.textTheme.bodyMedium?.color?.withOpacity(0.7),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: onAdd,
+                    icon: const Icon(Icons.add),
+                    label: Text(isCompact ? 'Tambah' : 'Tambah Role Pertama'),
                   ),
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: onAdd,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Tambah Role Pertama'),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

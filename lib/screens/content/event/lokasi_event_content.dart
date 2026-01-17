@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dart';
 import 'package:funderland_indonesia/models/event_location.dart';
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-// Widget utama untuk Lokasi Event
 class LokasiEventContent extends StatefulWidget {
   const LokasiEventContent({super.key});
 
@@ -15,12 +15,15 @@ class LokasiEventContent extends StatefulWidget {
 
 class _LokasiEventContentState extends State<LokasiEventContent>
     with TickerProviderStateMixin {
-  late AnimationController _fadeController;
-  late Animation<double> _fadeAnimation;
+  late final AnimationController _fadeController;
+  late final Animation<double> _fadeAnimation;
+
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
-  // --- Konstanta Desain untuk Elegansi & Konsistensi ---
+  bool _didFetch = false;
+
+  // --- Konstanta desain ---
   static final _primaryColor = Colors.orange;
   static final _surfaceColor = Colors.white;
   static final _textColor = Colors.grey.shade800;
@@ -32,31 +35,34 @@ class _LokasiEventContentState extends State<LokasiEventContent>
       color: Colors.grey.withOpacity(0.1),
       spreadRadius: 2,
       blurRadius: 8,
-      offset: const Offset(0, 4), // bayangan halus ke bawah
+      offset: const Offset(0, 4),
     ),
   ];
-  // --- Akhir Konstanta Desain ---
 
   @override
   void initState() {
     super.initState();
     _fadeController = AnimationController(
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 700),
       vsync: this,
     );
-    _fadeAnimation = Tween<double>(
-      begin: 0.0,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: _fadeController, curve: Curves.easeOut));
+    _fadeAnimation = CurvedAnimation(
+      parent: _fadeController,
+      curve: Curves.easeOut,
+    );
+
     _searchController.addListener(_onSearchChanged);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Initialize bloc and load locations
-    final bloc = context.read<EventLocationBloc>();
-    bloc.add(FetchLocations());
+
+    // ✅ Fetch sekali saja
+    if (!_didFetch) {
+      _didFetch = true;
+      context.read<EventLocationBloc>().add(FetchLocations());
+    }
   }
 
   @override
@@ -68,30 +74,25 @@ class _LokasiEventContentState extends State<LokasiEventContent>
 
   void _onSearchChanged() {
     setState(() {
-      _searchQuery = _searchController.text.toLowerCase();
+      _searchQuery = _searchController.text.toLowerCase().trim();
     });
   }
 
-  List<EventLocation> get _filteredLocations {
-    final locations =
-        (context.read<EventLocationBloc>().state as LocationLoaded?)
-            ?.locations ??
-        [];
+  List<EventLocation> _filteredLocations(List<EventLocation> locations) {
     if (_searchQuery.isEmpty) return locations;
     return locations.where((location) {
-      return location.name.toLowerCase().contains(_searchQuery) ||
-          location.address.toLowerCase().contains(_searchQuery);
+      final name = location.name.toLowerCase();
+      final address = location.address.toLowerCase();
+      return name.contains(_searchQuery) || address.contains(_searchQuery);
     }).toList();
   }
 
-  // Remove _loadLocations method as we now use bloc
-
-  Future<void> _addLocation(
+  void _addLocation(
     String name,
     String address,
     double latitude,
     double longitude,
-  ) async {
+  ) {
     context.read<EventLocationBloc>().add(
       AddLocations(
         name: name,
@@ -102,13 +103,13 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  Future<void> _updateLocation(
+  void _updateLocation(
     int id,
     String name,
     String address,
     double latitude,
     double longitude,
-  ) async {
+  ) {
     context.read<EventLocationBloc>().add(
       UpdateLocation(
         locationId: id,
@@ -120,11 +121,10 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  Future<void> _deleteLocation(int id) async {
+  void _deleteLocation(int id) {
     context.read<EventLocationBloc>().add(DeleteLocation(locationId: id));
   }
 
-  // Desain SnackBar Anda sudah bagus, tidak perlu diubah.
   void _showSuccessSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -163,7 +163,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  // Desain SnackBar Anda sudah bagus, tidak perlu diubah.
   void _showErrorSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -208,18 +207,26 @@ class _LokasiEventContentState extends State<LokasiEventContent>
 
   @override
   Widget build(BuildContext context) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final isMobileSmall = device == DeviceSize.mobileSmall;
+    final isMobile = device == DeviceSize.mobile || isMobileSmall;
+    final isTablet = device == DeviceSize.tablet;
+    final isDesktop = device == DeviceSize.desktop;
+
     return BlocListener<EventLocationBloc, EventLocationState>(
       listener: (context, state) {
         if (state is LocationLoaded) {
-          _fadeController.forward();
+          if (!_fadeController.isCompleted) _fadeController.forward();
         } else if (state is LocationOperationSuccess) {
           _showSuccessSnackBar(state.message);
+        } else if (state is LocationError) {
+          _showErrorSnackBar(state.error);
         }
       },
       child: BlocBuilder<EventLocationBloc, EventLocationState>(
         builder: (context, state) {
           if (state is LocationLoading || state is LocationInitial) {
-            return _buildElegantLoadingState();
+            return _buildElegantLoadingState(isMobile: isMobile);
           }
 
           if (state is LocationError) {
@@ -227,43 +234,51 @@ class _LokasiEventContentState extends State<LokasiEventContent>
           }
 
           if (state is LocationLoaded) {
-            final locations = state.locations;
+            final filtered = _filteredLocations(state.locations);
             return FadeTransition(
               opacity: _fadeAnimation,
-              child: _buildMainLayout(context, locations),
+              child: _buildMainLayout(
+                context,
+                state.locations,
+                filtered,
+                isMobile: isMobile,
+                isTablet: isTablet,
+                isDesktop: isDesktop,
+              ),
             );
           }
 
-          return _buildErrorState(null);
+          return _buildErrorState('State tidak dikenali');
         },
       ),
     );
   }
 
-  // Refinement: Tweak warna agar sesuai konstanta
-  Widget _buildElegantLoadingState() {
+  // ============================================================
+  // LOADING
+  // ============================================================
+  Widget _buildElegantLoadingState({required bool isMobile}) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final bool isMobile = constraints.maxWidth < 720;
+        final bool mobile = isMobile || constraints.maxWidth < 720;
+
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+          padding: EdgeInsets.all(mobile ? 24.0 : 12.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header shimmer
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Container(
-                    height: isMobile ? 24 : 28,
-                    width: 150,
+                    height: mobile ? 24 : 28,
+                    width: 160,
                     decoration: BoxDecoration(
                       color: Colors.grey.shade200,
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(6),
                     ),
                   ),
-                  if (isMobile)
+                  if (mobile)
                     Container(
                       width: 48,
                       height: 48,
@@ -275,7 +290,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                   else
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
+                        horizontal: 18,
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
@@ -284,46 +299,27 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                       ),
                       child: Container(
                         height: 16,
-                        width: 100,
+                        width: 110,
                         decoration: BoxDecoration(
                           color: Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                     ),
                 ],
               ),
               const SizedBox(height: 24),
-              // Search bar shimmer
+
               Container(
+                height: 56,
                 decoration: BoxDecoration(
                   color: Colors.grey.shade200,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: TextField(
-                  enabled: false,
-                  decoration: InputDecoration(
-                    hintText: '',
-                    prefixIcon: Container(
-                      margin: const EdgeInsets.all(12),
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade300,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 16,
-                    ),
-                  ),
-                ),
               ),
               const SizedBox(height: 24),
-              // List/table shimmer
-              if (isMobile)
+
+              if (mobile)
                 ...List.generate(
                   5,
                   (index) => Container(
@@ -344,64 +340,26 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                       ),
                       title: Container(
                         height: 16,
-                        width: 120,
+                        width: 140,
                         decoration: BoxDecoration(
                           color: Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                       subtitle: Container(
-                        margin: const EdgeInsets.only(top: 4),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
+                        margin: const EdgeInsets.only(top: 8),
+                        height: 12,
                         decoration: BoxDecoration(
                           color: Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Container(
-                          height: 12,
-                          width: 100,
-                          decoration: BoxDecoration(
-                            color: Colors.grey.shade400,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      ),
-                      trailing: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(
-                                Icons.edit,
-                                color: Colors.orange,
-                                size: 20,
-                              ),
-                              onPressed: null,
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete,
-                                color: Colors.red,
-                                size: 20,
-                              ),
-                              onPressed: null,
-                            ),
-                          ],
+                          borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                     ),
                   ),
                 )
               else
-                // Desktop table shimmer
                 Container(
+                  height: 420,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [Colors.white, Colors.grey.shade50],
@@ -418,132 +376,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                       ),
                     ],
                   ),
-                  child: Column(
-                    children: [
-                      // Table Header
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.blue.shade600,
-                              Colors.blue.shade800,
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(16),
-                            topRight: Radius.circular(16),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            _buildTableHeaderCell('No', flex: 1),
-                            _buildTableHeaderCell('Nama Lokasi', flex: 3),
-                            _buildTableHeaderCell('Alamat', flex: 4),
-                            _buildTableHeaderCell('Koordinat', flex: 3),
-                            _buildTableHeaderCell('Aksi', flex: 2),
-                          ],
-                        ),
-                      ),
-                      // Table Body shimmer rows
-                      ...List.generate(
-                        5,
-                        (index) => Container(
-                          decoration: BoxDecoration(
-                            color: index.isEven
-                                ? Colors.white
-                                : Colors.grey.shade50,
-                            border: Border(
-                              bottom: BorderSide(
-                                color: Colors.grey.shade200,
-                                width: 1,
-                              ),
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 12,
-                              horizontal: 20,
-                            ),
-                            child: Row(
-                              children: [
-                                _buildTableCell(
-                                  Container(
-                                    width: 40,
-                                    height: 40,
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey.shade200,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                  ),
-                                  flex: 1,
-                                ),
-                                _buildTableCell(
-                                  Container(
-                                    height: 14,
-                                    width: 120,
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey.shade200,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                  ),
-                                  flex: 3,
-                                ),
-                                _buildTableCell(
-                                  Container(
-                                    height: 14,
-                                    width: 150,
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey.shade200,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                  ),
-                                  flex: 4,
-                                ),
-                                _buildTableCell(
-                                  Container(
-                                    height: 14,
-                                    width: 100,
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey.shade200,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                  ),
-                                  flex: 3,
-                                ),
-                                _buildTableCell(
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      IconButton(
-                                        icon: const Icon(
-                                          Icons.edit,
-                                          color: Colors.orange,
-                                          size: 18,
-                                        ),
-                                        onPressed: null,
-                                      ),
-                                      IconButton(
-                                        icon: const Icon(
-                                          Icons.delete,
-                                          color: Colors.red,
-                                          size: 18,
-                                        ),
-                                        onPressed: null,
-                                      ),
-                                    ],
-                                  ),
-                                  flex: 2,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
             ],
           ),
@@ -552,7 +384,9 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  // Refinement: Tweak warna agar sesuai konstanta
+  // ============================================================
+  // ERROR
+  // ============================================================
   Widget _buildErrorState(String? error) {
     return Center(
       child: Container(
@@ -635,10 +469,27 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  // Refinement: Ganti background dan atur padding responsif
-  Widget _buildMainLayout(BuildContext context, List<EventLocation> locations) {
-    final size = MediaQuery.of(context).size;
-    final bool isMobile = size.width < 600;
+  // ============================================================
+  // MAIN LAYOUT (RESPONSIVE) - FIX FULL KIRI KANAN DESKTOP/TABLET
+  // ============================================================
+  Widget _buildMainLayout(
+    BuildContext context,
+    List<EventLocation> allLocations,
+    List<EventLocation> filtered, {
+    required bool isMobile,
+    required bool isTablet,
+    required bool isDesktop,
+  }) {
+    final sizes = AppSizes.of(context);
+
+    // ✅ desktop/tablet: full tapi gutter tipis
+    final widthFactor = (isDesktop || isTablet) ? 0.985 : 1.0;
+
+    // ✅ padding: mobile normal, desktop/tablet tipis
+    final EdgeInsets innerPad = isMobile
+        ? EdgeInsets.all(sizes.hPadding)
+        : const EdgeInsets.symmetric(horizontal: 12, vertical: 12);
+
     final content = Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -647,40 +498,54 @@ class _LokasiEventContentState extends State<LokasiEventContent>
           colors: [Colors.orange.shade50, Colors.white, Colors.blue.shade50],
         ),
       ),
-      child: SingleChildScrollView(
-        padding: isMobile ? EdgeInsets.zero : const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!isMobile) const SizedBox(height: 24),
-            Padding(
-              padding: isMobile ? const EdgeInsets.all(24.0) : EdgeInsets.zero,
-              child: _buildHeader(context, isMobile),
-            ),
-            if (!isMobile) const SizedBox(height: 24),
-            if (isMobile)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildSearchBar(context),
-                    const SizedBox(height: 24),
-                    if (_filteredLocations.isEmpty && _searchQuery.isNotEmpty)
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: FractionallySizedBox(
+          widthFactor: widthFactor,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.zero, // ✅ jangan pakai padding besar global
+            child: Padding(
+              padding: innerPad,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!isMobile) SizedBox(height: sizes.gapSm),
+                  _buildHeader(context, isMobile, sizes),
+
+                  SizedBox(height: sizes.gapMd),
+
+                  if (isMobile) ...[
+                    _buildSearchBar(context, sizes),
+                    SizedBox(height: sizes.gapLg),
+                    if (filtered.isEmpty && _searchQuery.isNotEmpty)
                       _buildEmptySearchState()
-                    else if (_filteredLocations.isEmpty && _searchQuery.isEmpty)
+                    else if (allLocations.isEmpty)
+                      _buildEmptyState()
+                    else if (filtered.isEmpty)
+                      _buildEmptySearchState()
+                    else
+                      _buildMobileList(context, filtered, sizes),
+                    const SizedBox(height: 90),
+                  ] else ...[
+                    if (isTablet) ...[
+                      _buildSearchBar(context, sizes),
+                      SizedBox(height: sizes.gapLg),
+                    ],
+                    if (filtered.isEmpty && _searchQuery.isNotEmpty)
+                      _buildEmptySearchState()
+                    else if (allLocations.isEmpty)
                       _buildEmptyState()
                     else
-                      _buildMobileList(context, _filteredLocations),
+                      _buildStylishDesktopTable(context, filtered),
                   ],
-                ),
-              )
-            else
-              _buildStylishDesktopTable(context, _filteredLocations),
-          ],
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
+
     if (isMobile) {
       return Stack(
         children: [
@@ -690,20 +555,157 @@ class _LokasiEventContentState extends State<LokasiEventContent>
             right: 16,
             child: FloatingActionButton(
               onPressed: () => _showAddOrEditLocationDialog(context),
-              child: const Icon(Icons.add),
               backgroundColor: _primaryColor,
               foregroundColor: Colors.white,
+              child: const Icon(Icons.add),
             ),
           ),
         ],
       );
-    } else {
-      return content;
     }
+
+    return content;
   }
 
-  // Refinement: Terapkan konstanta desain
-  Widget _buildSearchBar(BuildContext context) {
+  // ============================================================
+  // HEADER
+  // ============================================================
+  Widget _buildHeader(BuildContext context, bool isMobile, AppSizes sizes) {
+    return isMobile ? _buildMobileHeader(sizes) : _buildDesktopHeader(sizes);
+  }
+
+  Widget _buildMobileHeader(AppSizes sizes) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(sizes.cardPadding),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.white, Colors.blue.shade50],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(sizes.radius),
+        boxShadow: [
+          BoxShadow(
+            // ignore: deprecated_member_use
+            color: Colors.blue.withOpacity(0.1),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "Lokasi Event",
+            style: GoogleFonts.poppins(
+              fontSize: sizes.h3,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+            ),
+          ),
+          SizedBox(height: sizes.gapSm),
+          Text(
+            "Kelola lokasi event dengan mudah",
+            style: GoogleFonts.poppins(
+              fontSize: sizes.caption,
+              color: Colors.grey.shade600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopHeader(AppSizes sizes) {
+    return Container(
+      padding: EdgeInsets.all(sizes.cardPadding + 4),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [_surfaceColor, Colors.grey.shade50],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: _cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Lokasi Event",
+                      style: GoogleFonts.poppins(
+                        fontSize: sizes.h2,
+                        fontWeight: FontWeight.bold,
+                        color: _textColor,
+                      ),
+                    ),
+                    SizedBox(height: sizes.gapSm),
+                    Text(
+                      "Kelola lokasi event dengan mudah",
+                      style: GoogleFonts.poppins(
+                        fontSize: sizes.body,
+                        color: _textLightColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [_primaryColor, Colors.deepOrange],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      // ignore: deprecated_member_use
+                      color: _primaryColor.withOpacity(0.3),
+                      blurRadius: 8,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: ElevatedButton.icon(
+                  onPressed: () => _showAddOrEditLocationDialog(context),
+                  icon: const Icon(Icons.add, size: 20),
+                  label: Text(
+                    "Tambah Lokasi",
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    shadowColor: Colors.transparent,
+                    padding: sizes.buttonPadding,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: sizes.gapLg),
+          _buildSearchBar(context, sizes),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================
+  // SEARCH + EMPTY STATES
+  // ============================================================
+  Widget _buildSearchBar(BuildContext context, AppSizes sizes) {
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -711,8 +713,8 @@ class _LokasiEventContentState extends State<LokasiEventContent>
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: _cardBorderRadius, // Terapkan border radius konsisten
-        boxShadow: _cardShadow, // Terapkan shadow konsisten
+        borderRadius: _cardBorderRadius,
+        boxShadow: _cardShadow,
       ),
       child: TextField(
         controller: _searchController,
@@ -720,7 +722,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
           hintText: 'Cari lokasi event...',
           hintStyle: GoogleFonts.poppins(
             color: Colors.grey.shade500,
-            fontSize: 16,
+            fontSize: sizes.body,
           ),
           prefixIcon: Container(
             margin: const EdgeInsets.all(12),
@@ -737,27 +739,24 @@ class _LokasiEventContentState extends State<LokasiEventContent>
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
                   icon: const Icon(Icons.clear, color: Colors.grey),
-                  onPressed: () {
-                    _searchController.clear();
-                  },
+                  onPressed: () => _searchController.clear(),
                 )
               : null,
           border: InputBorder.none,
           contentPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
+            horizontal: 16,
             vertical: 16,
           ),
         ),
-        style: GoogleFonts.poppins(fontSize: 16, color: _textColor),
+        style: GoogleFonts.poppins(fontSize: sizes.body, color: _textColor),
       ),
     );
   }
 
-  // Refinement: Terapkan konstanta dan perbaiki hardcoded color
   Widget _buildEmptySearchState() {
     return Center(
       child: Container(
-        padding: const EdgeInsets.all(48),
+        padding: const EdgeInsets.all(40),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [
@@ -779,7 +778,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                // Fix: Ganti hardcoded color dengan Colors.grey
                 gradient: LinearGradient(
                   colors: [Colors.grey.shade500, Colors.grey.shade700],
                   begin: Alignment.topLeft,
@@ -814,7 +812,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  // Tambahan: State jika data dari awal memang kosong
   Widget _buildEmptyState() {
     return Center(
       child: Container(
@@ -848,201 +845,22 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  // Refinement: Perbesar font title header
-  Widget _buildMobileHeader(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.white, Colors.blue.shade50],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.blue.withOpacity(0.1),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            "Lokasi Event",
-            style: GoogleFonts.poppins(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: Colors.black87,
-            ),
-          ),
-          Text(
-            "Kelola lokasi event dengan mudah",
-            style: GoogleFonts.poppins(
-              fontSize: 14,
-              color: Colors.grey.shade600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDesktopHeader(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [_surfaceColor, Colors.grey.shade50],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: _cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Title Row
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "Lokasi Event",
-                    style: GoogleFonts.poppins(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: _textColor,
-                    ),
-                  ),
-                  Text(
-                    "Kelola lokasi event dengan mudah",
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      color: _textLightColor,
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [_primaryColor, Colors.deepOrange],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: _primaryColor.withOpacity(0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: ElevatedButton.icon(
-                  onPressed: () => _showAddOrEditLocationDialog(context),
-                  icon: const Icon(Icons.add, size: 20),
-                  label: Text(
-                    "Tambah Lokasi",
-                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    foregroundColor: Colors.white,
-                    shadowColor: Colors.transparent,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          // Search Row
-          Row(
-            children: [
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [_surfaceColor, Colors.grey.shade50],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: _cardBorderRadius,
-                    boxShadow: _cardShadow,
-                  ),
-                  child: TextField(
-                    controller: _searchController,
-                    decoration: InputDecoration(
-                      hintText: 'Cari lokasi event...',
-                      hintStyle: GoogleFonts.poppins(
-                        color: Colors.grey.shade500,
-                        fontSize: 16,
-                      ),
-                      prefixIcon: Container(
-                        margin: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [_primaryColor, Colors.deepOrange],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(
-                          Icons.search,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, color: Colors.grey),
-                              onPressed: () {
-                                _searchController.clear();
-                              },
-                            )
-                          : null,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 16,
-                      ),
-                    ),
-                    style: GoogleFonts.poppins(fontSize: 16, color: _textColor),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context, bool isMobile) {
-    return isMobile
-        ? _buildMobileHeader(context)
-        : _buildDesktopHeader(context);
-  }
-
-  Widget _buildMobileList(BuildContext context, List<EventLocation> locations) {
+  // ============================================================
+  // MOBILE LIST
+  // ============================================================
+  Widget _buildMobileList(
+    BuildContext context,
+    List<EventLocation> locations,
+    AppSizes sizes,
+  ) {
     return Column(
       children: locations.asMap().entries.map((entry) {
         final index = entry.key;
         final location = entry.value;
+
+        final lat = location.latitude;
+        final lng = location.longitude;
+
         return Container(
           margin: const EdgeInsets.only(bottom: 16),
           decoration: BoxDecoration(
@@ -1062,7 +880,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
             ],
           ),
           child: ListTile(
-            contentPadding: const EdgeInsets.all(16),
+            contentPadding: EdgeInsets.all(sizes.cardPadding),
             leading: Container(
               width: 50,
               height: 50,
@@ -1086,8 +904,9 @@ class _LokasiEventContentState extends State<LokasiEventContent>
               ),
             ),
             title: InkWell(
-              onTap: () =>
-                  _openMap(location.latitude ?? 0.0, location.longitude ?? 0.0),
+              onTap: (lat == null || lng == null)
+                  ? null
+                  : () => _openMap(lat, lng),
               child: Text(
                 location.name,
                 style: GoogleFonts.poppins(
@@ -1097,20 +916,15 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                 ),
               ),
             ),
-            subtitle: Container(
-              margin: const EdgeInsets.only(top: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(8),
-              ),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 6),
               child: Text(
-                "Alamat: ${location.address}",
+                location.address,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  color: Colors.blue.shade700,
+                  fontSize: sizes.caption,
+                  color: Colors.grey.shade700,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -1154,11 +968,9 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  // --- REFINEMENT BESAR: Tablet Grid ---
-  // Mendesain ulang card agar lebih terstruktur (Header, Body, Footer)
-
-  // --- REFINEMENT BESAR: Desktop Table ---
-  // Menggunakan table seperti kategori event untuk konsistensi
+  // ============================================================
+  // DESKTOP TABLE
+  // ============================================================
   Widget _buildStylishDesktopTable(
     BuildContext context,
     List<EventLocation> locations,
@@ -1183,7 +995,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
       ),
       child: Column(
         children: [
-          // Table Header
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -1207,15 +1018,18 @@ class _LokasiEventContentState extends State<LokasiEventContent>
               ],
             ),
           ),
-          // Table Body
           Container(
-            constraints: const BoxConstraints(maxHeight: 500),
+            constraints: const BoxConstraints(maxHeight: 520),
             child: ListView.builder(
               shrinkWrap: true,
               itemCount: locations.length,
               itemBuilder: (context, index) {
                 final location = locations[index];
-                final isEven = index % 2 == 0;
+                final isEven = index.isEven;
+
+                final lat = location.latitude;
+                final lng = location.longitude;
+
                 return Container(
                   decoration: BoxDecoration(
                     color: isEven ? Colors.white : Colors.grey.shade50,
@@ -1230,38 +1044,12 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                     ),
                     child: Row(
                       children: [
-                        _buildTableCell(
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  Colors.orange.shade400,
-                                  Colors.orange.shade600,
-                                ],
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Center(
-                              child: Text(
-                                '${index + 1}',
-                                style: GoogleFonts.poppins(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ),
-                          flex: 1,
-                        ),
+                        _buildTableCell(_badgeIndex(index + 1), flex: 1),
                         _buildTableCell(
                           InkWell(
-                            onTap: () => _openMap(
-                              location.latitude ?? 0.0,
-                              location.longitude ?? 0.0,
-                            ),
+                            onTap: (lat == null || lng == null)
+                                ? null
+                                : () => _openMap(lat, lng),
                             child: Text(
                               location.name,
                               style: GoogleFonts.poppins(
@@ -1276,19 +1064,21 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                         _buildTableCell(
                           Text(
                             location.address,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
                               fontWeight: FontWeight.w500,
                               color: Colors.black87,
                               fontSize: 14,
                             ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
                           flex: 4,
                         ),
                         _buildTableCell(
                           Text(
-                            "${location.latitude?.toStringAsFixed(4) ?? 'N/A'}, ${location.longitude?.toStringAsFixed(4) ?? 'N/A'}",
+                            (lat == null || lng == null)
+                                ? 'N/A'
+                                : "${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}",
                             style: GoogleFonts.poppins(
                               fontWeight: FontWeight.w500,
                               color: Colors.black87,
@@ -1301,44 +1091,24 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Container(
-                                margin: const EdgeInsets.only(right: 8),
-                                decoration: BoxDecoration(
-                                  color: Colors.orange.shade100,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: IconButton(
-                                  icon: Icon(
-                                    Icons.edit,
-                                    color: Colors.orange.shade700,
-                                    size: 18,
-                                  ),
-                                  onPressed: () => _showAddOrEditLocationDialog(
-                                    context,
-                                    location: location,
-                                  ),
-                                  tooltip: 'Edit Lokasi',
-                                  padding: const EdgeInsets.all(8),
+                              _actionIcon(
+                                bg: Colors.orange.shade100,
+                                icon: Icons.edit,
+                                color: Colors.orange.shade700,
+                                tooltip: 'Edit Lokasi',
+                                onTap: () => _showAddOrEditLocationDialog(
+                                  context,
+                                  location: location,
                                 ),
                               ),
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.red.shade100,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: IconButton(
-                                  icon: Icon(
-                                    Icons.delete,
-                                    color: Colors.red.shade700,
-                                    size: 18,
-                                  ),
-                                  onPressed: () => _showDeleteConfirmDialog(
-                                    context,
-                                    location,
-                                  ),
-                                  tooltip: 'Hapus Lokasi',
-                                  padding: const EdgeInsets.all(8),
-                                ),
+                              const SizedBox(width: 8),
+                              _actionIcon(
+                                bg: Colors.red.shade100,
+                                icon: Icons.delete,
+                                color: Colors.red.shade700,
+                                tooltip: 'Hapus Lokasi',
+                                onTap: () =>
+                                    _showDeleteConfirmDialog(context, location),
                               ),
                             ],
                           ),
@@ -1352,6 +1122,54 @@ class _LokasiEventContentState extends State<LokasiEventContent>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _badgeIndex(int number) {
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.orange.shade400, Colors.orange.shade600],
+        ),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Center(
+        child: Text(
+          '$number',
+          style: GoogleFonts.poppins(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+            fontSize: 14,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _actionIcon({
+    required Color bg,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+    String? tooltip,
+  }) {
+    return Tooltip(
+      message: tooltip ?? '',
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            width: 36,
+            height: 36,
+            child: Icon(icon, color: color, size: 18),
+          ),
+        ),
       ),
     );
   }
@@ -1378,175 +1196,167 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  // --- PERBAIKAN PENTING ---
-  // Menggunakan URL Google Maps yang benar dan lebih robust
+  // ============================================================
+  // MAP
+  // ============================================================
   Future<void> _openMap(double latitude, double longitude) async {
-    // Membuat URL Google Maps yang universal
+    if (latitude == 0.0 && longitude == 0.0) {
+      _showErrorSnackBar('Koordinat belum valid');
+      return;
+    }
+
     final Uri googleMapsUrl = Uri.parse(
       'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude',
     );
 
-    // Coba buka di aplikasi Google Maps
-    if (!await launchUrl(googleMapsUrl, mode: LaunchMode.externalApplication)) {
-      // Jika gagal (misal tidak ada app), coba buka di browser
-      final Uri webUrl = Uri.parse(
-        'https://maps.google.com/?q=$latitude,$longitude',
-      );
-      if (!await launchUrl(webUrl, mode: LaunchMode.externalApplication)) {
-        // Jika gagal total, tampilkan error
-        _showErrorSnackBar('Tidak bisa membuka peta');
-      }
+    final ok = await launchUrl(
+      googleMapsUrl,
+      mode: LaunchMode.externalApplication,
+    );
+
+    if (!ok) {
+      _showErrorSnackBar('Tidak bisa membuka peta');
     }
   }
 
-  // Desain dialog Anda sudah bagus, hanya perlu penyesuaian warna
+  // ============================================================
+  // DIALOG ADD / EDIT (RESPONSIVE)
+  // ============================================================
   void _showAddOrEditLocationDialog(
     BuildContext context, {
     EventLocation? location,
   }) {
     final bool isEditing = location != null;
+
+    final sizes = AppSizes.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final bool isMobileSmall = device == DeviceSize.mobileSmall;
+    final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
+
+    double dialogWidth;
+    if (isMobileSmall) {
+      dialogWidth = MediaQuery.of(context).size.width * 0.96;
+    } else if (isMobile) {
+      dialogWidth = MediaQuery.of(context).size.width * 0.92;
+    } else if (device == DeviceSize.tablet) {
+      dialogWidth = 640;
+    } else {
+      dialogWidth = 720;
+    }
+
     final nameController = TextEditingController(text: location?.name ?? '');
     final addressController = TextEditingController(
       text: location?.address ?? '',
     );
     final latController = TextEditingController(
-      text: location?.latitude.toString() ?? '',
+      text: (location?.latitude == null) ? '' : '${location!.latitude}',
     );
     final lonController = TextEditingController(
-      text: location?.longitude.toString() ?? '',
+      text: (location?.longitude == null) ? '' : '${location!.longitude}',
     );
 
     showDialog(
       context: context,
       builder: (dialogContext) {
+        final maxH = MediaQuery.of(dialogContext).size.height * 0.72;
+
         return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: _cardBorderRadius, // Terapkan border radius
-          ),
+          shape: RoundedRectangleBorder(borderRadius: _cardBorderRadius),
           title: Text(
             isEditing ? 'Edit Lokasi' : 'Tambah Lokasi Baru',
             style: GoogleFonts.poppins(
               fontWeight: FontWeight.w600,
-              fontSize: 18,
+              fontSize: sizes.h3,
             ),
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+          content: SizedBox(
+            width: dialogWidth,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxH),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _dialogField(
+                      controller: nameController,
+                      label: 'Nama Lokasi',
+                      icon: Icons.location_city,
+                    ),
+                    _dialogField(
+                      controller: addressController,
+                      label: 'Alamat Lengkap',
+                      icon: Icons.location_on_outlined,
+                      maxLines: isMobile ? 2 : 1,
+                    ),
+                    _dialogField(
+                      controller: latController,
+                      label: 'Latitude',
+                      icon: Icons.explore_outlined,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                    ),
+                    _dialogField(
+                      controller: lonController,
+                      label: 'Longitude',
+                      icon: Icons.gps_fixed,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          actions: [
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.end,
               children: [
-                const SizedBox(height: 10),
-                // Desain TextField Anda sudah bagus
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    labelText: 'Nama Lokasi',
-                    prefixIcon: const Icon(Icons.location_city),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300),
-                    ),
-                    filled: true,
-                    fillColor: Colors.grey.shade50,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  ),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Batal'),
                 ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: addressController,
-                  decoration: InputDecoration(
-                    labelText: 'Alamat Lengkap',
-                    prefixIcon: const Icon(Icons.location_on_outlined),
-                    border: OutlineInputBorder(
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _primaryColor,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300),
                     ),
-                    filled: true,
-                    fillColor: Colors.grey.shade50,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: sizes.buttonPadding,
                   ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: latController,
-                  decoration: InputDecoration(
-                    labelText: 'Latitude',
-                    prefixIcon: const Icon(Icons.explore_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300),
-                    ),
-                    filled: true,
-                    fillColor: Colors.grey.shade50,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  ),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: lonController,
-                  decoration: InputDecoration(
-                    labelText: 'Longitude',
-                    prefixIcon: const Icon(Icons.gps_fixed),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300),
-                    ),
-                    filled: true,
-                    fillColor: Colors.grey.shade50,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  ),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
+                  child: const Text('Simpan'),
+                  onPressed: () {
+                    final name = nameController.text.trim();
+                    final address = addressController.text.trim();
+                    final lat = double.tryParse(latController.text.trim());
+                    final lng = double.tryParse(lonController.text.trim());
+
+                    if (name.isEmpty ||
+                        address.isEmpty ||
+                        lat == null ||
+                        lng == null) {
+                      _showErrorSnackBar(
+                        'Mohon lengkapi data & koordinat valid',
+                      );
+                      return;
+                    }
+
+                    if (isEditing) {
+                      _updateLocation(location.id, name, address, lat, lng);
+                    } else {
+                      _addLocation(name, address, lat, lng);
+                    }
+
+                    Navigator.of(dialogContext).pop();
+                  },
                 ),
               ],
-            ),
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-          actions: [
-            TextButton(
-              child: const Text('Batal'),
-              onPressed: () => Navigator.of(dialogContext).pop(),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _primaryColor, // Terapkan warna utama
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-              ),
-              child: const Text('Simpan'),
-              onPressed: () {
-                if (nameController.text.isNotEmpty &&
-                    addressController.text.isNotEmpty &&
-                    latController.text.isNotEmpty &&
-                    lonController.text.isNotEmpty) {
-                  final lat = double.tryParse(latController.text) ?? 0.0;
-                  final lng = double.tryParse(lonController.text) ?? 0.0;
-
-                  if (isEditing) {
-                    _updateLocation(
-                      location.id,
-                      nameController.text,
-                      addressController.text,
-                      lat,
-                      lng,
-                    );
-                  } else {
-                    _addLocation(
-                      nameController.text,
-                      addressController.text,
-                      lat,
-                      lng,
-                    );
-                  }
-                  Navigator.of(dialogContext).pop();
-                }
-              },
             ),
           ],
         );
@@ -1554,6 +1364,40 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
+  Widget _dialogField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    TextInputType? keyboardType,
+    int maxLines = 1,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextField(
+        controller: controller,
+        maxLines: maxLines,
+        keyboardType: keyboardType,
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+          filled: true,
+          fillColor: Colors.grey.shade50,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 14,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
+  // DELETE CONFIRM
+  // ============================================================
   void _showDeleteConfirmDialog(BuildContext context, EventLocation location) {
     showDialog(
       context: context,
@@ -1565,7 +1409,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
           elevation: 10,
           backgroundColor: Colors.white,
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 400),
+            constraints: const BoxConstraints(maxWidth: 420),
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
@@ -1578,7 +1422,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Warning Icon
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -1592,7 +1435,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                   ),
                 ),
                 const SizedBox(height: 16),
-                // Title
                 Text(
                   'Konfirmasi Hapus',
                   style: GoogleFonts.poppins(
@@ -1603,7 +1445,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 8),
-                // Content
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -1630,7 +1471,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                           border: Border.all(color: Colors.orange.shade200),
                         ),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
                               Icons.location_on,
@@ -1654,6 +1494,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                       const SizedBox(height: 8),
                       Text(
                         location.address,
+                        textAlign: TextAlign.center,
                         style: GoogleFonts.poppins(
                           fontSize: 12,
                           color: Colors.grey.shade600,
@@ -1664,7 +1505,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                   ),
                 ),
                 const SizedBox(height: 24),
-                // Actions
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
@@ -1735,346 +1575,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
           ),
         );
       },
-    );
-  }
-}
-
-// ignore: unused_element
-class _LocationCard extends StatelessWidget {
-  final EventLocation location;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  const _LocationCard({
-    required this.location,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 320,
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.white, Colors.grey.shade50],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            // ignore: deprecated_member_use
-            color: Colors.grey.withOpacity(0.2),
-            spreadRadius: 2,
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Image Section with Gradient Overlay (placeholder for location)
-            Stack(
-              children: [
-                Container(
-                  height: 120,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Colors.blue.shade400, Colors.blue.shade600],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                  child: Center(
-                    child: Icon(
-                      Icons.location_on,
-                      color: Colors.white.withOpacity(0.8),
-                      size: 48,
-                    ),
-                  ),
-                ),
-                // Gradient overlay for better text readability
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: Container(
-                    height: 40,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.transparent,
-                          // ignore: deprecated_member_use
-                          Colors.black.withOpacity(0.4),
-                        ],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ),
-                    ),
-                  ),
-                ),
-                // ID badge
-                Positioned(
-                  top: 12,
-                  right: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.orange.shade400,
-                          Colors.orange.shade600,
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          // ignore: deprecated_member_use
-                          color: Colors.orange.withOpacity(0.3),
-                          blurRadius: 8,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Text(
-                      "#${location.id}",
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            // Content Section
-            Padding(
-              padding: const EdgeInsets.all(20.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Location Name
-                  Text(
-                    location.name,
-                    style: GoogleFonts.poppins(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.grey.shade800,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Info Rows with Icons
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          // ignore: deprecated_member_use
-                          color: Colors.blue.shade600.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          Icons.place_outlined,
-                          color: Colors.blue.shade600,
-                          size: 16,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              "Alamat",
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                color: Colors.grey.shade600,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              location.address,
-                              style: GoogleFonts.poppins(
-                                fontSize: 14,
-                                color: Colors.grey.shade800,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          // ignore: deprecated_member_use
-                          color: Colors.green.shade600.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          Icons.gps_fixed,
-                          color: Colors.green.shade600,
-                          size: 16,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              "Koordinat",
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                color: Colors.grey.shade600,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              "${location.latitude?.toStringAsFixed(4) ?? 'N/A'}, ${location.longitude?.toStringAsFixed(4) ?? 'N/A'}",
-                              style: GoogleFonts.poppins(
-                                fontSize: 14,
-                                color: Colors.grey.shade800,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // Action Buttons
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: const BorderRadius.only(
-                  bottomLeft: Radius.circular(20),
-                  bottomRight: Radius.circular(20),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.orange.shade400,
-                            Colors.orange.shade600,
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            // ignore: deprecated_member_use
-                            color: Colors.orange.withOpacity(0.3),
-                            blurRadius: 8,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: ElevatedButton.icon(
-                        onPressed: onEdit,
-                        icon: const Icon(
-                          Icons.edit,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                        label: Text(
-                          'Edit',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Colors.red.shade400, Colors.red.shade600],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            // ignore: deprecated_member_use
-                            color: Colors.red.withOpacity(0.3),
-                            blurRadius: 8,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: ElevatedButton.icon(
-                        onPressed: onDelete,
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                        label: Text(
-                          'Hapus',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

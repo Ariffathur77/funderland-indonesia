@@ -17,6 +17,10 @@ import 'package:funderland_indonesia/screens/customer_dashboard.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+
+// ✅ IMPORT RESPONSIVE TOKEN
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
+
 import 'map_iframe_stub.dart' if (dart.library.html) 'map_iframe_web.dart';
 
 // Widget utama yang mengatur layout responsif
@@ -30,6 +34,8 @@ class LandingPage extends StatefulWidget {
 class _LandingPageState extends State<LandingPage> {
   @override
   Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+
     final GlobalKey homeKey = GlobalKey();
     final GlobalKey siapaKamiKey = GlobalKey();
     final GlobalKey pelayananKey = GlobalKey();
@@ -38,21 +44,22 @@ class _LandingPageState extends State<LandingPage> {
     final GlobalKey kontakKey = GlobalKey();
 
     void scrollToSection(GlobalKey key) {
-      final context = key.currentContext;
-      if (context != null) {
+      final ctx = key.currentContext;
+      if (ctx != null) {
         Scrollable.ensureVisible(
-          context,
-          duration: const Duration(seconds: 1), // Durasi animasi scroll
+          ctx,
+          duration: const Duration(milliseconds: 800),
           curve: Curves.easeInOut,
-          alignment: 0.0, // Align to top of viewport
+          alignment: 0.0,
         );
       }
     }
 
+    final bool useDrawer = !ResponsiveHelper.isDesktop(context);
+
     return Scaffold(
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(60.0),
-        // 3. Kirim fungsi dan keys ke AppBar
         child: CustomAppBar(
           onHomeTap: () => scrollToSection(homeKey),
           onAboutTap: () => scrollToSection(siapaKamiKey),
@@ -62,8 +69,7 @@ class _LandingPageState extends State<LandingPage> {
           onContactTap: () => scrollToSection(kontakKey),
         ),
       ),
-      drawer: MediaQuery.of(context).size.width < 800
-          // 4. Kirim fungsi dan keys ke Drawer
+      drawer: useDrawer
           ? DrawerMenu(
               onHomeTap: () => scrollToSection(homeKey),
               onAboutTap: () => scrollToSection(siapaKamiKey),
@@ -76,14 +82,14 @@ class _LandingPageState extends State<LandingPage> {
       body: SingleChildScrollView(
         child: Column(
           children: [
-            // 5. Pasang Key pada setiap widget section
             Home(key: homeKey),
-            const SizedBox(height: 40),
+            SizedBox(height: sizes.gapXl),
             SiapaKami(key: siapaKamiKey),
-            const SizedBox(height: 40),
+            SizedBox(height: sizes.gapXl),
             Pelayanan(key: pelayananKey),
-            const SizedBox(height: 40),
-            // Portfolio bisa dianggap satu section besar
+            SizedBox(height: sizes.gapXl),
+
+            // Portfolio
             PortfolioSectionDinoLand(key: portfolioKey),
             const PortfolioSectionHelloFarm(),
             const PortfolioSectionSnowLand(),
@@ -91,9 +97,10 @@ class _LandingPageState extends State<LandingPage> {
             const PortfolioSectionJungleZoo(),
             const PortfolioSectionTropicalLand(),
             const PortfolioSectionDinoFriends(),
-            const SizedBox(height: 40),
+
+            SizedBox(height: sizes.gapXl),
             PersebaranSection(key: persebaranKey),
-            const SizedBox(height: 40),
+            SizedBox(height: sizes.gapXl),
             ContactSection(key: kontakKey),
             const FinalFooterSection(),
           ],
@@ -103,7 +110,9 @@ class _LandingPageState extends State<LandingPage> {
   }
 }
 
-// 1. AppBar (Navigation Bar)
+// ============================================================
+// APP BAR
+// ============================================================
 class CustomAppBar extends StatelessWidget {
   final VoidCallback onHomeTap;
   final VoidCallback onAboutTap;
@@ -130,17 +139,12 @@ class CustomAppBar extends StatelessWidget {
         authState is AuthPasswordChangeSuccess ||
         authState is AuthPasswordChangeFailure;
 
-    if (isLoggedIn) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const HomePage()),
-      );
-    } else {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-      );
-    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => isLoggedIn ? const HomePage() : const LoginPage(),
+      ),
+    );
   }
 
   void _goBeliTiket(BuildContext context) {
@@ -149,38 +153,38 @@ class CustomAppBar extends StatelessWidget {
     final bool isLoggedIn =
         st is CustomerAuthAuthenticated || st is CustomerAuthWarm;
 
-    if (isLoggedIn) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const CustomerDashboard()),
-      );
-    } else {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const CustomerLoginPage()),
-      );
-    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            isLoggedIn ? const CustomerDashboard() : const CustomerLoginPage(),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final sizes = AppSizes.of(context);
+    final bool desktop = ResponsiveHelper.isDesktop(context);
 
     return AppBar(
       backgroundColor: Colors.white,
       elevation: 1,
-      automaticallyImplyLeading: screenWidth < 800,
+      automaticallyImplyLeading: !desktop,
       iconTheme: const IconThemeData(color: Colors.black),
       titleSpacing: 0,
       title: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 8.0),
+        padding: EdgeInsets.symmetric(
+          horizontal: desktop ? sizes.hPadding : 16,
+          vertical: 8,
+        ),
         child: CachedNetworkImage(imageUrl: Gambar.logo, height: 30),
       ),
-      centerTitle: screenWidth < 800,
-      actions: screenWidth >= 800
+      centerTitle: !desktop,
+      actions: desktop
           ? [
               Padding(
-                padding: const EdgeInsets.only(right: 24.0),
+                padding: EdgeInsets.only(right: sizes.hPadding * 0.3),
                 child: Row(
                   children: [
                     _navButton('Home', onPressed: onHomeTap),
@@ -216,7 +220,9 @@ class CustomAppBar extends StatelessWidget {
   }
 }
 
-// Menu di dalam Drawer untuk tampilan mobile
+// ============================================================
+// DRAWER
+// ============================================================
 class DrawerMenu extends StatelessWidget {
   final VoidCallback onHomeTap;
   final VoidCallback onAboutTap;
@@ -244,17 +250,12 @@ class DrawerMenu extends StatelessWidget {
         authState is AuthPasswordChangeSuccess ||
         authState is AuthPasswordChangeFailure;
 
-    if (isLoggedIn) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const HomePage()),
-      );
-    } else {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-      );
-    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => isLoggedIn ? const HomePage() : const LoginPage(),
+      ),
+    );
   }
 
   void _goBeliTiket(BuildContext context) {
@@ -264,21 +265,19 @@ class DrawerMenu extends StatelessWidget {
     final bool isLoggedIn =
         st is CustomerAuthAuthenticated || st is CustomerAuthWarm;
 
-    if (isLoggedIn) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const CustomerDashboard()),
-      );
-    } else {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const CustomerLoginPage()),
-      );
-    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            isLoggedIn ? const CustomerDashboard() : const CustomerLoginPage(),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+
     return Drawer(
       child: ListView(
         padding: EdgeInsets.zero,
@@ -329,9 +328,7 @@ class DrawerMenu extends StatelessWidget {
               Navigator.pop(context);
             },
           ),
-
           const Divider(),
-
           ListTile(
             title: const Text('Jual Tiket'),
             onTap: () => _goJualTiket(context),
@@ -340,38 +337,27 @@ class DrawerMenu extends StatelessWidget {
             title: const Text('Beli Tiket'),
             onTap: () => _goBeliTiket(context),
           ),
+          SizedBox(height: sizes.gapLg),
         ],
       ),
     );
   }
 }
 
-// 2. Hero Section (Bagian paling atas)
+// ============================================================
+// HERO SECTION
+// ============================================================
 class Home extends StatelessWidget {
   const Home({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth > 800) {
-          return _buildDesktopHome(context); // Tampilan Desktop
-        } else {
-          return _buildMobileHome(context); // Tampilan Mobile & Tablet
-        }
-      },
-    );
-  }
-
-  // Hero untuk Desktop (Teks di kiri, gambar di kanan)
-  Widget _buildDesktopHome(BuildContext context) {
-    // Mendapatkan ukuran layar
-    double h = MediaQuery.of(context).size.height;
-    double w = MediaQuery.of(context).size.width;
+    final sizes = AppSizes.of(context);
+    final double h = MediaQuery.of(context).size.height;
 
     return Container(
       width: double.infinity,
-      height: (w > 1024) ? h * 1 : h * 1,
+      height: h, // tetap 1 layar
       decoration: BoxDecoration(
         image: DecorationImage(
           image: CachedNetworkImageProvider(Gambar.bg),
@@ -379,7 +365,10 @@ class Home extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 40),
+        padding: EdgeInsets.symmetric(
+          horizontal: sizes.hPadding,
+          vertical: sizes.vPadding * 0.4,
+        ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -387,7 +376,7 @@ class Home extends StatelessWidget {
             Text(
               'Selamat Datang di',
               style: TextStyle(
-                fontSize: (w > 1024) ? 48 : 28,
+                fontSize: sizes.h2,
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
               ),
@@ -395,66 +384,17 @@ class Home extends StatelessWidget {
             Text(
               'FUNDERLAND\nINDONESIA',
               style: GoogleFonts.openSans(
-                fontSize: (w > 1024) ? 80 : 28,
-                color: Color(0xFF3B0A4C),
+                fontSize: sizes.h1 + 24,
+                color: const Color(0xFF3B0A4C),
                 fontWeight: FontWeight.w800,
+                height: 1.0,
               ),
             ),
+            SizedBox(height: sizes.gapSm),
             Text(
               'Menghadirkan Hiburan Spektakuler untuk Semua',
               style: TextStyle(
-                fontSize: (w > 1024) ? 18 : 18,
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // Home untuk Mobile (Teks di atas, gambar di bawah)
-  Widget _buildMobileHome(BuildContext context) {
-    // Mendapatkan ukuran layar
-    double h = MediaQuery.of(context).size.height;
-    double w = MediaQuery.of(context).size.width;
-
-    return Container(
-      width: double.infinity,
-      height: (w > 1024) ? h * 1 : h * 1,
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: CachedNetworkImageProvider(Gambar.bg),
-          fit: BoxFit.cover,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Selamat Datang di',
-              style: TextStyle(
-                fontSize: (w > 1024) ? 48 : 28,
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text(
-              'FUNDERLAND\nINDONESIA',
-              style: GoogleFonts.openSans(
-                fontSize: (w > 1024) ? 80 : 40,
-                color: Color(0xFF3B0A4C),
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            Text(
-              'Menghadirkan Hiburan Spektakuler untuk Semua',
-              style: TextStyle(
-                fontSize: (w > 1024) ? 18 : 12,
+                fontSize: sizes.body,
                 color: Colors.white,
                 fontWeight: FontWeight.w600,
               ),
@@ -466,12 +406,13 @@ class Home extends StatelessWidget {
   }
 }
 
+// ============================================================
+// BLOB CLIPPER
+// ============================================================
 class BlobClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
     final path = Path();
-    // Path ini digambar menggunakan kurva bezier untuk menciptakan bentuk organik.
-    // Anda bisa mengubah angka-angka di bawah ini untuk mendapatkan bentuk blob yang berbeda.
     path.moveTo(size.width * 0.4, 0);
     path.quadraticBezierTo(
       size.width * 0.1,
@@ -511,77 +452,72 @@ class BlobClipper extends CustomClipper<Path> {
   bool shouldReclip(CustomClipper<Path> oldClipper) => false;
 }
 
-// 2. WIDGET PENGGANTI UNTUK FEATURE SECTION ANDA
+// ============================================================
+// SIAPA KAMI
+// ============================================================
 class SiapaKami extends StatelessWidget {
   const SiapaKami({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Tentukan layout berdasarkan lebar layar
-        bool isDesktop = constraints.maxWidth > 800;
-        if (isDesktop) {
-          return _buildDesktopLayout(context);
-        } else {
-          return _buildMobileLayout(context);
-        }
-      },
-    );
-  }
+    final sizes = AppSizes.of(context);
+    final bool desktop = ResponsiveHelper.isDesktop(context);
 
-  // Layout untuk Desktop & Tablet (berdampingan)
-  Widget _buildDesktopLayout(BuildContext context) {
+    if (desktop) {
+      return Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: sizes.hPadding,
+          vertical: sizes.vPadding * 0.7,
+        ),
+        color: Colors.white,
+        child: Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: _buildTextContent(context, CrossAxisAlignment.start),
+            ),
+            SizedBox(width: sizes.gapXl),
+            Expanded(flex: 3, child: _buildImageContent(context)),
+          ],
+        ),
+      );
+    }
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 80, vertical: 60),
-      color: Colors.white,
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2, // Beri ruang lebih untuk teks
-            child: _buildTextContent(context, CrossAxisAlignment.start),
-          ),
-          const SizedBox(width: 50),
-          Expanded(
-            flex: 3, // Beri ruang lebih untuk gambar
-            child: _buildImageContent(context),
-          ),
-        ],
+      padding: EdgeInsets.symmetric(
+        horizontal: sizes.hPadding,
+        vertical: sizes.vPadding * 0.6,
       ),
-    );
-  }
-
-  // Layout untuk Mobile (bertumpuk)
-  Widget _buildMobileLayout(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
       color: Colors.white,
       child: Column(
         children: [
           _buildTextContent(context, CrossAxisAlignment.center),
-          const SizedBox(height: 40),
+          SizedBox(height: sizes.gapXl),
           _buildImageContent(context),
         ],
       ),
     );
   }
 
-  // Widget untuk konten teks (agar tidak duplikasi kode)
   Widget _buildTextContent(
     BuildContext context,
     CrossAxisAlignment crossAxisAlignment,
   ) {
-    double w = MediaQuery.of(context).size.width;
+    final sizes = AppSizes.of(context);
+
     return Column(
       crossAxisAlignment: crossAxisAlignment,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Row(
+          mainAxisAlignment: crossAxisAlignment == CrossAxisAlignment.start
+              ? MainAxisAlignment.start
+              : MainAxisAlignment.center,
           children: [
             Text(
               'Siapa ',
               style: GoogleFonts.openSans(
-                fontSize: (w > 1024) ? 32 : 32,
+                fontSize: sizes.h2,
                 fontWeight: FontWeight.bold,
                 color: const Color(0xFF000887),
               ),
@@ -589,23 +525,22 @@ class SiapaKami extends StatelessWidget {
             Text(
               'Kami?',
               style: GoogleFonts.openSans(
-                fontSize: (w > 1024) ? 32 : 32,
+                fontSize: sizes.h2,
                 fontWeight: FontWeight.bold,
                 color: const Color(0xFFED51C2),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: sizes.gapMd),
         Text(
           'Kami adalah perusahaan yang berdedikasi untuk menciptakan pengalaman bermain yang tak terlupakan bagi Anda dan keluarga. Dengan visi untuk menjadi pemimpin dalam industri hiburan dan rekreasi, kami menghadirkan taman bermain inovatif dan kreatif serta menyediakan berbagai showcase patung dan robot hewan untuk memeriahkan setiap event.',
           textAlign: crossAxisAlignment == CrossAxisAlignment.start
               ? TextAlign.start
               : TextAlign.center,
           style: TextStyle(
-            fontSize: 16,
-            height: 1.6, // Jarak antar baris
-            // ignore: deprecated_member_use
+            fontSize: sizes.body,
+            height: 1.6,
             color: Colors.black.withOpacity(0.7),
           ),
         ),
@@ -613,15 +548,17 @@ class SiapaKami extends StatelessWidget {
     );
   }
 
-  // Widget untuk konten gambar yang sudah dipotong
   Widget _buildImageContent(BuildContext context) {
+    final sizes = AppSizes.of(context);
+
     return ClipPath(
-      clipper: BlobClipper(), // Menggunakan clipper yang sudah kita buat
+      clipper: BlobClipper(),
       child: CachedNetworkImage(
         imageUrl: Gambar.tz8,
-        height: 400,
+        height: sizes.sectionImageHeight,
         fit: BoxFit.cover,
-        placeholder: (context, url) => const CircularProgressIndicator(),
+        placeholder: (context, url) =>
+            const Center(child: CircularProgressIndicator()),
         errorWidget: (context, url, error) =>
             const Icon(Icons.broken_image_outlined),
       ),
@@ -629,6 +566,9 @@ class SiapaKami extends StatelessWidget {
   }
 }
 
+// ============================================================
+// SERVICE CARD
+// ============================================================
 class ServiceCard extends StatelessWidget {
   final String imagePath;
   final String title;
@@ -643,39 +583,48 @@ class ServiceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+    final bool isMobile =
+        ResponsiveHelper.isMobile(context) ||
+        ResponsiveHelper.isMobileSmall(context);
+
+    final double iconSize = isMobile ? 90 : 120;
+
     return Container(
-      width: 320,
-      padding: const EdgeInsets.all(20),
-      constraints: const BoxConstraints(minHeight: 300),
+      width: sizes.cardWidth, // null di mobile -> full width
+      padding: EdgeInsets.all(sizes.cardPadding),
+      // ❌ jangan pakai minHeight di mobile, bikin rawan overflow
+      constraints: isMobile
+          ? null
+          : BoxConstraints(minHeight: sizes.cardMinHeight),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           CachedNetworkImage(
             imageUrl: imagePath,
-            height: 120,
-            width: 120,
+            height: iconSize,
+            width: iconSize,
             placeholder: (context, url) => const CircularProgressIndicator(),
             errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: sizes.gapMd),
           Text(
             title,
             textAlign: TextAlign.center,
             style: GoogleFonts.openSans(
-              fontSize: 20,
+              fontSize: sizes.h3,
               fontWeight: FontWeight.bold,
-              color: const Color(0xFFED51C2), // Warna pink
+              color: const Color(0xFFED51C2),
             ),
           ),
-          const SizedBox(height: 12),
-          // WIDGET EXPANDED SUDAH DIHAPUS DARI SINI
+          SizedBox(height: sizes.gapSm),
           Text(
             description,
             textAlign: TextAlign.center,
             style: GoogleFonts.openSans(
-              fontSize: 14,
+              fontSize: sizes.body,
               color: Colors.white,
-              height: 1.4, // Jarak antar baris
+              height: 1.4,
             ),
           ),
         ],
@@ -684,54 +633,43 @@ class ServiceCard extends StatelessWidget {
   }
 }
 
-// CLASS UTAMA YANG DIPERBAIKI
+// ============================================================
+// PELAYANAN
+// ============================================================
 class Pelayanan extends StatelessWidget {
   const Pelayanan({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth > 800) {
-          return _buildDesktopPelayanan(context); // Tampilan Desktop
-        } else {
-          return _buildMobilePelayanan(context); // Tampilan Mobile & Tablet
-        }
-      },
-    );
-  }
+    final sizes = AppSizes.of(context);
 
-  // Versi Desktop yang disempurnakan
-  Widget _buildDesktopPelayanan(BuildContext context) {
-    double w = MediaQuery.of(context).size.width;
+    final bool isDesktop = ResponsiveHelper.isDesktop(context);
+    final bool isTablet = ResponsiveHelper.isTablet(context);
+    final int gridCols = isDesktop ? 2 : (isTablet ? 2 : 1);
 
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         image: DecorationImage(
-          image: CachedNetworkImageProvider(
-            Gambar.bg2,
-          ), // Pastikan path ini benar
+          image: CachedNetworkImageProvider(Gambar.bg2),
           fit: BoxFit.cover,
         ),
       ),
       child: Padding(
-        // Menggunakan padding yang lebih responsif
         padding: EdgeInsets.symmetric(
-          horizontal: w * 0.08, // 8% dari lebar layar di sisi kiri dan kanan
-          vertical: 80,
+          horizontal: sizes.hPadding,
+          vertical: sizes.vPadding * 0.8,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // Bagian Judul (Tetap sama, sudah bagus)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
               children: [
                 Text(
                   'Apa yang Kami ',
                   style: GoogleFonts.openSans(
-                    fontSize: (w > 1024) ? 50 : 40,
+                    fontSize: sizes.h1,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),
@@ -739,151 +677,104 @@ class Pelayanan extends StatelessWidget {
                 Text(
                   'Tawarkan?',
                   style: GoogleFonts.openSans(
-                    fontSize: (w > 1024) ? 50 : 40,
+                    fontSize: sizes.h1,
                     fontWeight: FontWeight.w800,
                     color: const Color(0xFFED51C2),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: sizes.gapMd),
             Text(
               'Kami menawarkan beragam layanan untuk memenuhi kebutuhan hiburan\ndan rekreasi Anda',
               textAlign: TextAlign.center,
               style: GoogleFonts.openSans(
-                fontSize: (w > 1024) ? 18 : 16,
-                // ignore: deprecated_member_use
+                fontSize: sizes.body,
                 color: Colors.white.withOpacity(0.9),
               ),
             ),
-            const SizedBox(height: 80),
+            SizedBox(height: sizes.gapXl),
 
-            // GridView yang disempurnakan
-            GridView.count(
-              crossAxisCount: 2, // 👈 Kunci utamanya di sini: 2 kolom
-              crossAxisSpacing: 50,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              // 💡 TAMBAHAN: Mengatur rasio aspek kartu (lebar / tinggi)
-              // Ini membuat kartu tidak terlalu tinggi dan lebih proporsional.
-              childAspectRatio: 1.2,
-              children: const [
-                ServiceCard(
-                  imagePath: Gambar.balon,
-                  title: 'Event Yang Tak Terlupakan',
-                  description:
-                      'Kami ciptakan event spektakuler untuk setiap\nkesempatan, memastikan momen yang tak\nterlupakan untuk Anda.',
-                ),
-                ServiceCard(
-                  imagePath: Gambar.wahana,
-                  title: 'Taman Bermain Kreatif',
-                  description:
-                      'Temukan taman bermain kreatif kami, dilengkapi\ndengan permainan untuk segala usia dan minat.',
-                ),
-                ServiceCard(
-                  imagePath: Gambar.dino,
-                  title: 'Sensasi Showcase Beragam',
-                  description:
-                      'Telusuri showcase yang menakjubkan dengan replika\ndinosaurus, animatronik, dan interaksi hewan eksotis\nyang mendidik.',
-                ),
-                ServiceCard(
-                  imagePath: Gambar.love,
-                  title: 'Pelayanan Profesional',
-                  description:
-                      'Tim kami siap membantu merencanakan dan\nmelaksanakan setiap detail event Anda dengan\npelayanan ramah dan profesional.',
-                ),
-              ],
-            ),
+            // ✅ FIX UTAMA: MOBILE pakai Column, bukan GridView
+            if (gridCols == 1) ...[
+              const ServiceCard(
+                imagePath: Gambar.balon,
+                title: 'Event Yang Tak Terlupakan',
+                description:
+                    'Kami ciptakan event spektakuler untuk setiap kesempatan, memastikan momen yang tak terlupakan untuk Anda.',
+              ),
+              SizedBox(height: sizes.gapXl),
+              const ServiceCard(
+                imagePath: Gambar.wahana,
+                title: 'Taman Bermain Kreatif',
+                description:
+                    'Temukan taman bermain kreatif kami, dilengkapi dengan permainan untuk segala usia dan minat.',
+              ),
+              SizedBox(height: sizes.gapXl),
+              const ServiceCard(
+                imagePath: Gambar.dino,
+                title: 'Sensasi Showcase Beragam',
+                description:
+                    'Telusuri showcase yang menakjubkan dengan replika dinosaurus, animatronik, dan interaksi hewan eksotis yang mendidik.',
+              ),
+              SizedBox(height: sizes.gapXl),
+              const ServiceCard(
+                imagePath: Gambar.love,
+                title: 'Pelayanan Profesional',
+                description:
+                    'Tim kami siap membantu merencanakan dan melaksanakan setiap detail event Anda dengan pelayanan ramah dan profesional.',
+              ),
+            ] else ...[
+              // ✅ Tablet/Desktop tetap GridView
+              GridView.count(
+                crossAxisCount: gridCols,
+                crossAxisSpacing: sizes.gapXl,
+                mainAxisSpacing: sizes.gapXl,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+
+                // 🔥 bikin tile LEBIH TINGGI agar aman
+                // (angka kecil -> tile makin tinggi)
+                childAspectRatio: isDesktop ? 1.15 : 1.05,
+
+                children: const [
+                  ServiceCard(
+                    imagePath: Gambar.balon,
+                    title: 'Event Yang Tak Terlupakan',
+                    description:
+                        'Kami ciptakan event spektakuler untuk setiap kesempatan, memastikan momen yang tak terlupakan untuk Anda.',
+                  ),
+                  ServiceCard(
+                    imagePath: Gambar.wahana,
+                    title: 'Taman Bermain Kreatif',
+                    description:
+                        'Temukan taman bermain kreatif kami, dilengkapi dengan permainan untuk segala usia dan minat.',
+                  ),
+                  ServiceCard(
+                    imagePath: Gambar.dino,
+                    title: 'Sensasi Showcase Beragam',
+                    description:
+                        'Telusuri showcase yang menakjubkan dengan replika dinosaurus, animatronik, dan interaksi hewan eksotis yang mendidik.',
+                  ),
+                  ServiceCard(
+                    imagePath: Gambar.love,
+                    title: 'Pelayanan Profesional',
+                    description:
+                        'Tim kami siap membantu merencanakan dan melaksanakan setiap detail event Anda dengan pelayanan ramah dan profesional.',
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
     );
   }
-
-  // Versi Mobile yang diperbaiki
-  Widget _buildMobilePelayanan(BuildContext context) {
-    double w = MediaQuery.of(context).size.width;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 60),
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: AssetImage(Gambar.bg2), // Ganti dengan background yang sesuai
-          fit: BoxFit.cover,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.center,
-            children: [
-              Text(
-                'Apa yang Kami',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.openSans(
-                  fontSize: (w > 1024) ? 60 : 40,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-              Text(
-                'Tawarkan?',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.openSans(
-                  fontSize: (w > 1024) ? 60 : 40,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFFED51C2),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Kami menawarkan beragam layanan untuk memenuhi kebutuhan hiburan dan rekreasi Anda',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.openSans(
-              fontSize: (w > 1024) ? 16 : 14,
-              // ignore: deprecated_member_use
-              color: Colors.white.withOpacity(0.9),
-            ),
-          ),
-          const SizedBox(height: 60),
-          // Kartu disusun secara vertikal di mobile
-          const ServiceCard(
-            imagePath: Gambar.balon,
-            title: 'Event Yang Tak Terlupakan',
-            description:
-                'Kami ciptakan event spektakuler untuk setiap kesempatan, memastikan momen yang tak terlupakan untuk Anda.',
-          ),
-          const SizedBox(height: 40),
-          const ServiceCard(
-            imagePath: Gambar.wahana,
-            title: 'Taman Bermain Kreatif',
-            description:
-                'Temukan taman bermain kreatif kami, dilengkapi dengan permainan untuk segala usia dan minat.',
-          ),
-          const SizedBox(height: 40),
-          const ServiceCard(
-            imagePath: Gambar.dino,
-            title: 'Sensasi Showcase Beragam',
-            description:
-                'Telusuri showcase yang menakjubkan dengan replika dinosaurus, animatronik, dan interaksi hewan eksotis yang mendidik.',
-          ),
-          const SizedBox(height: 40),
-          const ServiceCard(
-            imagePath: Gambar.love,
-            title: 'Pelayanan Profesional',
-            description:
-                'Tim kami siap membantu merencanakan dan melaksanakan setiap detail event Anda dengan pelayanan ramah dan profesional.',
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-// Portofolio 1
+// ============================================================
+// PORTFOLIO SECTIONS (refactor minimal: padding & font ikut token)
+// ============================================================
 class PortfolioSectionDinoLand extends StatelessWidget {
   final List<String> portfolioImages = const [
     Gambar.dl1,
@@ -900,78 +791,76 @@ class PortfolioSectionDinoLand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Dapatkan lebar layar untuk menentukan jumlah kolom
-    final double screenWidth = MediaQuery.of(context).size.width;
+    final sizes = AppSizes.of(context);
 
-    // 2. Tentukan jumlah kolom: 4 untuk desktop (> 800px), 2 untuk mobile
-    final int crossAxisCount = screenWidth > 800 ? 4 : 2;
+    final int crossAxisCount = ResponsiveHelper.isDesktop(context) ? 4 : 2;
 
     return Container(
       width: double.infinity,
       color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(
+        horizontal: sizes.hPadding,
+        vertical: sizes.vPadding * 0.4,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Judul, Deskripsi, dan Logo (tidak ada perubahan)
           RichText(
             textAlign: TextAlign.center,
             text: TextSpan(
               style: GoogleFonts.openSans(
-                fontSize: 48,
+                fontSize: sizes.h1,
                 fontWeight: FontWeight.w800,
               ),
               children: const <TextSpan>[
                 TextSpan(
                   text: 'Portofolio ',
-                  style: TextStyle(color: Color(0xFFED51C2)), // Warna Pink
+                  style: TextStyle(color: Color(0xFFED51C2)),
                 ),
                 TextSpan(
                   text: 'Kami',
-                  style: TextStyle(color: Color(0xFF000887)), // Warna Biru
+                  style: TextStyle(color: Color(0xFF000887)),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: sizes.gapMd),
           Text(
             'Dengan detail dan kreativitas yang diperhatikan secara cermat, kami telah\nberhasil menyelenggarakan berbagai event di berbagai kota.',
             textAlign: TextAlign.center,
             style: GoogleFonts.openSans(
-              fontSize: 16,
+              fontSize: sizes.body,
               color: Colors.black54,
               height: 1.5,
             ),
           ),
-          const SizedBox(height: 32),
+          SizedBox(height: sizes.gapLg),
           CachedNetworkImage(
             imageUrl: Gambar.dinoland,
-            height: 130,
+            height: sizes.sectionImageHeight * 0.35,
             placeholder: (context, url) => const CircularProgressIndicator(),
             errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
-
-          const SizedBox(height: 40),
-
-          // 3. GridView yang sudah dimodifikasi
+          SizedBox(height: sizes.gapXl),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
+            padding: EdgeInsets.symmetric(
+              horizontal: ResponsiveHelper.isDesktop(context)
+                  ? sizes.hPadding * 0.5
+                  : 0,
+            ),
             child: GridView.builder(
               itemCount: portfolioImages.length,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              // ❗ PERUBAHAN UTAMA DI SINI
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount:
-                    crossAxisCount, // Menggunakan variabel yang sudah ditentukan
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio:
-                    1.0, // Membuat item menjadi kotak (opsional, bisa disesuaikan)
+                crossAxisCount: crossAxisCount,
+                crossAxisSpacing: sizes.gapMd,
+                mainAxisSpacing: sizes.gapMd,
+                childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
                 return ClipRRect(
-                  borderRadius: BorderRadius.circular(8.0),
+                  borderRadius: BorderRadius.circular(sizes.radius),
                   child: CachedNetworkImage(
                     imageUrl: portfolioImages[index],
                     fit: BoxFit.cover,
@@ -993,7 +882,6 @@ class PortfolioSectionDinoLand extends StatelessWidget {
   }
 }
 
-// Portofolio 2
 class PortfolioSectionHelloFarm extends StatelessWidget {
   final List<String> portfolioImages = const [
     Gambar.hf1,
@@ -1010,47 +898,45 @@ class PortfolioSectionHelloFarm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Dapatkan lebar layar untuk menentukan jumlah kolom
-    final double screenWidth = MediaQuery.of(context).size.width;
-
-    // 2. Tentukan jumlah kolom: 4 untuk desktop (> 800px), 2 untuk mobile
-    final int crossAxisCount = screenWidth > 800 ? 4 : 2;
+    final sizes = AppSizes.of(context);
+    final int crossAxisCount = ResponsiveHelper.isDesktop(context) ? 4 : 2;
 
     return Container(
       width: double.infinity,
       color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(
+        horizontal: sizes.hPadding,
+        vertical: sizes.vPadding * 0.25,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(height: 32),
           CachedNetworkImage(
             imageUrl: Gambar.helloFarm,
-            height: 130,
+            height: sizes.sectionImageHeight * 0.35,
             placeholder: (context, url) => const CircularProgressIndicator(),
             errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
-          const SizedBox(height: 40),
-
-          // 3. GridView yang sudah dimodifikasi
+          SizedBox(height: sizes.gapXl),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
+            padding: EdgeInsets.symmetric(
+              horizontal: ResponsiveHelper.isDesktop(context)
+                  ? sizes.hPadding * 0.5
+                  : 0,
+            ),
             child: GridView.builder(
               itemCount: portfolioImages.length,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              // ❗ PERUBAHAN UTAMA DI SINI
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount:
-                    crossAxisCount, // Menggunakan variabel yang sudah ditentukan
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio:
-                    1.0, // Membuat item menjadi kotak (opsional, bisa disesuaikan)
+                crossAxisCount: crossAxisCount,
+                crossAxisSpacing: sizes.gapMd,
+                mainAxisSpacing: sizes.gapMd,
+                childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
                 return ClipRRect(
-                  borderRadius: BorderRadius.circular(8.0),
+                  borderRadius: BorderRadius.circular(sizes.radius),
                   child: CachedNetworkImage(
                     imageUrl: portfolioImages[index],
                     fit: BoxFit.cover,
@@ -1072,7 +958,6 @@ class PortfolioSectionHelloFarm extends StatelessWidget {
   }
 }
 
-// Portofolio 3
 class PortfolioSectionSnowLand extends StatelessWidget {
   final List<String> portfolioImages = const [
     Gambar.sl1,
@@ -1089,47 +974,45 @@ class PortfolioSectionSnowLand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Dapatkan lebar layar untuk menentukan jumlah kolom
-    final double screenWidth = MediaQuery.of(context).size.width;
-
-    // 2. Tentukan jumlah kolom: 4 untuk desktop (> 800px), 2 untuk mobile
-    final int crossAxisCount = screenWidth > 800 ? 4 : 2;
+    final sizes = AppSizes.of(context);
+    final int crossAxisCount = ResponsiveHelper.isDesktop(context) ? 4 : 2;
 
     return Container(
       width: double.infinity,
       color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(
+        horizontal: sizes.hPadding,
+        vertical: sizes.vPadding * 0.25,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(height: 32),
           CachedNetworkImage(
             imageUrl: Gambar.snowLand,
-            height: 130,
+            height: sizes.sectionImageHeight * 0.35,
             placeholder: (context, url) => const CircularProgressIndicator(),
             errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
-          const SizedBox(height: 40),
-
-          // 3. GridView yang sudah dimodifikasi
+          SizedBox(height: sizes.gapXl),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
+            padding: EdgeInsets.symmetric(
+              horizontal: ResponsiveHelper.isDesktop(context)
+                  ? sizes.hPadding * 0.5
+                  : 0,
+            ),
             child: GridView.builder(
               itemCount: portfolioImages.length,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              // ❗ PERUBAHAN UTAMA DI SINI
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount:
-                    crossAxisCount, // Menggunakan variabel yang sudah ditentukan
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio:
-                    1.0, // Membuat item menjadi kotak (opsional, bisa disesuaikan)
+                crossAxisCount: crossAxisCount,
+                crossAxisSpacing: sizes.gapMd,
+                mainAxisSpacing: sizes.gapMd,
+                childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
                 return ClipRRect(
-                  borderRadius: BorderRadius.circular(8.0),
+                  borderRadius: BorderRadius.circular(sizes.radius),
                   child: CachedNetworkImage(
                     imageUrl: portfolioImages[index],
                     fit: BoxFit.cover,
@@ -1151,7 +1034,6 @@ class PortfolioSectionSnowLand extends StatelessWidget {
   }
 }
 
-// Portofolio 4
 class PortfolioSectionTropicalZoo extends StatelessWidget {
   final List<String> portfolioImages = const [
     Gambar.tz1,
@@ -1168,47 +1050,45 @@ class PortfolioSectionTropicalZoo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Dapatkan lebar layar untuk menentukan jumlah kolom
-    final double screenWidth = MediaQuery.of(context).size.width;
-
-    // 2. Tentukan jumlah kolom: 4 untuk desktop (> 800px), 2 untuk mobile
-    final int crossAxisCount = screenWidth > 800 ? 4 : 2;
+    final sizes = AppSizes.of(context);
+    final int crossAxisCount = ResponsiveHelper.isDesktop(context) ? 4 : 2;
 
     return Container(
       width: double.infinity,
       color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(
+        horizontal: sizes.hPadding,
+        vertical: sizes.vPadding * 0.25,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(height: 32),
           CachedNetworkImage(
             imageUrl: Gambar.tropicalZoo,
-            height: 130,
+            height: sizes.sectionImageHeight * 0.35,
             placeholder: (context, url) => const CircularProgressIndicator(),
             errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
-          const SizedBox(height: 40),
-
-          // 3. GridView yang sudah dimodifikasi
+          SizedBox(height: sizes.gapXl),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
+            padding: EdgeInsets.symmetric(
+              horizontal: ResponsiveHelper.isDesktop(context)
+                  ? sizes.hPadding * 0.5
+                  : 0,
+            ),
             child: GridView.builder(
               itemCount: portfolioImages.length,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              // ❗ PERUBAHAN UTAMA DI SINI
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount:
-                    crossAxisCount, // Menggunakan variabel yang sudah ditentukan
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio:
-                    1.0, // Membuat item menjadi kotak (opsional, bisa disesuaikan)
+                crossAxisCount: crossAxisCount,
+                crossAxisSpacing: sizes.gapMd,
+                mainAxisSpacing: sizes.gapMd,
+                childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
                 return ClipRRect(
-                  borderRadius: BorderRadius.circular(8.0),
+                  borderRadius: BorderRadius.circular(sizes.radius),
                   child: CachedNetworkImage(
                     imageUrl: portfolioImages[index],
                     fit: BoxFit.cover,
@@ -1230,7 +1110,6 @@ class PortfolioSectionTropicalZoo extends StatelessWidget {
   }
 }
 
-// Portofolio 5
 class PortfolioSectionJungleZoo extends StatelessWidget {
   final List<String> portfolioImages = const [
     Gambar.jz1,
@@ -1247,47 +1126,45 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Dapatkan lebar layar untuk menentukan jumlah kolom
-    final double screenWidth = MediaQuery.of(context).size.width;
-
-    // 2. Tentukan jumlah kolom: 4 untuk desktop (> 800px), 2 untuk mobile
-    final int crossAxisCount = screenWidth > 800 ? 4 : 2;
+    final sizes = AppSizes.of(context);
+    final int crossAxisCount = ResponsiveHelper.isDesktop(context) ? 4 : 2;
 
     return Container(
       width: double.infinity,
       color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(
+        horizontal: sizes.hPadding,
+        vertical: sizes.vPadding * 0.25,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(height: 32),
           CachedNetworkImage(
             imageUrl: Gambar.jungleZoo,
-            height: 130,
+            height: sizes.sectionImageHeight * 0.35,
             placeholder: (context, url) => const CircularProgressIndicator(),
             errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
-          const SizedBox(height: 40),
-
-          // 3. GridView yang sudah dimodifikasi
+          SizedBox(height: sizes.gapXl),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
+            padding: EdgeInsets.symmetric(
+              horizontal: ResponsiveHelper.isDesktop(context)
+                  ? sizes.hPadding * 0.5
+                  : 0,
+            ),
             child: GridView.builder(
               itemCount: portfolioImages.length,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              // ❗ PERUBAHAN UTAMA DI SINI
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount:
-                    crossAxisCount, // Menggunakan variabel yang sudah ditentukan
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio:
-                    1.0, // Membuat item menjadi kotak (opsional, bisa disesuaikan)
+                crossAxisCount: crossAxisCount,
+                crossAxisSpacing: sizes.gapMd,
+                mainAxisSpacing: sizes.gapMd,
+                childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
                 return ClipRRect(
-                  borderRadius: BorderRadius.circular(8.0),
+                  borderRadius: BorderRadius.circular(sizes.radius),
                   child: CachedNetworkImage(
                     imageUrl: portfolioImages[index],
                     fit: BoxFit.cover,
@@ -1309,7 +1186,6 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
   }
 }
 
-// Portofolio 6
 class PortfolioSectionTropicalLand extends StatelessWidget {
   final List<String> portfolioImages = const [
     Gambar.tl1,
@@ -1326,47 +1202,45 @@ class PortfolioSectionTropicalLand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Dapatkan lebar layar untuk menentukan jumlah kolom
-    final double screenWidth = MediaQuery.of(context).size.width;
-
-    // 2. Tentukan jumlah kolom: 4 untuk desktop (> 800px), 2 untuk mobile
-    final int crossAxisCount = screenWidth > 800 ? 4 : 2;
+    final sizes = AppSizes.of(context);
+    final int crossAxisCount = ResponsiveHelper.isDesktop(context) ? 4 : 2;
 
     return Container(
       width: double.infinity,
       color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(
+        horizontal: sizes.hPadding,
+        vertical: sizes.vPadding * 0.25,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(height: 32),
           CachedNetworkImage(
             imageUrl: Gambar.tropicalLand,
-            height: 130,
+            height: sizes.sectionImageHeight * 0.35,
             placeholder: (context, url) => const CircularProgressIndicator(),
             errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
-          const SizedBox(height: 40),
-
-          // 3. GridView yang sudah dimodifikasi
+          SizedBox(height: sizes.gapXl),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
+            padding: EdgeInsets.symmetric(
+              horizontal: ResponsiveHelper.isDesktop(context)
+                  ? sizes.hPadding * 0.5
+                  : 0,
+            ),
             child: GridView.builder(
               itemCount: portfolioImages.length,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              // ❗ PERUBAHAN UTAMA DI SINI
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount:
-                    crossAxisCount, // Menggunakan variabel yang sudah ditentukan
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio:
-                    1.0, // Membuat item menjadi kotak (opsional, bisa disesuaikan)
+                crossAxisCount: crossAxisCount,
+                crossAxisSpacing: sizes.gapMd,
+                mainAxisSpacing: sizes.gapMd,
+                childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
                 return ClipRRect(
-                  borderRadius: BorderRadius.circular(8.0),
+                  borderRadius: BorderRadius.circular(sizes.radius),
                   child: CachedNetworkImage(
                     imageUrl: portfolioImages[index],
                     fit: BoxFit.cover,
@@ -1388,7 +1262,6 @@ class PortfolioSectionTropicalLand extends StatelessWidget {
   }
 }
 
-// Portofolio 7
 class PortfolioSectionDinoFriends extends StatelessWidget {
   final List<String> portfolioImages = const [
     Gambar.df1,
@@ -1405,47 +1278,45 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Dapatkan lebar layar untuk menentukan jumlah kolom
-    final double screenWidth = MediaQuery.of(context).size.width;
-
-    // 2. Tentukan jumlah kolom: 4 untuk desktop (> 800px), 2 untuk mobile
-    final int crossAxisCount = screenWidth > 800 ? 4 : 2;
+    final sizes = AppSizes.of(context);
+    final int crossAxisCount = ResponsiveHelper.isDesktop(context) ? 4 : 2;
 
     return Container(
       width: double.infinity,
       color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(
+        horizontal: sizes.hPadding,
+        vertical: sizes.vPadding * 0.25,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const SizedBox(height: 32),
           CachedNetworkImage(
             imageUrl: Gambar.dinoFriend,
-            height: 130,
+            height: sizes.sectionImageHeight * 0.35,
             placeholder: (context, url) => const CircularProgressIndicator(),
             errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
-          const SizedBox(height: 40),
-
-          // 3. GridView yang sudah dimodifikasi
+          SizedBox(height: sizes.gapXl),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
+            padding: EdgeInsets.symmetric(
+              horizontal: ResponsiveHelper.isDesktop(context)
+                  ? sizes.hPadding * 0.5
+                  : 0,
+            ),
             child: GridView.builder(
               itemCount: portfolioImages.length,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              // ❗ PERUBAHAN UTAMA DI SINI
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount:
-                    crossAxisCount, // Menggunakan variabel yang sudah ditentukan
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio:
-                    1.0, // Membuat item menjadi kotak (opsional, bisa disesuaikan)
+                crossAxisCount: crossAxisCount,
+                crossAxisSpacing: sizes.gapMd,
+                mainAxisSpacing: sizes.gapMd,
+                childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
                 return ClipRRect(
-                  borderRadius: BorderRadius.circular(8.0),
+                  borderRadius: BorderRadius.circular(sizes.radius),
                   child: CachedNetworkImage(
                     imageUrl: portfolioImages[index],
                     fit: BoxFit.cover,
@@ -1467,6 +1338,9 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
   }
 }
 
+// ============================================================
+// PERSEBARAN SECTION (refactor token)
+// ============================================================
 class PersebaranSection extends StatelessWidget {
   const PersebaranSection({super.key});
 
@@ -1491,34 +1365,26 @@ class PersebaranSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Menggunakan LayoutBuilder untuk memilih tampilan
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth > 800) {
-          return _buildDesktopLayout(context); // Tampilan untuk Desktop
-        } else {
-          return _buildMobileLayout(context); // Tampilan untuk Mobile
-        }
-      },
-    );
-  }
+    final sizes = AppSizes.of(context);
 
-  // Metode build khusus untuk Desktop
-  Widget _buildDesktopLayout(BuildContext context) {
     return Container(
       width: double.infinity,
-      color: const Color(0xFF3B2F5C), // Warna latar belakang ungu tua
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 80),
+      color: const Color(0xFF3B2F5C),
+      padding: EdgeInsets.symmetric(
+        horizontal: sizes.hPadding,
+        vertical: sizes.vPadding * 0.8,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           RichText(
+            textAlign: TextAlign.center,
             text: TextSpan(
               children: [
                 TextSpan(
                   text: 'Persebaran ',
                   style: GoogleFonts.openSans(
-                    fontSize: 48, // Ukuran font besar untuk desktop
+                    fontSize: sizes.h1,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),
@@ -1526,7 +1392,7 @@ class PersebaranSection extends StatelessWidget {
                 TextSpan(
                   text: 'Event',
                   style: GoogleFonts.openSans(
-                    fontSize: 48, // Ukuran font besar untuk desktop
+                    fontSize: sizes.h1,
                     fontWeight: FontWeight.w800,
                     color: const Color(0xFFED51C2),
                   ),
@@ -1534,17 +1400,17 @@ class PersebaranSection extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: sizes.gapMd),
           Text(
-            'Berikut persebaran event yang sedang kami lakukan, tersebar di berbagai\nwilayah di Indonesia, dan akan terus berkembang.',
+            'Berikut persebaran event yang sedang kami lakukan, tersebar di berbagai wilayah di Indonesia, dan akan terus berkembang.',
             textAlign: TextAlign.center,
             style: GoogleFonts.openSans(
-              fontSize: 16,
+              fontSize: sizes.body,
               color: Colors.white70,
               height: 1.5,
             ),
           ),
-          const SizedBox(height: 60),
+          SizedBox(height: sizes.gapXl),
           CachedNetworkImage(
             imageUrl: Gambar.peta,
             fit: BoxFit.contain,
@@ -1555,176 +1421,56 @@ class PersebaranSection extends StatelessWidget {
             ),
             errorWidget: (context, url, error) => const Icon(Icons.error),
           ),
+          SizedBox(height: sizes.gapXl),
+
+          // list event
           Container(
             width: double.infinity,
-            color: const Color(0xFF3B2F5C), // Warna latar belakang ungu tua
-            padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 80),
+            padding: EdgeInsets.symmetric(
+              horizontal: sizes.hPadding * 0.3,
+              vertical: sizes.vPadding * 0.6,
+            ),
             child: Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.start, // Ratakan teks ke kiri
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: eventData.entries.map((entry) {
-                final String province = entry.key;
-                final List<String> events = entry.value;
+                final province = entry.key;
+                final events = entry.value;
 
-                // Widget untuk setiap grup provinsi
                 return Padding(
-                  padding: const EdgeInsets.only(
-                    bottom: 32.0,
-                  ), // Jarak antar provinsi
+                  padding: EdgeInsets.only(bottom: sizes.gapXl),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Judul Provinsi
                       Text(
                         province,
                         style: GoogleFonts.openSans(
-                          fontSize: 32,
+                          fontSize: sizes.h2,
                           fontWeight: FontWeight.bold,
-                          color: const Color(0xFFED51C2), // Warna pink
+                          color: const Color(0xFFED51C2),
                         ),
                       ),
-                      const SizedBox(height: 16),
-
-                      // Daftar event di bawah provinsi
+                      SizedBox(height: sizes.gapMd),
                       ...events.map((eventDescription) {
                         return Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: 8.0,
-                            left: 16.0,
+                          padding: EdgeInsets.only(
+                            bottom: sizes.gapSm,
+                            left: sizes.gapMd,
                           ),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 '• ',
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 16,
+                                  fontSize: sizes.body,
                                 ),
                               ),
                               Expanded(
                                 child: Text(
                                   eventDescription,
                                   style: GoogleFonts.openSans(
-                                    fontSize: 16,
-                                    color: Colors.white,
-                                    height: 1.5,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Metode build khusus untuk Mobile
-  Widget _buildMobileLayout(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      color: const Color(0xFF3B2F5C),
-      padding: const EdgeInsets.symmetric(
-        horizontal: 24,
-        vertical: 60,
-      ), // Padding lebih kecil
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          RichText(
-            text: TextSpan(
-              children: [
-                TextSpan(
-                  text: 'Persebaran ',
-                  style: GoogleFonts.openSans(
-                    fontSize: 48, // Ukuran font besar untuk desktop
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-                TextSpan(
-                  text: 'Event',
-                  style: GoogleFonts.openSans(
-                    fontSize: 48, // Ukuran font besar untuk desktop
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFFED51C2),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Berikut persebaran event yang sedang kami lakukan, tersebar di berbagai wilayah di Indonesia, dan akan terus berkembang.',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.openSans(
-              fontSize: 14, // Font deskripsi lebih kecil
-              color: Colors.white70,
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 40),
-          CachedNetworkImage(imageUrl: Gambar.peta, fit: BoxFit.contain),
-          Container(
-            width: double.infinity,
-            color: const Color(0xFF3B2F5C), // Warna latar belakang ungu tua
-            padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 80),
-            child: Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.start, // Ratakan teks ke kiri
-              children: eventData.entries.map((entry) {
-                final String province = entry.key;
-                final List<String> events = entry.value;
-
-                // Widget untuk setiap grup provinsi
-                return Padding(
-                  padding: const EdgeInsets.only(
-                    bottom: 32.0,
-                  ), // Jarak antar provinsi
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Judul Provinsi
-                      Text(
-                        province,
-                        style: GoogleFonts.openSans(
-                          fontSize: 32,
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xFFED51C2), // Warna pink
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Daftar event di bawah provinsi
-                      ...events.map((eventDescription) {
-                        return Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: 8.0,
-                            left: 16.0,
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                '• ',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                ),
-                              ),
-                              Expanded(
-                                child: Text(
-                                  eventDescription,
-                                  style: GoogleFonts.openSans(
-                                    fontSize: 16,
+                                    fontSize: sizes.body,
                                     color: Colors.white,
                                     height: 1.5,
                                   ),
@@ -1746,6 +1492,9 @@ class PersebaranSection extends StatelessWidget {
   }
 }
 
+// ============================================================
+// CONTACT SECTION (token)
+// ============================================================
 class ContactSection extends StatefulWidget {
   const ContactSection({super.key});
 
@@ -1762,29 +1511,24 @@ class _ContactSectionState extends State<ContactSection> {
   @override
   void initState() {
     super.initState();
-
-    // Initialize WebViewController safely
     _initializeWebView();
   }
 
   Future<void> _initializeWebView() async {
-    // Only initialize WebViewController for platforms that support it
     if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
       try {
         _controller = WebViewController();
         _controller!.setJavaScriptMode(JavaScriptMode.unrestricted);
         await _controller!.loadRequest(Uri.parse(_mapUrl));
       } catch (e) {
-        // Handle WebView initialization error gracefully
         debugPrint('WebView initialization failed: $e');
         _controller = null;
       }
     }
   }
 
-  // 🔹 Fungsi buka WhatsApp
   Future<void> _launchWhatsApp(BuildContext context) async {
-    final url = Uri.parse('https://wa.me/6282181385877');
+    final url = Uri.parse('https://wa.me/6282191385877');
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1794,7 +1538,6 @@ class _ContactSectionState extends State<ContactSection> {
     }
   }
 
-  // 🔹 Fungsi buka Google Maps
   Future<void> _launchGoogleMaps(BuildContext context) async {
     final url = Uri.parse("https://maps.app.goo.gl/6oFZs1e3eCVUA2Gz7");
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
@@ -1806,73 +1549,28 @@ class _ContactSectionState extends State<ContactSection> {
     }
   }
 
-  // 🔹 Widget map adaptif berdasarkan platform
   Widget _buildMapWidget() {
     if (kIsWeb) {
       return MapIframe(mapUrl: _mapUrl);
     } else if (Platform.isIOS) {
       if (_controller != null) {
         return WebViewWidget(controller: _controller!);
-      } else {
-        // Show loading or fallback while WebView initializes
-        return Container(
-          color: Colors.grey[200],
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  Colors.orange.shade600,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Memuat peta...',
-                style: GoogleFonts.openSans(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.grey[700],
-                ),
-              ),
-            ],
-          ),
-        );
       }
+      return Container(
+        color: Colors.grey[200],
+        child: const Center(child: CircularProgressIndicator()),
+      );
     } else if (Platform.isAndroid || Platform.isWindows) {
-      // For Android and Windows, show a static map image instead of WebView
-      // since Google Maps embed requires iframe which WebView doesn't support well on these platforms
       return Container(
         color: Colors.grey[200],
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.map, size: 48, color: Colors.grey[600]),
-            const SizedBox(height: 16),
+          children: const [
+            Icon(Icons.map, size: 48, color: Colors.grey),
+            SizedBox(height: 12),
             Text(
               'Peta Lokasi',
-              style: GoogleFonts.openSans(
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-                color: Colors.grey[700],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.openSans(
-                fontSize: 14,
-                color: Colors.grey[600],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Gunakan tombol "Lihat peta lebih besar" untuk membuka di Google Maps',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.openSans(
-                fontSize: 12,
-                color: Colors.grey[500],
-              ),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -1884,196 +1582,160 @@ class _ContactSectionState extends State<ContactSection> {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final bool isDesktop = constraints.maxWidth > 1000;
-        final bool isTablet =
-            constraints.maxWidth > 600 && constraints.maxWidth <= 1000;
+    final sizes = AppSizes.of(context);
 
-        final double titleFontSize = isDesktop ? 48 : (isTablet ? 40 : 32);
-        final double horizontalPadding = isDesktop ? 80 : (isTablet ? 40 : 24);
-        final double verticalPadding = isDesktop ? 80 : 60;
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      padding: EdgeInsets.symmetric(vertical: sizes.vPadding * 0.8),
+      child: Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: sizes.hPadding),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              RichText(
+                textAlign: TextAlign.center,
+                text: TextSpan(
+                  style: GoogleFonts.openSans(
+                    fontSize: sizes.h1,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  children: const [
+                    TextSpan(
+                      text: 'Kontak ',
+                      style: TextStyle(color: Color(0xFF000887)),
+                    ),
+                    TextSpan(
+                      text: 'Kami',
+                      style: TextStyle(color: Color(0xFFED51C2)),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: sizes.gapLg),
+              Text(
+                'Tertarik untuk bekerja sama dengan Kami? Anda bisa menghubungi kami melalui tombol di bawah ini.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.openSans(
+                  fontSize: sizes.body,
+                  color: Colors.black54,
+                  height: 1.5,
+                ),
+              ),
+              SizedBox(height: sizes.gapLg),
 
-        return Container(
-          width: double.infinity,
-          color: Colors.white,
-          padding: EdgeInsets.symmetric(vertical: verticalPadding),
-          child: Center(
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  // Judul
-                  RichText(
-                    textAlign: TextAlign.center,
-                    text: TextSpan(
-                      style: GoogleFonts.openSans(
-                        fontSize: titleFontSize,
-                        fontWeight: FontWeight.w800,
-                      ),
-                      children: const [
-                        TextSpan(
-                          text: 'Kontak ',
-                          style: TextStyle(color: Color(0xFF000887)),
-                        ),
-                        TextSpan(
-                          text: 'Kami',
-                          style: TextStyle(color: Color(0xFFED51C2)),
-                        ),
-                      ],
+              ElevatedButton(
+                onPressed: () => _launchWhatsApp(context),
+                style: ButtonStyle(
+                  backgroundColor: WidgetStateProperty.resolveWith<Color>(
+                    (states) => states.contains(WidgetState.hovered)
+                        ? const Color(0xFFED51C2)
+                        : const Color(0xFF000887),
+                  ),
+                  foregroundColor: WidgetStateProperty.all(Colors.white),
+                  padding: WidgetStateProperty.all(sizes.buttonPadding),
+                  shape: WidgetStateProperty.all(
+                    RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
                     ),
                   ),
-                  const SizedBox(height: 24),
+                ),
+                child: Text(
+                  'Hubungi via WhatsApp',
+                  style: TextStyle(
+                    fontSize: sizes.buttonFontSize,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
 
-                  // Deskripsi
-                  Text(
-                    'Tertarik untuk bekerja sama dengan Kami? Anda bisa menghubungi kami\nmelalui tombol di bawah ini.',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.openSans(
-                      fontSize: 16,
-                      color: Colors.black54,
+              SizedBox(height: sizes.gapXl),
+
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: sizes.hPadding * 0.2),
+                child: RichText(
+                  textAlign: TextAlign.center,
+                  text: TextSpan(
+                    style: TextStyle(
+                      color: Colors.black,
+                      fontSize: sizes.body,
                       height: 1.5,
                     ),
-                  ),
-                  const SizedBox(height: 32),
-
-                  // Tombol WhatsApp
-                  ElevatedButton(
-                    onPressed: () => _launchWhatsApp(context),
-                    style: ButtonStyle(
-                      backgroundColor: WidgetStateProperty.resolveWith<Color>(
-                        (Set<WidgetState> states) =>
-                            states.contains(WidgetState.hovered)
-                            ? const Color(0xFFED51C2)
-                            : const Color(0xFF000887),
+                    children: [
+                      const TextSpan(
+                        text:
+                            'Atau bisa datang ke Marketing Office kami pada alamat\n',
+                        style: TextStyle(fontWeight: FontWeight.w500),
                       ),
-                      foregroundColor: WidgetStateProperty.all(Colors.white),
-                      padding: WidgetStateProperty.all(
-                        const EdgeInsets.symmetric(
-                          horizontal: 40,
-                          vertical: 20,
-                        ),
-                      ),
-                      shape: WidgetStateProperty.all(
-                        RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                      ),
-                      elevation: WidgetStateProperty.resolveWith<double>(
-                        (Set<WidgetState> states) =>
-                            states.contains(WidgetState.hovered) ? 10 : 4,
-                      ),
-                    ),
-                    child: const Text(
-                      'Hubungi via WhatsApp',
-                      style: TextStyle(
-                        fontSize: 18,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-
-                  // Alamat kantor
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                    child: RichText(
-                      textAlign: TextAlign.center,
-                      text: TextSpan(
-                        style: const TextStyle(
-                          color: Colors.black,
-                          fontSize: 16,
-                          height: 1.5,
-                        ),
-                        children: [
-                          const TextSpan(
-                            text:
-                                'Atau bisa datang ke Marketing Office kami pada alamat\n',
-                            style: TextStyle(fontWeight: FontWeight.w500),
-                          ),
-                          TextSpan(
-                            text:
-                                'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470',
-                            style: GoogleFonts.openSans(
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFF000887),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 50),
-
-                  // Peta
-                  Container(
-                    height: 400,
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.grey.shade300),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: _buildMapWidget(),
-                    ),
-                  ),
-
-                  // Tombol buka peta
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16.0),
-                    child: ElevatedButton(
-                      onPressed: () => _launchGoogleMaps(context),
-                      style: ButtonStyle(
-                        backgroundColor: WidgetStateProperty.resolveWith<Color>(
-                          (Set<WidgetState> states) =>
-                              states.contains(WidgetState.hovered)
-                              ? const Color(0xFFED51C2)
-                              : const Color(0xFF000887),
-                        ),
-                        foregroundColor: WidgetStateProperty.all(Colors.white),
-                        padding: WidgetStateProperty.all(
-                          const EdgeInsets.symmetric(
-                            horizontal: 40,
-                            vertical: 20,
-                          ),
-                        ),
-                        shape: WidgetStateProperty.all(
-                          RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(30),
-                          ),
-                        ),
-                        elevation: WidgetStateProperty.resolveWith<double>(
-                          (Set<WidgetState> states) =>
-                              states.contains(WidgetState.hovered) ? 10 : 4,
-                        ),
-                      ),
-                      child: Text(
-                        'Lihat peta lebih besar',
+                      TextSpan(
+                        text:
+                            'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470',
                         style: GoogleFonts.openSans(
-                          fontSize: 14,
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF000887),
                         ),
                       ),
+                    ],
+                  ),
+                ),
+              ),
+
+              SizedBox(height: sizes.gapXl),
+
+              Container(
+                height: sizes.mapHeight,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(sizes.radius),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(sizes.radius),
+                  child: _buildMapWidget(),
+                ),
+              ),
+
+              SizedBox(height: sizes.gapMd),
+
+              ElevatedButton(
+                onPressed: () => _launchGoogleMaps(context),
+                style: ButtonStyle(
+                  backgroundColor: WidgetStateProperty.resolveWith<Color>(
+                    (states) => states.contains(WidgetState.hovered)
+                        ? const Color(0xFFED51C2)
+                        : const Color(0xFF000887),
+                  ),
+                  foregroundColor: WidgetStateProperty.all(Colors.white),
+                  padding: WidgetStateProperty.all(sizes.buttonPadding),
+                  shape: WidgetStateProperty.all(
+                    RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
                     ),
                   ),
-                ],
+                ),
+                child: Text(
+                  'Lihat peta lebih besar',
+                  style: TextStyle(
+                    fontSize: sizes.caption,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
 
+// ============================================================
+// FOOTER (token)
+// ============================================================
 class FinalFooterSection extends StatelessWidget {
   const FinalFooterSection({super.key});
 
-  // Fungsi helper untuk membuka URL (misal: media sosial)
   void _launchUrl(String urlString) async {
     final url = Uri.parse(urlString);
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
@@ -2081,19 +1743,17 @@ class FinalFooterSection extends StatelessWidget {
     }
   }
 
-  // ❗ WIDGET HELPER BARU untuk membuat baris kontak (ikon + teks)
   Widget _buildContactInfoRow(
     IconData icon,
     String text, {
-    double fontSize = 16,
+    required double fontSize,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12.0),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment
-            .start, // Agar ikon sejajar dengan baris pertama teks
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: Color(0xFF000887), size: 18),
+          Icon(icon, color: const Color(0xFF000887), size: 18),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -2112,38 +1772,44 @@ class FinalFooterSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        bool isDesktop = constraints.maxWidth > 800;
-        return Container(
-          width: double.infinity,
-          color: Colors.white,
-          padding: EdgeInsets.symmetric(
-            horizontal: isDesktop ? 80 : 32, // Sedikit disesuaikan
-            vertical: 50,
-          ),
-          child: isDesktop
-              ? _buildDesktopFooter(context)
-              : _buildMobileFooter(context),
-        );
-      },
+    final sizes = AppSizes.of(context);
+    final bool desktop = ResponsiveHelper.isDesktop(context);
+
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      padding: EdgeInsets.symmetric(
+        horizontal: desktop ? sizes.hPadding : sizes.hPadding,
+        vertical: sizes.vPadding * 0.5,
+      ),
+      child: desktop
+          ? _buildDesktopFooter(context)
+          : _buildMobileFooter(context),
     );
   }
 
-  // Layout Footer untuk Desktop yang diperbaiki
   Widget _buildDesktopFooter(BuildContext context) {
+    final sizes = AppSizes.of(context);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Kolom Kiri: Logo
-        Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
-          child: Container(height: 45, color: Colors.white),
+        // =======================
+        // 1) KIRI: LOGO
+        // =======================
+        Align(
+          alignment: Alignment.topLeft,
+          child: CachedNetworkImage(
+            imageUrl: Gambar.logo,
+            height: 42, // sesuaikan biar mirip screenshot
+            fit: BoxFit.contain,
+          ),
         ),
-        const SizedBox(width: 80),
 
-        // Kolom Tengah: Marketing Office
+        SizedBox(width: sizes.gapXl), // jarak logo ke tengah
+        // =======================
+        // 2) TENGAH: MARKETING OFFICE + INFO
+        // =======================
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2151,96 +1817,117 @@ class FinalFooterSection extends StatelessWidget {
               Text(
                 'Marketing Office',
                 style: GoogleFonts.openSans(
-                  fontSize: 24,
+                  fontSize: sizes.h3,
                   fontWeight: FontWeight.bold,
                   color: const Color(0xFFED51C2),
                 ),
               ),
-              const SizedBox(height: 20),
+              SizedBox(height: sizes.gapMd),
+
               _buildContactInfoRow(
                 Icons.location_on,
-                'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470',
+                'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H,\n'
+                'Kec. Penjaringan, DKI Jakarta 14470',
+                fontSize: sizes.body,
               ),
-              _buildContactInfoRow(Icons.phone, '+62 821-8138-5877'),
-              _buildContactInfoRow(Icons.email, 'funderland.indo@gmail.com'),
+              _buildContactInfoRow(
+                Icons.phone,
+                '+62 821-8138-5877',
+                fontSize: sizes.body,
+              ),
+              _buildContactInfoRow(
+                Icons.email,
+                'funderland.indo@gmail.com',
+                fontSize: sizes.body,
+              ),
             ],
           ),
         ),
-        const SizedBox(width: 40),
 
-        // Kolom Kanan: Ikon Media Sosial
-        Row(
-          children: [
-            HoverIconButton(
-              onPressed: () => _launchUrl('https://www.facebook.com/yourpage'),
-              icon: const Icon(Icons.facebook, size: 30),
-            ),
-            HoverIconButton(
-              onPressed: () => _launchUrl('https://www.instagram.com/yourpage'),
-              icon: const Icon(Icons.camera_alt_outlined, size: 30),
-            ),
-            HoverIconButton(
-              onPressed: () => _launchUrl('https://www.tiktok.com/@yourpage'),
-              icon: CachedNetworkImage(imageUrl: Gambar.tiktok, height: 26),
-            ),
-          ],
+        // =======================
+        // 3) KANAN: SOSMED TOP-RIGHT
+        // =======================
+        Align(
+          alignment: Alignment.topRight,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HoverIconButton(
+                onPressed: () =>
+                    _launchUrl('https://web.facebook.com/funderlandindonesia/'),
+                icon: const Icon(Icons.facebook, size: 26),
+              ),
+              SizedBox(width: sizes.gapSm),
+              HoverIconButton(
+                onPressed: () => _launchUrl(
+                  'https://www.instagram.com/funderlandindonesia/',
+                ),
+                icon: CachedNetworkImage(
+                  imageUrl: Gambar.instagram,
+                  height: 22,
+                ),
+              ),
+              SizedBox(width: sizes.gapSm),
+              HoverIconButton(
+                onPressed: () =>
+                    _launchUrl('https://www.tiktok.com/@funderlandindonesia'),
+                icon: CachedNetworkImage(imageUrl: Gambar.tiktok, height: 22),
+              ),
+            ],
+          ),
         ),
       ],
     );
   }
 
-  // Layout Footer untuk Mobile yang diperbaiki
   Widget _buildMobileFooter(BuildContext context) {
+    final sizes = AppSizes.of(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
-          child: Container(height: 40, color: Colors.white),
-        ),
-        const SizedBox(height: 40),
+        CachedNetworkImage(imageUrl: Gambar.logo, height: 30),
+        SizedBox(height: sizes.gapMd),
         Text(
           'Marketing Office',
           textAlign: TextAlign.center,
           style: GoogleFonts.openSans(
-            fontSize: 20,
+            fontSize: sizes.h3,
             fontWeight: FontWeight.bold,
             color: const Color(0xFFED51C2),
           ),
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: sizes.gapMd),
         _buildContactInfoRow(
           Icons.location_on,
           'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470',
-          fontSize: 14,
+          fontSize: sizes.body,
         ),
-        _buildContactInfoRow(Icons.phone, '+62 821-8138-5877', fontSize: 14),
+        _buildContactInfoRow(
+          Icons.phone,
+          '+62 821-8138-5877',
+          fontSize: sizes.body,
+        ),
         _buildContactInfoRow(
           Icons.email,
           'funderland.indo@gmail.com',
-          fontSize: 14,
+          fontSize: sizes.body,
         ),
-        const SizedBox(height: 20),
-
-        // Ikon Media Sosial (BAGIAN YANG DIPERBAIKI)
+        SizedBox(height: sizes.gapMd),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             HoverIconButton(
               onPressed: () => _launchUrl('https://www.facebook.com/yourpage'),
               icon: const Icon(Icons.facebook, size: 28),
-              // Properti defaultColor dan hoverColor dihapus
             ),
             HoverIconButton(
               onPressed: () => _launchUrl('https://www.instagram.com/yourpage'),
               icon: const Icon(Icons.camera_alt_outlined, size: 28),
-              // Properti defaultColor dan hoverColor dihapus
             ),
             HoverIconButton(
               onPressed: () => _launchUrl('https://www.tiktok.com/@yourpage'),
               icon: CachedNetworkImage(imageUrl: Gambar.tiktok, height: 24),
-              // Properti defaultColor dan hoverColor dihapus
             ),
           ],
         ),
@@ -2249,7 +1936,9 @@ class FinalFooterSection extends StatelessWidget {
   }
 }
 
-// Kartu untuk setiap fitur
+// ============================================================
+// HOVER ICON BUTTON (tetap)
+// ============================================================
 class HoverIconButton extends StatefulWidget {
   final VoidCallback onPressed;
   final Widget icon;
@@ -2262,8 +1951,8 @@ class HoverIconButton extends StatefulWidget {
     required this.onPressed,
     required this.icon,
     this.hoverScale = 1.1,
-    this.defaultColor = const Color(0xFF000887), // biru tua
-    this.hoverColor = const Color(0xFFED51C2), // pink
+    this.defaultColor = const Color(0xFF000887),
+    this.hoverColor = const Color(0xFFED51C2),
   });
 
   @override

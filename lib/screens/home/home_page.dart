@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
@@ -17,15 +18,15 @@ import 'package:funderland_indonesia/screens/content/event/lokasi_event_content.
 import 'package:funderland_indonesia/screens/content/event/management_event_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_perKasir_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_perShift_content.dart';
-import 'package:funderland_indonesia/screens/content/pengguna/hak_akses_content.dart';
-import 'package:funderland_indonesia/screens/content/pengguna/level_akses_content.dart';
-import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
-import 'package:funderland_indonesia/screens/content/transaksi/riwayat_penjualan_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_penjualan_content.dart';
 import 'package:funderland_indonesia/screens/content/laporan/laporan_rekap_content.dart';
+import 'package:funderland_indonesia/screens/content/pengguna/hak_akses_content.dart';
+import 'package:funderland_indonesia/screens/content/pengguna/level_akses_content.dart';
 import 'package:funderland_indonesia/screens/content/pengaturan_content.dart';
 import 'package:funderland_indonesia/screens/content/ganti_password_content.dart';
 import 'package:funderland_indonesia/screens/content/term_content.dart';
+import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
+import 'package:funderland_indonesia/screens/content/transaksi/riwayat_penjualan_content.dart';
 
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
 import 'package:funderland_indonesia/screens/home/menu/dashboard_tile.dart';
@@ -38,6 +39,8 @@ import 'package:funderland_indonesia/screens/home/menu/pengaturan_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/pengguna_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/term_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/transaksi_tile.dart';
+
+import 'package:funderland_indonesia/widgets/app_responsive.dart'; // ✅ PAKAI INI
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -137,11 +140,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildDrawerContent(User user) {
+    final sizes = AppSizes.of(context);
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+
     return Column(
       children: [
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.all(isMobileSmall ? 16 : 20),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [Colors.orange.shade400, Colors.orange.shade600],
@@ -150,36 +156,39 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           child: SafeArea(
+            bottom: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  child: CachedNetworkImage(
-                    imageUrl: Gambar.logo,
-                    height: 40,
-                    placeholder: (context, url) =>
-                        const CircularProgressIndicator(),
-                    errorWidget: (context, url, error) =>
-                        const Icon(Icons.error),
+                // logo
+                CachedNetworkImage(
+                  imageUrl: Gambar.logo,
+                  height: isMobileSmall ? 34 : 40,
+                  placeholder: (context, url) => const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
+                  errorWidget: (context, url, error) => const Icon(Icons.error),
                 ),
                 const SizedBox(height: 12),
+
                 Text(
                   user.role.name == 'Super Admin' ? 'Super Admin' : user.name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Colors.white,
-                    fontSize: 18,
+                    fontSize: isMobileSmall ? 16 : 18,
                     fontWeight: FontWeight.bold,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 4),
                 Text(
                   user.email,
                   style: TextStyle(
-                    // ignore: deprecated_member_use
                     color: Colors.white.withOpacity(0.9),
-                    fontSize: 14,
+                    fontSize: isMobileSmall ? 12 : 14,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -188,6 +197,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
+
         Expanded(
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -234,7 +244,9 @@ class _HomePageState extends State<HomePage> {
                     onTap: () => changeMenu("Device"),
                   ),
               ],
+
               const Divider(height: 24, thickness: 1),
+
               PengaturanTile(
                 isSelected: selectedMenu == "Pengaturan",
                 onTap: () => changeMenu("Pengaturan"),
@@ -250,9 +262,10 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
+
         const Divider(height: 1),
         LogoutTile(onTap: () => _logout(context)),
-        const SizedBox(height: 8),
+        SizedBox(height: sizes.gapSm),
       ],
     );
   }
@@ -265,12 +278,14 @@ class _HomePageState extends State<HomePage> {
     if (user.hasPermission('dashboard:view')) return "Dashboard";
     if (user.hasPermission('report:view')) return "Laporan Penjualan";
     if (user.hasPermission('transaction:create') ||
-        user.hasPermission('transaction:read'))
+        user.hasPermission('transaction:read')) {
       return "Penjualan Tiket";
+    }
     if (user.hasPermission('event:manage') ||
         user.hasPermission('event_category:manage') ||
-        user.hasPermission('event_location:manage'))
+        user.hasPermission('event_location:manage')) {
       return "Management Event";
+    }
     if (user.hasPermission('user:manage') ||
         user.hasPermission('role:manage')) {
       return "Hak Akses";
@@ -294,6 +309,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    AppSizes.of(context);
     final authState = context.watch<AuthBloc>().state;
 
     // ✅ HomePage hanya valid kalau AuthAuthenticated
@@ -304,54 +320,88 @@ class _HomePageState extends State<HomePage> {
     final user = authState.user;
     _ensureDefaultMenu(user);
 
-    final screenWidth = MediaQuery.of(context).size.width;
-
-    // Breakpoints
-    final bool isMobile = screenWidth < 768;
-    final bool isTablet = screenWidth >= 768 && screenWidth < 1200;
-
-    // Desktop "lega" (menu atas HoverMenu)
-    final bool isDesktopWide = screenWidth >= 1200;
-    final bool isLargeDesktop = screenWidth >= 1600;
+    final device = ResponsiveHelper.deviceSize(context);
+    final bool isMobileSmall = device == DeviceSize.mobileSmall;
+    final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
+    final bool isTablet = device == DeviceSize.tablet;
+    final bool isDesktop = device == DeviceSize.desktop;
 
     // ✅ Desktop/Web tapi window dikecilkan -> pakai drawer
-    final bool isCompactDesktop = _isDesktopPlatform() && screenWidth < 1200;
-
-    // ✅ Drawer digunakan di: mobile, tablet, compact desktop
+    final bool isCompactDesktop = _isDesktopPlatform() && !isDesktop;
     final bool showDrawerMenu = isMobile || isTablet || isCompactDesktop;
+
+    // ✅ desktop wide (asli) baru pakai hover menu
+    final bool isDesktopWide = isDesktop && _isDesktopPlatform();
+
+    // Drawer width responsif
+    final double w = MediaQuery.of(context).size.width;
+    final double drawerW = isMobileSmall
+        ? w * 0.86
+        : isMobile
+        ? w * 0.78
+        : isTablet
+        ? w * 0.46
+        : 360;
+
+    // body padding: pakai token + clamp (supaya aman)
+    final double bodyPad = isMobileSmall
+        ? 6.0
+        : (isMobile ? 8.0 : (isTablet ? 12.0 : 16.0));
+
+    // ✅ AppBar action size lebih rapat di mobileSmall biar gak overflow
+    final double actionPad = isMobileSmall ? 2 : 6;
 
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
-        automaticallyImplyLeading:
-            showDrawerMenu, // ✅ hamburger muncul kalau drawer aktif
+        automaticallyImplyLeading: showDrawerMenu,
         backgroundColor: Colors.white,
         elevation: isMobile ? 1 : 2,
-        // ignore: deprecated_member_use
         shadowColor: Colors.grey.withOpacity(0.3),
         centerTitle: isMobile,
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: EdgeInsets.all(isMobile ? 6 : 8),
-              child: CachedNetworkImage(
-                imageUrl: Gambar.logo,
-                height: isMobile ? 32 : 40,
-                placeholder: (context, url) =>
-                    const CircularProgressIndicator(),
-                errorWidget: (context, url, error) => const Icon(Icons.error),
-              ),
-            ),
-            SizedBox(width: isMobile ? 8 : 12),
-          ],
+        titleSpacing: isMobileSmall ? 4 : 8,
+        iconTheme: const IconThemeData(color: Colors.black),
+
+        title: LayoutBuilder(
+          builder: (context, c) {
+            final logoH = 30.0;
+
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // ✅ logo auto scale down jika kepentok lebar
+                SizedBox(
+                  height: logoH,
+                  // batasi lebar logo biar gak lebih dari space yang ada
+                  width: (c.maxWidth * 0.55).clamp(60.0, 140.0),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: CachedNetworkImage(
+                      imageUrl: Gambar.logo,
+                      height: logoH,
+                      fit: BoxFit.contain,
+                      placeholder: (_, __) => SizedBox(
+                        height: logoH,
+                        width: logoH,
+                        child: const CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      errorWidget: (_, __, ___) =>
+                          Icon(Icons.image_not_supported_outlined, size: logoH),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+            );
+          },
         ),
 
         // ✅ Kalau desktop lebar, tampilkan HoverMenu
-        // ✅ Kalau desktop dikecilkan, HoverMenu hilang tapi diganti drawer (jadi menu tidak hilang)
         actions: isDesktopWide
             ? [
+                // Hover menu scroll horizontal biar aman kalau item banyak
                 Flexible(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -367,6 +417,7 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ),
                 ),
+
                 if (user.hasPermission('transaction:create'))
                   Container(
                     margin: const EdgeInsets.symmetric(horizontal: 8),
@@ -375,8 +426,8 @@ class _HomePageState extends State<HomePage> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.orange,
                         foregroundColor: Colors.white,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isLargeDesktop ? 16 : 12,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
                           vertical: 12,
                         ),
                         shape: RoundedRectangleBorder(
@@ -385,12 +436,13 @@ class _HomePageState extends State<HomePage> {
                         elevation: 2,
                       ),
                       icon: const Icon(Icons.add_shopping_cart, size: 18),
-                      label: Text(
-                        isLargeDesktop ? "Beli Tiket" : "Tiket",
-                        style: const TextStyle(fontSize: 14),
+                      label: const Text(
+                        "Beli Tiket",
+                        style: TextStyle(fontSize: 14),
                       ),
                     ),
                   ),
+
                 Container(
                   margin: const EdgeInsets.only(right: 16),
                   decoration: BoxDecoration(
@@ -413,43 +465,47 @@ class _HomePageState extends State<HomePage> {
             : [
                 // mobile/tablet/compact desktop
                 if (user.hasPermission('transaction:create'))
-                  IconButton(
-                    icon: const Icon(Icons.add_shopping_cart),
-                    onPressed: () => changeMenu('Penjualan Tiket'),
-                    tooltip: 'Beli Tiket',
-                    color: Colors.orange,
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: actionPad),
+                    child: IconButton(
+                      icon: const Icon(Icons.add_shopping_cart),
+                      onPressed: () => changeMenu('Penjualan Tiket'),
+                      tooltip: 'Beli Tiket',
+                      color: Colors.orange,
+                      visualDensity: isMobileSmall
+                          ? VisualDensity.compact
+                          : null,
+                    ),
                   ),
-                Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: IconButton(
-                    icon: const Icon(Icons.power_settings_new, size: 20),
-                    onPressed: () => _logout(context),
-                    tooltip: 'Logout',
-                    color: Colors.red.shade700,
+                Padding(
+                  padding: EdgeInsets.only(right: isMobileSmall ? 4 : 8),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: IconButton(
+                      icon: const Icon(Icons.power_settings_new, size: 20),
+                      onPressed: () => _logout(context),
+                      tooltip: 'Logout',
+                      color: Colors.red.shade700,
+                      visualDensity: isMobileSmall
+                          ? VisualDensity.compact
+                          : null,
+                    ),
                   ),
                 ),
               ],
-
-        iconTheme: const IconThemeData(color: Colors.black),
       ),
 
       // ✅ Drawer aktif juga untuk desktop yang dikecilkan
       drawer: showDrawerMenu
-          ? Drawer(
-              width: isMobile
-                  ? MediaQuery.of(context).size.width * 0.75
-                  : MediaQuery.of(context).size.width * 0.5,
-              child: _buildDrawerContent(user),
-            )
+          ? Drawer(width: drawerW, child: _buildDrawerContent(user))
           : null,
 
       body: SafeArea(
         child: Padding(
-          padding: EdgeInsets.all(isMobile ? 8 : (isTablet ? 12 : 16)),
+          padding: EdgeInsets.all(bodyPad),
           child: _buildContent(),
         ),
       ),

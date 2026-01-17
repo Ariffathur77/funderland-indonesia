@@ -23,13 +23,13 @@ class ApiClient {
   final Duration timeout = const Duration(seconds: 30);
 
   // Base URL
-  // final String baseUrl = "https://updatemediakerja01.com/api/v1";
-  // final String whatsappQrUrl =
-  //     "https://updatemediakerja01.com/api/v1/bookings/send-qr-only";
-
-  final String baseUrl = "http://127.0.0.1:8000/api/v1";
+  final String baseUrl = "https://itmsmartsafety.biz.id/api/v1";
   final String whatsappQrUrl =
-      "http://127.0.0.1:8000/api/v1/bookings/send-qr-only";
+      "https://itmsmartsafety.biz.id/api/v1/bookings/send-qr-only";
+
+  // final String baseUrl = "http://127.0.0.1:8000/api/v1";
+  // final String whatsappQrUrl =
+  //     "http://127.0.0.1:8000/api/v1/bookings/send-qr-only";
 
   // ===========================
   // STORAGE KEYS

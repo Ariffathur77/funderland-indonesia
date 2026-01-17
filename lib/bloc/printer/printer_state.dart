@@ -12,7 +12,6 @@ class PrinterInitial extends PrinterState {
   const PrinterInitial();
 }
 
-// ✅ jangan pakai 1 loading generic terus (biar UI/log jelas)
 enum PrinterBusyAction {
   loadingConfig,
   scanningUsb,
@@ -33,7 +32,6 @@ class PrinterBusy extends PrinterState {
   List<Object?> get props => [action];
 }
 
-// backward-compatible (kalau UI kamu masih cek PrinterLoading)
 class PrinterLoading extends PrinterState {
   const PrinterLoading();
 }

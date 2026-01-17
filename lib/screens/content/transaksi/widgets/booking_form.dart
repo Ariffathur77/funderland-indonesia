@@ -8,6 +8,7 @@ import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart'
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
 import 'package:funderland_indonesia/models/booking.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -38,6 +39,7 @@ class _BookingFormState extends State<BookingForm> {
 
     String initialPhoneNumber = '';
 
+    // Ambil nomor dari customer token kalau ada
     try {
       final st = context.read<CustomerAuthBloc>().state;
       if (st is CustomerAuthAuthenticated) {
@@ -46,6 +48,7 @@ class _BookingFormState extends State<BookingForm> {
       }
     } catch (_) {}
 
+    // fallback ke auth admin token kalau ada
     try {
       final st = context.read<AuthBloc>().state;
       if (st is AuthAuthenticated) {
@@ -80,7 +83,8 @@ class _BookingFormState extends State<BookingForm> {
     super.dispose();
   }
 
-  bool _isWeekend(DateTime dt) => dt.weekday == 6 || dt.weekday == 7;
+  bool _isWeekend(DateTime dt) =>
+      dt.weekday == DateTime.saturday || dt.weekday == DateTime.sunday;
 
   int _calcTotalPrice(DateTime date, int ticketQty, int companionQty) {
     final isWeekend = _isWeekend(date);
@@ -134,7 +138,7 @@ class _BookingFormState extends State<BookingForm> {
       paymentMethod: "Midtrans",
     );
 
-    _payTriggered = false; // reset tiap submit baru
+    _payTriggered = false;
     context.read<BookingBloc>().add(SubmitBooking(bookingData));
   }
 
@@ -177,17 +181,71 @@ class _BookingFormState extends State<BookingForm> {
     final isWeekend = _isWeekend(_selectedDate);
     final priceToShow = isWeekend ? (weekendPrice ?? 0) : (weekdayPrice ?? 0);
 
-    final priceFormatter = NumberFormat.currency(
+    final fmt = NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
       decimalDigits: 0,
     );
+
     final dayType = isWeekend ? "weekend" : "weekday";
-    return "${priceFormatter.format(priceToShow)} ($dayType)";
+    return "${fmt.format(priceToShow)} ($dayType)";
   }
 
   @override
   Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    // ✅ dialog adaptif
+    final double maxWidth = switch (device) {
+      DeviceSize.mobileSmall => 360,
+      DeviceSize.mobile => 420,
+      DeviceSize.tablet => 520,
+      DeviceSize.desktop => 560,
+    };
+
+    // margin supaya di mobile gak mepet layar
+    final EdgeInsets dialogInset = switch (device) {
+      DeviceSize.mobileSmall => const EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: 20,
+      ),
+      DeviceSize.mobile => const EdgeInsets.symmetric(
+        horizontal: 18,
+        vertical: 24,
+      ),
+      DeviceSize.tablet => const EdgeInsets.symmetric(
+        horizontal: 28,
+        vertical: 28,
+      ),
+      DeviceSize.desktop => const EdgeInsets.symmetric(
+        horizontal: 32,
+        vertical: 32,
+      ),
+    };
+
+    final double radius = (sizes.radius + 4).clamp(12, 22).toDouble();
+    final double headerPad = switch (device) {
+      DeviceSize.mobileSmall => 14,
+      DeviceSize.mobile => 16,
+      DeviceSize.tablet => 18,
+      DeviceSize.desktop => 20,
+    };
+
+    final double bodyPad = switch (device) {
+      DeviceSize.mobileSmall => 14,
+      DeviceSize.mobile => 16,
+      DeviceSize.tablet => 18,
+      DeviceSize.desktop => 20,
+    };
+
+    final double fieldGap = switch (device) {
+      DeviceSize.mobileSmall => 12,
+      DeviceSize.mobile => 14,
+      DeviceSize.tablet => 16,
+      DeviceSize.desktop => 16,
+    };
+
     final priceFormatter = NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
@@ -208,19 +266,17 @@ class _BookingFormState extends State<BookingForm> {
           return;
         }
 
-        // ✅ 1) Setelah create draft sukses -> otomatis panggil /pay
+        // ✅ 1) create draft sukses -> otomatis panggil /pay
         if (state is BookingSuccess) {
           final orderId = state.bookingResponse.orderId;
           final redirectUrl = state.bookingResponse.redirectUrl;
 
-          // kalau backend masih draft (redirect null), lanjut pay
           if ((redirectUrl == null || redirectUrl.isEmpty) && !_payTriggered) {
             _payTriggered = true;
             context.read<BookingBloc>().add(PayBooking(orderId));
             return;
           }
 
-          // kalau backend sudah mengembalikan redirect (kalau suatu saat kamu ubah backend jadi 1 step)
           if (redirectUrl != null && redirectUrl.isNotEmpty) {
             final ok = await _openExternal(redirectUrl);
             if (ok && mounted) {
@@ -232,7 +288,7 @@ class _BookingFormState extends State<BookingForm> {
           return;
         }
 
-        // ✅ 2) Setelah /pay sukses -> buka browser
+        // ✅ 2) setelah /pay sukses -> buka browser
         if (state is BookingPaySuccess) {
           final url = state.redirectUrl;
           final ok = await _openExternal(url);
@@ -253,11 +309,14 @@ class _BookingFormState extends State<BookingForm> {
         }
       },
       child: Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        insetPadding: dialogInset,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+        ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(radius),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
+            constraints: BoxConstraints(maxWidth: maxWidth),
             child: SingleChildScrollView(
               child: Form(
                 key: _formKey,
@@ -265,43 +324,54 @@ class _BookingFormState extends State<BookingForm> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // ✅ HEADER
                     Container(
-                      padding: const EdgeInsets.all(20),
-                      color: Theme.of(context).primaryColor.withOpacity(0.1),
+                      padding: EdgeInsets.all(headerPad),
+                      color: Theme.of(context).primaryColor.withOpacity(0.10),
                       child: Text(
                         widget.event.name,
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.bold,
+                          fontSize: sizes.h3,
                         ),
                       ),
                     ),
+
+                    // ✅ BODY
                     Padding(
-                      padding: const EdgeInsets.all(20.0),
+                      padding: EdgeInsets.all(bodyPad),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _buildInfoRow(
-                            "Harga Tiket",
-                            _getPriceDisplay(
+                            context,
+                            label: "Harga Tiket",
+                            value: _getPriceDisplay(
                               widget.event.ticketPrice,
                               widget.event.weekendPrice,
                             ),
+                            sizes: sizes,
                           ),
                           _buildInfoRow(
-                            "Harga Pendamping",
-                            _getPriceDisplay(
+                            context,
+                            label: "Harga Pendamping",
+                            value: _getPriceDisplay(
                               widget.event.companionTicketPrice,
                               widget.event.companionWeekendPrice,
                             ),
+                            sizes: sizes,
                           ),
                           const Divider(height: 24),
                           _buildInfoRow(
-                            "Total Harga",
-                            priceFormatter.format(_totalPrice),
+                            context,
+                            label: "Total Harga",
+                            value: priceFormatter.format(_totalPrice),
+                            sizes: sizes,
                             isTotal: true,
                           ),
-                          const SizedBox(height: 20),
+
+                          SizedBox(height: fieldGap),
 
                           TextFormField(
                             controller: _phoneController,
@@ -311,47 +381,66 @@ class _BookingFormState extends State<BookingForm> {
                               prefixIcon: const Icon(Icons.phone),
                               filled: true,
                               fillColor: Colors.grey.shade100,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: (device == DeviceSize.mobileSmall)
+                                    ? 12
+                                    : 14,
+                              ),
                             ),
                             keyboardType: TextInputType.phone,
                             readOnly: _phoneController.text.isNotEmpty,
+                            style: TextStyle(fontSize: sizes.body + 1),
                             validator: (v) => (v == null || v.trim().isEmpty)
                                 ? 'No. HP wajib diisi'
                                 : null,
                           ),
 
-                          const SizedBox(height: 16),
+                          SizedBox(height: fieldGap),
 
                           _buildCounterField(
-                            "Jumlah Tiket",
-                            _ticketQuantity,
+                            context,
+                            label: "Jumlah Tiket",
+                            value: _ticketQuantity,
                             min: 1,
                             max: 10,
+                            sizes: sizes,
                             onChanged: (newValue) {
                               setState(() => _ticketQuantity = newValue);
                               _recalculateTotal();
                             },
                           ),
 
-                          const SizedBox(height: 16),
+                          SizedBox(height: fieldGap),
 
                           _buildCounterField(
-                            "Jumlah Pendamping",
-                            _companionQuantity,
+                            context,
+                            label: "Jumlah Pendamping",
+                            value: _companionQuantity,
                             min: 0,
                             max: 5,
+                            sizes: sizes,
                             onChanged: (newValue) {
                               setState(() => _companionQuantity = newValue);
                               _recalculateTotal();
                             },
                           ),
 
-                          const SizedBox(height: 16),
-                          _buildDatePickerField(),
+                          SizedBox(height: fieldGap),
+
+                          _buildDatePickerField(context, sizes),
                         ],
                       ),
                     ),
+
+                    // ✅ FOOTER BUTTONS
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                      padding: EdgeInsets.fromLTRB(
+                        bodyPad,
+                        0,
+                        bodyPad,
+                        bodyPad,
+                      ),
                       child: Row(
                         children: [
                           Expanded(
@@ -360,7 +449,19 @@ class _BookingFormState extends State<BookingForm> {
                                 context,
                                 rootNavigator: true,
                               ).pop(),
-                              child: const Text("Batal"),
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.symmetric(
+                                  vertical: (device == DeviceSize.mobileSmall)
+                                      ? 10
+                                      : 12,
+                                ),
+                              ),
+                              child: Text(
+                                "Batal",
+                                style: TextStyle(
+                                  fontSize: sizes.buttonFontSize,
+                                ),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -371,14 +472,23 @@ class _BookingFormState extends State<BookingForm> {
                                 final isLoading =
                                     state is BookingLoading ||
                                     state is BookingPayLoading;
+
                                 return ElevatedButton(
                                   onPressed: isLoading ? null : _submitBooking,
                                   style: ElevatedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 12,
+                                    padding: EdgeInsets.symmetric(
+                                      vertical:
+                                          (device == DeviceSize.mobileSmall)
+                                          ? 12
+                                          : 14,
                                     ),
                                     backgroundColor: Colors.orange.shade700,
                                     foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        sizes.radius,
+                                      ),
+                                    ),
                                   ),
                                   child: isLoading
                                       ? Shimmer.fromColors(
@@ -386,9 +496,21 @@ class _BookingFormState extends State<BookingForm> {
                                             0.8,
                                           ),
                                           highlightColor: Colors.white,
-                                          child: const Text("Memproses..."),
+                                          child: Text(
+                                            "Memproses...",
+                                            style: TextStyle(
+                                              fontSize: sizes.buttonFontSize,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
                                         )
-                                      : const Text("Submit"),
+                                      : Text(
+                                          "Submit",
+                                          style: TextStyle(
+                                            fontSize: sizes.buttonFontSize,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
                                 );
                               },
                             ),
@@ -406,41 +528,60 @@ class _BookingFormState extends State<BookingForm> {
     );
   }
 
-  Widget _buildInfoRow(String label, String value, {bool isTotal = false}) {
+  Widget _buildInfoRow(
+    BuildContext context, {
+    required String label,
+    required String value,
+    required AppSizes sizes,
+    bool isTotal = false,
+  }) {
+    final labelStyle = TextStyle(
+      fontSize: sizes.body,
+      fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500,
+      color: Colors.grey.shade800,
+    );
+
+    final valueStyle = TextStyle(
+      fontSize: sizes.body,
+      fontWeight: isTotal ? FontWeight.w800 : FontWeight.w600,
+      color: isTotal ? Colors.orange.shade800 : Colors.grey.shade900,
+    );
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
-            ),
-          ),
-          Text(
-            value,
-            style: TextStyle(
-              fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
-            ),
-          ),
+          Expanded(child: Text(label, style: labelStyle)),
+          const SizedBox(width: 12),
+          Text(value, style: valueStyle),
         ],
       ),
     );
   }
 
-  Widget _buildDatePickerField() {
+  Widget _buildDatePickerField(BuildContext context, AppSizes sizes) {
     return InkWell(
       onTap: _pickDate,
+      borderRadius: BorderRadius.circular(sizes.radius),
       child: InputDecorator(
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'Tanggal',
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 14,
+          ),
         ),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            Text(DateFormat('dd MMMM yyyy', 'id_ID').format(_selectedDate)),
+            Expanded(
+              child: Text(
+                DateFormat('dd MMMM yyyy', 'id_ID').format(_selectedDate),
+                style: TextStyle(fontSize: sizes.body + 1),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 10),
             const Icon(Icons.calendar_today),
           ],
         ),
@@ -449,30 +590,58 @@ class _BookingFormState extends State<BookingForm> {
   }
 
   Widget _buildCounterField(
-    String label,
-    int value, {
+    BuildContext context, {
+    required String label,
+    required int value,
     required int min,
     required int max,
+    required AppSizes sizes,
     required ValueChanged<int> onChanged,
   }) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final double iconSize = switch (device) {
+      DeviceSize.mobileSmall => 22,
+      DeviceSize.mobile => 24,
+      DeviceSize.tablet => 26,
+      DeviceSize.desktop => 26,
+    };
+
+    final double numberSize = switch (device) {
+      DeviceSize.mobileSmall => sizes.body + 2,
+      DeviceSize.mobile => sizes.body + 2,
+      DeviceSize.tablet => sizes.h3 - 2,
+      DeviceSize.desktop => sizes.h3 - 2,
+    };
+
     return InputDecorator(
       decoration: InputDecoration(
         labelText: label,
         border: const OutlineInputBorder(),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 10,
+        ),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(
-            icon: const Icon(Icons.remove_circle_outline),
+            icon: Icon(Icons.remove_circle_outline, size: iconSize),
             onPressed: value > min ? () => onChanged(value - 1) : null,
           ),
-          Text(
-            '$value',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          Expanded(
+            child: Center(
+              child: Text(
+                '$value',
+                style: TextStyle(
+                  fontSize: numberSize,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
           ),
           IconButton(
-            icon: const Icon(Icons.add_circle_outline),
+            icon: Icon(Icons.add_circle_outline, size: iconSize),
             onPressed: value < max ? () => onChanged(value + 1) : null,
           ),
         ],

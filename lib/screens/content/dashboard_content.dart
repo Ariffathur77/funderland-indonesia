@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -6,9 +8,9 @@ import 'package:funderland_indonesia/bloc/dashboard/dashboard_event.dart';
 import 'package:funderland_indonesia/bloc/dashboard/dashboard_state.dart';
 import 'package:funderland_indonesia/models/dashboard.dart';
 import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:responsive_builder/responsive_builder.dart';
 
 class DashboardContent extends StatefulWidget {
   const DashboardContent({super.key});
@@ -28,23 +30,28 @@ class _DashboardContentState extends State<DashboardContent> {
 
   @override
   Widget build(BuildContext context) {
-    return ScreenTypeLayout.builder(
-      mobile: (context) => _buildDashboardContent(context, isMobile: true),
-      tablet: (context) => _buildDashboardContent(context, isTablet: true),
-      desktop: (context) => _buildDashboardContent(context, isDesktop: true),
-    );
-  }
+    final sizes = AppSizes.of(context);
 
-  Widget _buildDashboardContent(
-    BuildContext context, {
-    bool isMobile = false,
-    bool isTablet = false,
-    bool isDesktop = false,
-  }) {
-    // ignore: deprecated_member_use
+    final device = ResponsiveHelper.deviceSize(context);
+    final bool isMobileSmall = device == DeviceSize.mobileSmall;
+    final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
+    final bool isTablet = device == DeviceSize.tablet;
+    final bool isDesktop = device == DeviceSize.desktop;
+
+    // Dashboard padding (lebih ketat di layar kecil)
+    final double padX = isDesktop
+        ? 32.0
+        : isTablet
+        ? 24.0
+        : isMobileSmall
+        ? 12.0
+        : 16.0;
+
+    final double padTop = isMobileSmall ? 12.0 : (isMobile ? 14.0 : 20.0);
+    final double padBottom = isMobileSmall ? 18.0 : (isMobile ? 20.0 : 40.0);
+
     return WillPopScope(
       onWillPop: () async {
-        // Handle back button press
         final now = DateTime.now();
         if (_lastPressedAt == null ||
             now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
@@ -57,10 +64,13 @@ class _DashboardContentState extends State<DashboardContent> {
           );
           return false;
         }
-        return true; // Exit the app
+        return true;
       },
       child: BlocBuilder<DashboardBloc, DashboardState>(
         builder: (context, state) {
+          // =========================
+          // LOADING
+          // =========================
           if (state is DashboardLoading || state is DashboardInitial) {
             return RefreshIndicator(
               onRefresh: () async =>
@@ -68,102 +78,32 @@ class _DashboardContentState extends State<DashboardContent> {
               color: Colors.orange.shade600,
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.orange.shade50.withOpacity(0.3),
-                        Colors.white,
-                      ],
-                    ),
-                  ),
+                child: _bgWrapper(
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      isMobile
-                          ? 16
-                          : isTablet
-                          ? 24
-                          : 32,
-                      isMobile ? 16 : 20,
-                      isMobile
-                          ? 16
-                          : isTablet
-                          ? 24
-                          : 32,
-                      isMobile ? 24 : 40,
-                    ),
+                    padding: EdgeInsets.fromLTRB(padX, padTop, padX, padBottom),
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Welcome Header Shimmer
                         ShimmerWidgets.dashboardWelcomeHeaderShimmer(isMobile),
-                        SizedBox(height: isMobile ? 16 : 24),
+                        SizedBox(height: sizes.gapMd),
 
-                        // Summary Cards Shimmer
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            int crossAxisCount;
-                            double childAspectRatio;
-
-                            if (isMobile) {
-                              crossAxisCount = 2;
-                              childAspectRatio = 1.1;
-                            } else if (isTablet) {
-                              crossAxisCount = constraints.maxWidth > 600
-                                  ? 4
-                                  : 2;
-                              childAspectRatio = constraints.maxWidth > 600
-                                  ? 1.3
-                                  : 1.2;
-                            } else {
-                              crossAxisCount = 4;
-                              childAspectRatio = 1.4;
-                            }
-
-                            return GridView.builder(
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: crossAxisCount,
-                                    crossAxisSpacing: isMobile ? 12 : 16,
-                                    mainAxisSpacing: isMobile ? 12 : 16,
-                                    childAspectRatio: childAspectRatio,
-                                  ),
-                              itemCount: 4,
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemBuilder: (context, index) {
-                                final colors = [
-                                  [
-                                    Colors.orange.shade400,
-                                    Colors.orange.shade600,
-                                  ],
-                                  [Colors.blue.shade400, Colors.blue.shade600],
-                                  [
-                                    Colors.purple.shade400,
-                                    Colors.purple.shade600,
-                                  ],
-                                  [
-                                    Colors.green.shade400,
-                                    Colors.green.shade600,
-                                  ],
-                                ][index];
-                                return ShimmerWidgets.dashboardCardShimmer(
-                                  colors,
-                                );
-                              },
-                            );
-                          },
+                        _summaryGrid(
+                          context,
+                          sizes: sizes,
+                          children: List.generate(4, (index) {
+                            final colors = [
+                              [Colors.orange.shade400, Colors.orange.shade600],
+                              [Colors.blue.shade400, Colors.blue.shade600],
+                              [Colors.purple.shade400, Colors.purple.shade600],
+                              [Colors.green.shade400, Colors.green.shade600],
+                            ][index];
+                            return ShimmerWidgets.dashboardCardShimmer(colors);
+                          }),
                         ),
-                        const SizedBox(height: 32),
 
-                        // Chart Section Shimmer
+                        SizedBox(height: sizes.gapLg),
                         ShimmerWidgets.chartSectionShimmer(isMobile),
-                        const SizedBox(height: 32),
-
-                        // Recent Transactions Section Shimmer
+                        SizedBox(height: sizes.gapLg),
                         ShimmerWidgets.recentTransactionsSectionShimmer(
                           isMobile,
                         ),
@@ -175,8 +115,12 @@ class _DashboardContentState extends State<DashboardContent> {
             );
           }
 
+          // =========================
+          // LOADED
+          // =========================
           if (state is DashboardLoaded) {
             final summary = state.summary;
+
             final currencyFormatter = NumberFormat.currency(
               locale: 'id_ID',
               symbol: 'Rp ',
@@ -184,29 +128,37 @@ class _DashboardContentState extends State<DashboardContent> {
             );
 
             final cards = [
-              dashboardCard(
-                'Pendapatan Hari Ini',
-                currencyFormatter.format(summary.pendapatanHariIni ?? 0),
-                Icons.account_balance_wallet_rounded,
-                [Colors.orange.shade400, Colors.orange.shade600],
+              _dashboardCard(
+                context,
+                sizes: sizes,
+                title: 'Pendapatan Hari Ini',
+                value: currencyFormatter.format(summary.pendapatanHariIni ?? 0),
+                icon: Icons.account_balance_wallet_rounded,
+                colors: [Colors.orange.shade400, Colors.orange.shade600],
               ),
-              dashboardCard(
-                'Total Transaksi',
-                '${summary.totalTransaksi ?? 0} Transaksi',
-                Icons.shopping_bag_rounded,
-                [Colors.blue.shade400, Colors.blue.shade600],
+              _dashboardCard(
+                context,
+                sizes: sizes,
+                title: 'Total Transaksi',
+                value: '${summary.totalTransaksi ?? 0} Transaksi',
+                icon: Icons.shopping_bag_rounded,
+                colors: [Colors.blue.shade400, Colors.blue.shade600],
               ),
-              dashboardCard(
-                'Event Aktif',
-                '${summary.eventAktif ?? 0} Event',
-                Icons.event_available_rounded,
-                [Colors.purple.shade400, Colors.purple.shade600],
+              _dashboardCard(
+                context,
+                sizes: sizes,
+                title: 'Event Aktif',
+                value: '${summary.eventAktif ?? 0} Event',
+                icon: Icons.event_available_rounded,
+                colors: [Colors.purple.shade400, Colors.purple.shade600],
               ),
-              dashboardCard(
-                'Pengguna',
-                '${summary.totalPengguna ?? 0} User',
-                Icons.people_rounded,
-                [Colors.green.shade400, Colors.green.shade600],
+              _dashboardCard(
+                context,
+                sizes: sizes,
+                title: 'Pengguna',
+                value: '${summary.totalPengguna ?? 0} User',
+                icon: Icons.people_rounded,
+                colors: [Colors.green.shade400, Colors.green.shade600],
               ),
             ];
 
@@ -218,242 +170,84 @@ class _DashboardContentState extends State<DashboardContent> {
               color: Colors.orange.shade600,
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        // ignore: deprecated_member_use
-                        Colors.orange.shade50.withOpacity(0.3),
-                        Colors.white,
-                      ],
-                    ),
-                  ),
+                child: _bgWrapper(
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      isMobile
-                          ? 16
-                          : isTablet
-                          ? 24
-                          : 32,
-                      isMobile ? 16 : 20,
-                      isMobile
-                          ? 16
-                          : isTablet
-                          ? 24
-                          : 32,
-                      isMobile ? 24 : 40,
-                    ),
+                    padding: EdgeInsets.fromLTRB(padX, padTop, padX, padBottom),
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Welcome Header
-                        _buildWelcomeHeader(
-                          isMobile: isMobile,
-                          isTablet: isTablet,
-                          isDesktop: isDesktop,
-                        ),
-                        SizedBox(height: isMobile ? 16 : 24),
+                        _buildWelcomeHeader(context, sizes: sizes),
+                        SizedBox(height: sizes.gapMd),
 
-                        // Summary Cards
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            int crossAxisCount;
-                            double childAspectRatio;
+                        _summaryGrid(context, sizes: sizes, children: cards),
+                        SizedBox(height: sizes.gapLg),
 
-                            if (isMobile) {
-                              crossAxisCount = 2;
-                              childAspectRatio = 1.1;
-                            } else if (isTablet) {
-                              crossAxisCount = constraints.maxWidth > 600
-                                  ? 4
-                                  : 2;
-                              childAspectRatio = constraints.maxWidth > 600
-                                  ? 1.3
-                                  : 1.2;
-                            } else {
-                              crossAxisCount = 4;
-                              childAspectRatio = 1.4;
-                            }
-
-                            return GridView.builder(
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: crossAxisCount,
-                                    crossAxisSpacing: isMobile ? 12 : 16,
-                                    mainAxisSpacing: isMobile ? 12 : 16,
-                                    childAspectRatio: childAspectRatio,
-                                  ),
-                              itemCount: cards.length,
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemBuilder: (context, index) => cards[index],
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 32),
-
-                        // Chart Section
-                        Container(
-                          padding: EdgeInsets.all(isMobile ? 16 : 24),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(
-                              isMobile ? 16 : 20,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                // ignore: deprecated_member_use
-                                color: Colors.black.withOpacity(0.05),
-                                blurRadius: isMobile ? 12 : 20,
-                                offset: Offset(0, isMobile ? 4 : 8),
-                              ),
-                            ],
-                          ),
+                        // ===== Chart Section
+                        _sectionCard(
+                          sizes: sizes,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: EdgeInsets.all(isMobile ? 6 : 8),
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          Colors.orange.shade400,
-                                          Colors.orange.shade600,
-                                        ],
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        isMobile ? 8 : 10,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      Icons.bar_chart_rounded,
-                                      color: Colors.white,
-                                      size: isMobile ? 16 : 20,
-                                    ),
-                                  ),
-                                  SizedBox(width: isMobile ? 8 : 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Grafik Pendapatan Mingguan',
-                                          style: GoogleFonts.poppins(
-                                            fontSize: isMobile ? 14 : 18,
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.grey.shade800,
-                                          ),
-                                        ),
-                                        if (grafikMingguan.isNotEmpty)
-                                          Text(
-                                            _getChartUnitLabel(grafikMingguan),
-                                            style: GoogleFonts.poppins(
-                                              fontSize: isMobile ? 10 : 12,
-                                              color: Colors.grey.shade600,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
+                              _sectionHeader(
+                                context,
+                                sizes: sizes,
+                                icon: Icons.bar_chart_rounded,
+                                colors: [
+                                  Colors.orange.shade400,
+                                  Colors.orange.shade600,
                                 ],
+                                title: 'Grafik Pendapatan Mingguan',
+                                subtitle: grafikMingguan.isNotEmpty
+                                    ? _getChartUnitLabel(grafikMingguan)
+                                    : null,
                               ),
-                              SizedBox(height: isMobile ? 16 : 24),
-
+                              SizedBox(height: sizes.gapMd),
                               grafikMingguan.isEmpty
-                                  ? _buildEmptyChart(isMobile: isMobile)
+                                  ? _buildEmptyChart(context, sizes: sizes)
                                   : _buildChart(
+                                      context,
                                       grafikMingguan,
-                                      isMobile: isMobile,
-                                      isTablet: isTablet,
+                                      sizes: sizes,
                                     ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 32),
 
-                        // Recent Transactions
-                        Container(
-                          padding: EdgeInsets.all(isMobile ? 16 : 24),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(
-                              isMobile ? 16 : 20,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                // ignore: deprecated_member_use
-                                color: Colors.black.withOpacity(0.05),
-                                blurRadius: isMobile ? 12 : 20,
-                                offset: Offset(0, isMobile ? 4 : 8),
-                              ),
-                            ],
-                          ),
+                        SizedBox(height: sizes.gapLg),
+
+                        // ===== Recent Transactions
+                        _sectionCard(
+                          sizes: sizes,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Wrap(
-                                children: [
-                                  Container(
-                                    padding: EdgeInsets.all(isMobile ? 6 : 8),
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          Colors.blue.shade400,
-                                          Colors.blue.shade600,
-                                        ],
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        isMobile ? 8 : 10,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      Icons.receipt_long_rounded,
-                                      color: Colors.white,
-                                      size: isMobile ? 16 : 20,
-                                    ),
-                                  ),
-                                  SizedBox(width: isMobile ? 8 : 12),
-                                  Text(
-                                    'Transaksi Terbaru',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: isMobile ? 14 : 18,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.grey.shade800,
-                                    ),
-                                  ),
+                              _sectionHeader(
+                                context,
+                                sizes: sizes,
+                                icon: Icons.receipt_long_rounded,
+                                colors: [
+                                  Colors.blue.shade400,
+                                  Colors.blue.shade600,
                                 ],
+                                title: 'Transaksi Terbaru',
                               ),
-                              SizedBox(height: isMobile ? 12 : 20),
+                              SizedBox(height: sizes.gapMd),
                               Builder(
-                                builder: (context) {
+                                builder: (_) {
                                   try {
-                                    if (summary.recentTransactions != null &&
-                                        summary
-                                            .recentTransactions!
-                                            .isNotEmpty) {
-                                      // ignore: unused_local_variable
-                                      for (var tx
-                                          in summary.recentTransactions!) {}
-                                    }
                                     return Column(
                                       children: _buildLatestTransactions(
                                         summary.recentTransactions ?? [],
                                         currencyFormatter,
-                                        isMobile: isMobile,
-                                        isTablet: isTablet,
+                                        sizes: sizes,
                                       ),
                                     );
-                                  } catch (e) {
+                                  } catch (_) {
                                     return Center(
                                       child: Text(
                                         'Error memuat transaksi terbaru',
                                         style: GoogleFonts.poppins(
+                                          fontSize: sizes.body,
                                           color: Colors.grey,
                                         ),
                                       ),
@@ -472,59 +266,58 @@ class _DashboardContentState extends State<DashboardContent> {
             );
           }
 
+          // =========================
+          // ERROR
+          // =========================
           if (state is DashboardFailure) {
             return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.error_outline_rounded,
-                    size: isMobile ? 48 : 64,
-                    color: Colors.red.shade300,
-                  ),
-                  SizedBox(height: isMobile ? 12 : 16),
-                  Text(
-                    'Gagal memuat data',
-                    style: GoogleFonts.poppins(
-                      fontSize: isMobile ? 16 : 18,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade800,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: ResponsiveHelper.isMobile(context) ? 48 : 64,
+                      color: Colors.red.shade300,
                     ),
-                  ),
-                  SizedBox(height: isMobile ? 6 : 8),
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isMobile ? 24 : 32,
-                    ),
-                    child: Text(
-                      state.error,
+                    SizedBox(height: sizes.gapMd),
+                    Text(
+                      'Gagal memuat data',
                       style: GoogleFonts.poppins(
-                        color: Colors.grey.shade600,
-                        fontSize: isMobile ? 12 : 14,
+                        fontSize: sizes.h3,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade800,
                       ),
                       textAlign: TextAlign.center,
                     ),
-                  ),
-                  SizedBox(height: isMobile ? 16 : 24),
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      context.read<DashboardBloc>().add(LoadDashboardData());
-                    },
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Coba Lagi'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.orange.shade600,
-                      foregroundColor: Colors.white,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: isMobile ? 16 : 24,
-                        vertical: isMobile ? 10 : 12,
+                    SizedBox(height: sizes.gapSm),
+                    Text(
+                      state.error,
+                      style: GoogleFonts.poppins(
+                        color: Colors.grey.shade600,
+                        fontSize: sizes.caption,
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                      textAlign: TextAlign.center,
+                    ),
+                    SizedBox(height: sizes.gapMd),
+                    ElevatedButton.icon(
+                      onPressed: () => context.read<DashboardBloc>().add(
+                        LoadDashboardData(),
+                      ),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Coba Lagi'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange.shade600,
+                        foregroundColor: Colors.white,
+                        padding: sizes.buttonPadding,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(sizes.radius),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             );
           }
@@ -535,11 +328,163 @@ class _DashboardContentState extends State<DashboardContent> {
     );
   }
 
-  Widget _buildWelcomeHeader({
-    bool isMobile = false,
-    bool isTablet = false,
-    bool isDesktop = false,
+  // =============================================================
+  // WRAPPERS
+  // =============================================================
+  Widget _bgWrapper({required Widget child}) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.orange.shade50.withOpacity(0.3), Colors.white],
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  // =============================================================
+  // GRID
+  // =============================================================
+  Widget _summaryGrid(
+    BuildContext context, {
+    required AppSizes sizes,
+    required List<Widget> children,
   }) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    int crossAxisCount;
+    double childAspectRatio;
+    double crossSpacing;
+    double mainSpacing;
+
+    switch (device) {
+      case DeviceSize.mobileSmall:
+        crossAxisCount = 2;
+        childAspectRatio = 1.08;
+        crossSpacing = 10.0;
+        mainSpacing = 10.0;
+        break;
+      case DeviceSize.mobile:
+        crossAxisCount = 2;
+        childAspectRatio = 1.12;
+        crossSpacing = 12.0;
+        mainSpacing = 12.0;
+        break;
+      case DeviceSize.tablet:
+        crossAxisCount = 3;
+        childAspectRatio = 1.25;
+        crossSpacing = 16.0;
+        mainSpacing = 16.0;
+        break;
+      case DeviceSize.desktop:
+        crossAxisCount = 4;
+        childAspectRatio = 1.40;
+        crossSpacing = 16.0;
+        mainSpacing = 16.0;
+        break;
+    }
+
+    return GridView.builder(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        crossAxisSpacing: crossSpacing,
+        mainAxisSpacing: mainSpacing,
+        childAspectRatio: childAspectRatio,
+      ),
+      itemCount: children.length,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemBuilder: (_, i) => children[i],
+    );
+  }
+
+  // =============================================================
+  // SECTION CARD + HEADER
+  // =============================================================
+  Widget _sectionCard({required AppSizes sizes, required Widget child}) {
+    return Container(
+      padding: EdgeInsets.all(sizes.cardPadding),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(sizes.radius + 4),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _sectionHeader(
+    BuildContext context, {
+    required AppSizes sizes,
+    required IconData icon,
+    required List<Color> colors,
+    required String title,
+    String? subtitle,
+  }) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final bool isMobileSmall = device == DeviceSize.mobileSmall;
+    final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
+
+    return Row(
+      children: [
+        Container(
+          padding: EdgeInsets.all(isMobileSmall ? 6.0 : 8.0),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: colors),
+            borderRadius: BorderRadius.circular(sizes.radius),
+          ),
+          child: Icon(
+            icon,
+            color: Colors.white,
+            size: isMobileSmall ? 16.0 : 20.0,
+          ),
+        ),
+        SizedBox(width: sizes.gapSm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: GoogleFonts.poppins(
+                  fontSize: isMobile
+                      ? (sizes.h3 - (isMobileSmall ? 2 : 0))
+                      : sizes.h3 + 2,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.grey.shade800,
+                  height: 1.15,
+                ),
+              ),
+              if (subtitle != null)
+                Text(
+                  subtitle,
+                  style: GoogleFonts.poppins(
+                    fontSize: sizes.caption,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // =============================================================
+  // WELCOME HEADER
+  // =============================================================
+  Widget _buildWelcomeHeader(BuildContext context, {required AppSizes sizes}) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final bool isMobileSmall = device == DeviceSize.mobileSmall;
+
     final hour = DateTime.now().hour;
     String greeting = 'Selamat Pagi';
     IconData greetingIcon = Icons.wb_sunny_rounded;
@@ -557,42 +502,36 @@ class _DashboardContentState extends State<DashboardContent> {
 
     return Container(
       padding: EdgeInsets.all(
-        isMobile
-            ? 16
-            : isTablet
-            ? 20
-            : 24,
+        isMobileSmall ? (sizes.cardPadding - 2) : sizes.cardPadding,
       ),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [Colors.orange.shade400, Colors.orange.shade600],
         ),
-        borderRadius: BorderRadius.circular(isMobile ? 16 : 20),
+        borderRadius: BorderRadius.circular(sizes.radius + 4),
         boxShadow: [
           BoxShadow(
-            // ignore: deprecated_member_use
             color: Colors.orange.shade300.withOpacity(0.5),
-            blurRadius: isMobile ? 10 : 15,
-            offset: Offset(0, isMobile ? 3 : 5),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Row(
         children: [
           Container(
-            padding: EdgeInsets.all(isMobile ? 10 : 12),
+            padding: EdgeInsets.all(isMobileSmall ? 8.0 : 10.0),
             decoration: BoxDecoration(
-              // ignore: deprecated_member_use
               color: Colors.white.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(isMobile ? 10 : 12),
+              borderRadius: BorderRadius.circular(sizes.radius),
             ),
             child: Icon(
               greetingIcon,
               color: Colors.white,
-              size: isMobile ? 24 : 32,
+              size: isMobileSmall ? 22.0 : 26.0,
             ),
           ),
-          SizedBox(width: isMobile ? 12 : 16),
+          SizedBox(width: sizes.gapSm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -600,23 +539,19 @@ class _DashboardContentState extends State<DashboardContent> {
                 Text(
                   greeting,
                   style: GoogleFonts.poppins(
-                    fontSize: isMobile ? 14 : 16,
-                    // ignore: deprecated_member_use
+                    fontSize: isMobileSmall ? (sizes.body - 1) : sizes.body,
                     color: Colors.white.withOpacity(0.9),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                SizedBox(height: isMobile ? 2 : 4),
+                const SizedBox(height: 2),
                 Text(
                   'Dashboard',
                   style: GoogleFonts.poppins(
-                    fontSize: isMobile
-                        ? 18
-                        : isTablet
-                        ? 20
-                        : 22,
+                    fontSize: isMobileSmall ? (sizes.h2 - 6) : sizes.h2,
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
+                    height: 1.1,
                   ),
                 ),
               ],
@@ -627,21 +562,33 @@ class _DashboardContentState extends State<DashboardContent> {
     );
   }
 
-  Widget dashboardCard(
-    String title,
-    String value,
-    IconData icon,
-    List<Color> colors,
-  ) {
+  // =============================================================
+  // SUMMARY CARD
+  // =============================================================
+  Widget _dashboardCard(
+    BuildContext context, {
+    required AppSizes sizes,
+    required String title,
+    required String value,
+    required IconData icon,
+    required List<Color> colors,
+  }) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final bool isMobileSmall = device == DeviceSize.mobileSmall;
+    final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
+
+    final double pad = isMobile ? (isMobileSmall ? 10.0 : 12.0) : 16.0;
+    final double titleSize = isMobile ? (isMobileSmall ? 10.0 : 11.0) : 12.0;
+    final double valueSize = isMobile ? (isMobileSmall ? 13.0 : 14.0) : 16.0;
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(sizes.radius + 6),
         boxShadow: [
           BoxShadow(
-            // ignore: deprecated_member_use
-            color: colors.first.withOpacity(0.1),
-            blurRadius: 20,
+            color: colors.first.withOpacity(0.10),
+            blurRadius: 18,
             offset: const Offset(0, 8),
           ),
         ],
@@ -649,177 +596,67 @@ class _DashboardContentState extends State<DashboardContent> {
       child: Stack(
         children: [
           Positioned(
-            right: -20,
-            top: -20,
+            right: -18,
+            top: -18,
             child: Container(
-              width: 100,
-              height: 100,
+              width: isMobile ? 82.0 : 100.0,
+              height: isMobile ? 82.0 : 100.0,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  // ignore: deprecated_member_use
-                  colors: colors.map((c) => c.withOpacity(0.1)).toList(),
+                  colors: colors.map((c) => c.withOpacity(0.10)).toList(),
                 ),
                 shape: BoxShape.circle,
               ),
             ),
           ),
-
-          ScreenTypeLayout.builder(
-            mobile: (context) => Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(colors: colors),
-                      borderRadius: BorderRadius.circular(8),
-                      boxShadow: [
-                        BoxShadow(
-                          // ignore: deprecated_member_use
-                          color: colors.first.withOpacity(0.3),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Icon(icon, color: Colors.white, size: 18),
-                  ),
-
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: GoogleFonts.poppins(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.grey.shade600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        value,
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey.shade800,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+          Padding(
+            padding: EdgeInsets.all(pad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  padding: EdgeInsets.all(isMobileSmall ? 7.0 : 8.0),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: colors),
+                    borderRadius: BorderRadius.circular(sizes.radius),
+                    boxShadow: [
+                      BoxShadow(
+                        color: colors.first.withOpacity(0.30),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-            tablet: (context) => Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(colors: colors),
-                      borderRadius: BorderRadius.circular(10),
-                      boxShadow: [
-                        BoxShadow(
-                          // ignore: deprecated_member_use
-                          color: colors.first.withOpacity(0.3),
-                          blurRadius: 6,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Icon(icon, color: Colors.white, size: 22),
+                  child: Icon(
+                    icon,
+                    color: Colors.white,
+                    size: isMobileSmall ? 16.0 : 18.0,
                   ),
-
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.grey.shade600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        value,
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey.shade800,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  title,
+                  style: GoogleFonts.poppins(
+                    fontSize: titleSize,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.grey.shade600,
                   ),
-                ],
-              ),
-            ),
-            desktop: (context) => Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(colors: colors),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          // ignore: deprecated_member_use
-                          color: colors.first.withOpacity(0.3),
-                          blurRadius: 8,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Icon(icon, color: Colors.white, size: 24),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  value,
+                  style: GoogleFonts.poppins(
+                    fontSize: valueSize,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey.shade800,
+                    height: 1.1,
                   ),
-
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.grey.shade600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        value,
-                        style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey.shade800,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
         ],
@@ -827,92 +664,152 @@ class _DashboardContentState extends State<DashboardContent> {
     );
   }
 
-  Widget _buildEmptyChart({bool isMobile = false}) {
-    return Container(
-      height: isMobile ? 250 : 300,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.insert_chart_outlined_rounded,
-            size: isMobile ? 48 : 64,
-            color: Colors.grey.shade300,
-          ),
-          SizedBox(height: isMobile ? 12 : 16),
-          Text(
-            'Data grafik belum tersedia',
-            style: GoogleFonts.poppins(
-              fontSize: isMobile ? 14 : 16,
-              color: Colors.grey.shade600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // =============================================================
+  // EMPTY CHART
+  // =============================================================
+  Widget _buildEmptyChart(BuildContext context, {required AppSizes sizes}) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final bool isMobileSmall = device == DeviceSize.mobileSmall;
+    final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
 
-  Widget _buildChart(
-    List grafikMingguan, {
-    bool isMobile = false,
-    bool isTablet = false,
-  }) {
     return SizedBox(
-      height: isMobile ? 280 : 320,
-      child: Builder(
-        builder: (context) {
+      height: isMobileSmall ? 210.0 : (isMobile ? 230.0 : 300.0),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.insert_chart_outlined_rounded,
+              size: isMobile ? 48.0 : 64.0,
+              color: Colors.grey.shade300,
+            ),
+            SizedBox(height: sizes.gapSm),
+            Text(
+              'Data grafik belum tersedia',
+              style: GoogleFonts.poppins(
+                fontSize: sizes.body,
+                color: Colors.grey.shade600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // =============================================================
+  // CHART (ANTI OVERFLOW MOBILE SMALL)
+  // =============================================================
+  Widget _buildChart(
+    BuildContext context,
+    List grafikMingguan, {
+    required AppSizes sizes,
+  }) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final bool isMobileSmall = device == DeviceSize.mobileSmall;
+    final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
+
+    // ✅ Pastikan double (hindari error num->double)
+    final double chartH = isMobileSmall ? 240.0 : (isMobile ? 270.0 : 320.0);
+
+    return SizedBox(
+      height: chartH,
+      child: LayoutBuilder(
+        builder: (_, constraints) {
           try {
-            final maxValue = grafikMingguan.isNotEmpty
+            // ✅ force double
+            final double maxValue = grafikMingguan.isNotEmpty
                 ? grafikMingguan
-                      .map((e) => e.value ?? 0.0)
+                      .map((e) => (e.value ?? 0.0).toDouble())
                       .reduce((a, b) => a > b ? a : b)
                 : 0.0;
 
             double scaleFactor = 1.0;
             double displayMax = maxValue;
 
-            if (maxValue >= 1000) {
+            if (maxValue >= 1000.0) {
               scaleFactor = 1000.0;
-              displayMax = maxValue / 1000;
+              displayMax = maxValue / 1000.0;
             }
 
-            final backgroundMax = displayMax * 1.2;
+            final double backgroundMax = (displayMax == 0.0)
+                ? 1.0
+                : (displayMax * 1.2);
+
+            // label kiri biar ga kepotong
+            final double reservedLeft = isMobileSmall
+                ? 42.0
+                : (isMobile ? 54.0 : 70.0);
+
+            final int n = math.max(1, grafikMingguan.length);
+            final double availableW = math.max(
+              0.0,
+              constraints.maxWidth - reservedLeft - 18.0,
+            );
+            final double perBar = availableW / n;
+
+            // bar width dinamis
+            final double barWidth = (perBar * (isMobileSmall ? 0.55 : 0.45))
+                .clamp(isMobileSmall ? 9.0 : 12.0, isMobileSmall ? 16.0 : 26.0)
+                .toDouble();
+
+            final double interval = displayMax > 10.0
+                ? 2.0
+                : (displayMax > 5.0 ? 1.0 : 0.5);
+
+            final double labelFont = isMobileSmall
+                ? 8.5
+                : (isMobile ? 10.0 : 11.0);
+            final double bottomFont = isMobileSmall ? 9.5 : 12.0;
 
             return BarChart(
               BarChartData(
                 alignment: BarChartAlignment.spaceAround,
                 maxY: backgroundMax,
                 barGroups: grafikMingguan.asMap().entries.map((entry) {
+                  final double y =
+                      ((entry.value.value ?? 0.0).toDouble()) / scaleFactor;
+
                   return makeGroupData(
                     entry.key,
-                    (entry.value.value ?? 0.0) / scaleFactor,
+                    y,
                     backgroundMax,
+                    barWidth: barWidth,
+                    radius: isMobileSmall ? 8.0 : 12.0,
                   );
                 }).toList(),
                 titlesData: FlTitlesData(
                   leftTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      reservedSize: 70,
-                      interval: displayMax > 10
-                          ? 2.0
-                          : (displayMax > 5 ? 1.0 : 0.5),
-                      getTitlesWidget: (v, m) {
-                        final amount =
-                            (v * (scaleFactor == 1.0 ? 1000000 : 1000000000))
+                      reservedSize: reservedLeft,
+                      interval: interval,
+                      getTitlesWidget: (v, _) {
+                        final int amount =
+                            (v *
+                                    (scaleFactor == 1.0
+                                        ? 1000000.0
+                                        : 1000000000.0))
                                 .toInt();
+
+                        final String text = NumberFormat.currency(
+                          locale: 'id_ID',
+                          symbol: '',
+                          decimalDigits: 0,
+                        ).format(amount);
+
                         return Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Text(
-                            NumberFormat.currency(
-                              locale: 'id_ID',
-                              symbol: '',
-                              decimalDigits: 0,
-                            ).format(amount),
-                            style: GoogleFonts.poppins(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.grey.shade700,
+                          padding: const EdgeInsets.only(right: 6.0),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              text,
+                              style: GoogleFonts.poppins(
+                                fontSize: labelFont,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.grey.shade700,
+                              ),
                             ),
                           ),
                         );
@@ -922,21 +819,30 @@ class _DashboardContentState extends State<DashboardContent> {
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      getTitlesWidget: (v, m) {
-                        if (v.toInt() < grafikMingguan.length) {
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                              grafikMingguan[v.toInt()].day,
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade800,
-                              ),
-                            ),
-                          );
+                      reservedSize: isMobileSmall ? 22.0 : 28.0,
+                      getTitlesWidget: (v, _) {
+                        final int i = v.toInt();
+                        if (i < 0 || i >= grafikMingguan.length) {
+                          return const SizedBox.shrink();
                         }
-                        return const SizedBox.shrink();
+
+                        String label = (grafikMingguan[i].day ?? '').toString();
+                        // ✅ pendekin label di mobileSmall biar ga tabrakan
+                        if (isMobileSmall && label.length > 3) {
+                          label = label.substring(0, 3);
+                        }
+
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 6.0),
+                          child: Text(
+                            label,
+                            style: GoogleFonts.poppins(
+                              fontSize: bottomFont,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade800,
+                            ),
+                          ),
+                        );
                       },
                     ),
                   ),
@@ -950,31 +856,30 @@ class _DashboardContentState extends State<DashboardContent> {
                 borderData: FlBorderData(
                   show: true,
                   border: Border(
-                    bottom: BorderSide(color: Colors.grey.shade300, width: 1),
-                    left: BorderSide(color: Colors.grey.shade300, width: 1),
+                    bottom: BorderSide(color: Colors.grey.shade300, width: 1.0),
+                    left: BorderSide(color: Colors.grey.shade300, width: 1.0),
                   ),
                 ),
                 gridData: FlGridData(
                   show: true,
                   drawVerticalLine: false,
-                  horizontalInterval: displayMax > 10
-                      ? 2.0
-                      : (displayMax > 5 ? 1.0 : 0.5),
-                  getDrawingHorizontalLine: (value) {
-                    return FlLine(
-                      color: Colors.grey.shade200,
-                      strokeWidth: 1,
-                      dashArray: [5, 5],
-                    );
-                  },
+                  horizontalInterval: interval,
+                  getDrawingHorizontalLine: (_) => FlLine(
+                    color: Colors.grey.shade200,
+                    strokeWidth: 1.0,
+                    dashArray: [5, 5],
+                  ),
                 ),
               ),
             );
-          } catch (e) {
+          } catch (_) {
             return Center(
               child: Text(
                 'Error memuat grafik',
-                style: GoogleFonts.poppins(color: Colors.grey),
+                style: GoogleFonts.poppins(
+                  fontSize: sizes.body,
+                  color: Colors.grey,
+                ),
               ),
             );
           }
@@ -984,38 +889,45 @@ class _DashboardContentState extends State<DashboardContent> {
   }
 
   String _getChartUnitLabel(List grafikMingguan) {
-    final maxValue = grafikMingguan.isNotEmpty
+    final double maxValue = grafikMingguan.isNotEmpty
         ? grafikMingguan
-              .map((e) => e.value ?? 0.0)
+              .map((e) => (e.value ?? 0.0).toDouble())
               .reduce((a, b) => a > b ? a : b)
         : 0.0;
-    return maxValue >= 1000 ? "Miliar Rupiah" : "Juta Rupiah";
+
+    return maxValue >= 1000.0 ? "Miliar Rupiah" : "Juta Rupiah";
   }
 
+  // =============================================================
+  // TRANSACTIONS
+  // =============================================================
   List<Widget> _buildLatestTransactions(
     List<RecentTransaction> transactions,
     NumberFormat currencyFormatter, {
-    bool isMobile = false,
-    bool isTablet = false,
+    required AppSizes sizes,
   }) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final bool isMobileSmall = device == DeviceSize.mobileSmall;
+    final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
+
     if (transactions.isEmpty) {
       return [
         Center(
           child: Padding(
-            padding: const EdgeInsets.all(32.0),
+            padding: EdgeInsets.all(sizes.gapLg),
             child: Column(
               children: [
                 Icon(
                   Icons.receipt_long_outlined,
-                  size: 64,
+                  size: isMobile ? 56.0 : 64.0,
                   color: Colors.grey.shade300,
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: sizes.gapMd),
                 Text(
                   'Belum ada transaksi terbaru',
                   style: GoogleFonts.poppins(
                     color: Colors.grey.shade600,
-                    fontSize: 16,
+                    fontSize: sizes.body,
                   ),
                 ),
               ],
@@ -1054,38 +966,38 @@ class _DashboardContentState extends State<DashboardContent> {
       }
 
       return Container(
-        margin: EdgeInsets.only(bottom: isMobile ? 8 : 12),
+        margin: EdgeInsets.only(bottom: sizes.gapSm),
         decoration: BoxDecoration(
           color: Colors.grey.shade50,
-          borderRadius: BorderRadius.circular(isMobile ? 12 : 16),
+          borderRadius: BorderRadius.circular(sizes.radius + 2),
           border: Border.all(color: Colors.grey.shade200),
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(isMobile ? 12 : 16),
+            borderRadius: BorderRadius.circular(sizes.radius + 2),
             onTap: () {},
             child: Padding(
-              padding: EdgeInsets.all(isMobile ? 12 : 16),
+              padding: EdgeInsets.all(isMobileSmall ? 10.0 : 12.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // header row
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(10),
+                        padding: EdgeInsets.all(isMobileSmall ? 8.0 : 10.0),
                         decoration: BoxDecoration(
-                          // ignore: deprecated_member_use
                           color: statusColor.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(sizes.radius),
                         ),
                         child: Icon(
                           statusIcon,
                           color: statusColor,
-                          size: isMobile ? 16 : 20,
+                          size: isMobileSmall ? 16.0 : 20.0,
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      SizedBox(width: sizes.gapSm),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1094,39 +1006,41 @@ class _DashboardContentState extends State<DashboardContent> {
                               transaction.orderId ?? 'Order ID tidak tersedia',
                               style: GoogleFonts.poppins(
                                 fontWeight: FontWeight.w600,
-                                fontSize: isMobile ? 12 : 14,
+                                fontSize: isMobileSmall ? 12.0 : 13.0,
                                 color: Colors.grey.shade800,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            SizedBox(height: isMobile ? 1 : 2),
-                            if (transaction.createdAt != null)
+                            if (transaction.createdAt != null) ...[
+                              const SizedBox(height: 2),
                               Text(
                                 DateFormat(
                                   'dd MMM yyyy, HH:mm',
                                   'id_ID',
                                 ).format(transaction.createdAt!.toLocal()),
                                 style: GoogleFonts.poppins(
-                                  fontSize: isMobile ? 10 : 11,
+                                  fontSize: isMobileSmall ? 9.5 : 10.5,
                                   color: Colors.grey.shade600,
                                 ),
                               ),
+                            ],
                           ],
                         ),
                       ),
                       Container(
                         padding: EdgeInsets.symmetric(
-                          horizontal: isMobile ? 8 : 12,
-                          vertical: isMobile ? 4 : 6,
+                          horizontal: isMobileSmall ? 8.0 : 10.0,
+                          vertical: 4.0,
                         ),
                         decoration: BoxDecoration(
-                          // ignore: deprecated_member_use
                           color: statusColor.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
                           _getStatusText(transaction.status),
                           style: GoogleFonts.poppins(
-                            fontSize: isMobile ? 10 : 11,
+                            fontSize: isMobileSmall ? 10.0 : 11.0,
                             color: statusColor,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1135,14 +1049,15 @@ class _DashboardContentState extends State<DashboardContent> {
                     ],
                   ),
 
+                  // event/location
                   if (transaction.event?.name != null ||
                       transaction.location != null) ...[
-                    SizedBox(height: isMobile ? 8 : 12),
+                    SizedBox(height: sizes.gapSm),
                     Container(
-                      padding: EdgeInsets.all(isMobile ? 8 : 12),
+                      padding: EdgeInsets.all(isMobileSmall ? 8.0 : 10.0),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(isMobile ? 8 : 10),
+                        borderRadius: BorderRadius.circular(sizes.radius),
                       ),
                       child: Column(
                         children: [
@@ -1151,17 +1066,17 @@ class _DashboardContentState extends State<DashboardContent> {
                               children: [
                                 Icon(
                                   Icons.event_rounded,
-                                  size: isMobile ? 14 : 16,
+                                  size: 16,
                                   color: Colors.orange.shade600,
                                 ),
-                                SizedBox(width: isMobile ? 6 : 8),
+                                SizedBox(width: sizes.gapSm),
                                 Expanded(
                                   child: Text(
-                                    transaction.event!.name!.isNotEmpty
+                                    (transaction.event!.name ?? '').isNotEmpty
                                         ? transaction.event!.name!
                                         : 'Event tidak ditemukan',
                                     style: GoogleFonts.poppins(
-                                      fontSize: isMobile ? 11 : 12,
+                                      fontSize: isMobileSmall ? 10.5 : 11.5,
                                       color: Colors.grey.shade700,
                                     ),
                                     maxLines: 1,
@@ -1170,25 +1085,23 @@ class _DashboardContentState extends State<DashboardContent> {
                                 ),
                               ],
                             ),
-                          if (transaction.event?.name != null &&
-                              transaction.location != null)
-                            SizedBox(height: isMobile ? 6 : 8),
-                          if (transaction.location != null)
+                          if (transaction.location != null) ...[
+                            SizedBox(height: sizes.gapSm),
                             Row(
                               children: [
                                 Icon(
                                   Icons.location_on_rounded,
-                                  size: isMobile ? 14 : 16,
+                                  size: 16,
                                   color: Colors.red.shade400,
                                 ),
-                                SizedBox(width: isMobile ? 6 : 8),
+                                SizedBox(width: sizes.gapSm),
                                 Expanded(
                                   child: Text(
-                                    transaction.location!.isNotEmpty
+                                    (transaction.location ?? '').isNotEmpty
                                         ? transaction.location!
                                         : 'Lokasi tidak ditemukan',
                                     style: GoogleFonts.poppins(
-                                      fontSize: isMobile ? 11 : 12,
+                                      fontSize: isMobileSmall ? 10.5 : 11.5,
                                       color: Colors.grey.shade700,
                                     ),
                                     maxLines: 1,
@@ -1197,100 +1110,41 @@ class _DashboardContentState extends State<DashboardContent> {
                                 ),
                               ],
                             ),
-                          // Customer info section
-                          if (transaction.customerName != null ||
-                              transaction.customerPhone != null) ...[
-                            if (transaction.event?.name != null ||
-                                transaction.location != null)
-                              SizedBox(height: isMobile ? 6 : 8),
-                            if (transaction.customerName != null)
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.person_rounded,
-                                    size: isMobile ? 14 : 16,
-                                    color: Colors.blue.shade600,
-                                  ),
-                                  SizedBox(width: isMobile ? 6 : 8),
-                                  Expanded(
-                                    child: Text(
-                                      transaction.customerName!.isNotEmpty
-                                          ? transaction.customerName!
-                                          : 'Customer tidak ditemukan',
-                                      style: GoogleFonts.poppins(
-                                        fontSize: isMobile ? 11 : 12,
-                                        color: Colors.grey.shade700,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            if (transaction.customerName != null &&
-                                transaction.customerPhone != null)
-                              SizedBox(height: isMobile ? 4 : 6),
-                            if (transaction.customerPhone != null)
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.phone_rounded,
-                                    size: isMobile ? 14 : 16,
-                                    color: Colors.green.shade600,
-                                  ),
-                                  SizedBox(width: isMobile ? 6 : 8),
-                                  Expanded(
-                                    child: Text(
-                                      transaction.customerPhone!.isNotEmpty
-                                          ? transaction.customerPhone!
-                                          : 'No HP tidak tersedia',
-                                      style: GoogleFonts.poppins(
-                                        fontSize: isMobile ? 11 : 12,
-                                        color: Colors.grey.shade700,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
                           ],
                         ],
                       ),
                     ),
                   ],
 
-                  SizedBox(height: isMobile ? 8 : 12),
+                  SizedBox(height: sizes.gapSm),
 
+                  // footer row
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Flexible(
+                      Expanded(
                         child: Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isMobile ? 8 : 12,
-                            vertical: isMobile ? 4 : 6,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10.0,
+                            vertical: 6.0,
                           ),
                           decoration: BoxDecoration(
                             color: Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(
-                              isMobile ? 6 : 8,
-                            ),
+                            borderRadius: BorderRadius.circular(sizes.radius),
                           ),
                           child: Row(
-                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
                                 Icons.confirmation_number_rounded,
-                                size: isMobile ? 14 : 16,
+                                size: 16,
                                 color: Colors.blue.shade700,
                               ),
-                              SizedBox(width: isMobile ? 4 : 6),
-                              Flexible(
+                              const SizedBox(width: 6),
+                              Expanded(
                                 child: Text(
-                                  '${transaction.ticketQuantity ?? 0} Tiket${transaction.companionQuantity != null && transaction.companionQuantity! > 0 ? ' +${transaction.companionQuantity} Pendamping' : ''}',
+                                  '${transaction.ticketQuantity ?? 0} Tiket'
+                                  '${(transaction.companionQuantity ?? 0) > 0 ? ' +${transaction.companionQuantity} Pendamping' : ''}',
                                   style: GoogleFonts.poppins(
-                                    fontSize: isMobile ? 11 : 12,
+                                    fontSize: isMobileSmall ? 10.5 : 11.5,
                                     color: Colors.blue.shade700,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -1301,7 +1155,7 @@ class _DashboardContentState extends State<DashboardContent> {
                           ),
                         ),
                       ),
-                      SizedBox(width: isMobile ? 6 : 8),
+                      SizedBox(width: sizes.gapSm),
                       Flexible(
                         child: Text(
                           transaction.totalAmount != null
@@ -1311,7 +1165,7 @@ class _DashboardContentState extends State<DashboardContent> {
                               : 'Total tidak tersedia',
                           style: GoogleFonts.poppins(
                             fontWeight: FontWeight.bold,
-                            fontSize: isMobile ? 14 : 16,
+                            fontSize: isMobileSmall ? 13.0 : 14.0,
                             color: Colors.green.shade700,
                           ),
                           overflow: TextOverflow.ellipsis,
@@ -1349,7 +1203,16 @@ class _DashboardContentState extends State<DashboardContent> {
     }
   }
 
-  BarChartGroupData makeGroupData(int x, double y, double backgroundMax) {
+  // =============================================================
+  // BAR GROUP
+  // =============================================================
+  BarChartGroupData makeGroupData(
+    int x,
+    double y,
+    double backgroundMax, {
+    required double barWidth,
+    required double radius,
+  }) {
     return BarChartGroupData(
       x: x,
       barRods: [
@@ -1365,12 +1228,12 @@ class _DashboardContentState extends State<DashboardContent> {
             end: Alignment.topCenter,
             stops: const [0.0, 0.7, 1.0],
           ),
-          width: 32,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(12),
-            topRight: Radius.circular(12),
+          width: barWidth,
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(radius),
+            topRight: Radius.circular(radius),
           ),
-          borderSide: BorderSide(color: Colors.orange.shade700, width: 2),
+          borderSide: BorderSide(color: Colors.orange.shade700, width: 2.0),
           backDrawRodData: BackgroundBarChartRodData(
             show: true,
             toY: backgroundMax,

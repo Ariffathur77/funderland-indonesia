@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -22,32 +23,18 @@ import 'package:funderland_indonesia/screens/content/transaksi/sales_detail_scre
 import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:shimmer/shimmer.dart';
 
-/// ===============================================================
-/// ✅ TIMEZONE FIX (Asia/Jakarta / WIB)
-/// ===============================================================
-/// Catatan penting:
-/// - Tanpa package timezone, kita tidak bisa “convert timezone” secara robust
-///   untuk semua kasus (DST, dll). Tapi Indonesia (Asia/Jakarta) offsetnya stabil
-///   WIB = UTC+7, jadi aman pakai offset +7.
-/// - Banyak backend kirim waktu UTC (Z) atau epoch UTC.
-/// - Kalau DateTime yang kamu dapat sudah local, kita biarkan.
-/// - Kalau DateTime UTC, kita ubah jadi WIB.
-/// ===============================================================
+// ==========================
+// WIB HELPERS
+// ==========================
 DateTime toWib(DateTime dt) {
   if (dt.isUtc) {
     return dt.toLocal().add(const Duration(hours: 0)).toWibAssumeLocal();
   }
-  // bila dt dianggap local, kita asumsikan itu local device (bisa bukan WIB).
-  // Untuk memaksa WIB, kita geser ke WIB secara fixed:
   return dt.toWibAssumeLocal();
 }
 
-/// Mengubah DateTime "local device" -> WIB (fixed UTC+7) tanpa plugin timezone.
-/// Jika device timezone bukan WIB, hasil jamnya akan mengikuti konversi fixed UTC+7
-/// berdasarkan UTC moment.
 extension _WibExt on DateTime {
   DateTime toWibAssumeLocal() {
-    // Konversi moment ke UTC, lalu tambah 7 jam => WIB
     final utc = isUtc ? this : toUtc();
     return utc.add(const Duration(hours: 7));
   }
@@ -60,6 +47,9 @@ final DateFormat _fmtExportNowWib = DateFormat('dd MMMM yyyy, HH:mm', 'id_ID');
 final DateFormat _fmtExportFileNameWib = DateFormat('yyyyMMdd_HHmm', 'id_ID');
 final DateFormat _fmtDateTimeShortWib = DateFormat('dd/MM/yyyy HH:mm', 'id_ID');
 
+// ==========================
+// SEARCH FIELD (RESPONSIVE)
+// ==========================
 class _SearchField extends StatelessWidget {
   final TextEditingController controller;
   final Function(String) onSearchChanged;
@@ -74,6 +64,36 @@ class _SearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    AppSizes.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final hintSize = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 12.5,
+      DeviceSize.tablet => 13.0,
+      DeviceSize.desktop => 13.0,
+    };
+
+    final textSize = switch (device) {
+      DeviceSize.mobileSmall => 13.0,
+      DeviceSize.mobile => 13.5,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.desktop => 14.0,
+    };
+
+    final vPad = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 13.0,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.desktop => 14.0,
+    };
+
+    final radius = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 12.0,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.desktop => 14.0,
+    };
 
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: controller,
@@ -87,30 +107,30 @@ class _SearchField extends StatelessWidget {
           decoration: InputDecoration(
             hintText: 'Cari kasir, telepon, atau event...',
             hintStyle: GoogleFonts.poppins(
-              fontSize: 13,
+              fontSize: hintSize,
               color: Colors.grey.shade500,
             ),
             prefixIcon: Icon(Icons.search, color: Colors.grey.shade600),
             filled: true,
             fillColor: Colors.white,
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(radius),
               borderSide: BorderSide(color: Colors.grey.shade200),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(radius),
               borderSide: BorderSide(color: Colors.grey.shade200),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(radius),
               borderSide: BorderSide(
                 color: theme.colorScheme.primary.withOpacity(0.35),
                 width: 1.5,
               ),
             ),
-            contentPadding: const EdgeInsets.symmetric(
+            contentPadding: EdgeInsets.symmetric(
               horizontal: 12,
-              vertical: 14,
+              vertical: vPad,
             ),
             suffixIcon: isLoading
                 ? Padding(
@@ -137,13 +157,19 @@ class _SearchField extends StatelessWidget {
           onChanged: onSearchChanged,
           enabled: true,
           autofocus: false,
-          style: GoogleFonts.poppins(fontSize: 14),
+          style: GoogleFonts.poppins(
+            fontSize: textSize,
+            color: Colors.grey.shade800,
+          ),
         );
       },
     );
   }
 }
 
+// ==========================
+// MAIN PAGE
+// ==========================
 class RiwayatPenjualanContent extends StatefulWidget {
   const RiwayatPenjualanContent({super.key});
 
@@ -186,6 +212,11 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   bool _isPaid(String status) {
     final s = status.toLowerCase();
     return s == 'lunas' || s == 'paid' || s == 'sudah bayar';
+  }
+
+  bool _isDesktopLike(BuildContext context) {
+    final device = ResponsiveHelper.deviceSize(context);
+    return device == DeviceSize.desktop || device == DeviceSize.tablet;
   }
 
   void _applyFilters() {
@@ -260,7 +291,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         int cmp;
         switch (columnIndex) {
           case 0:
-            // ✅ sort pakai WIB
             cmp = toWib(a.transactionDate).compareTo(toWib(b.transactionDate));
             break;
           case 1:
@@ -287,6 +317,26 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final horizontalPad = switch (device) {
+      DeviceSize.mobileSmall => 14.0,
+      DeviceSize.mobile => 16.0,
+      DeviceSize.tablet => 24.0,
+      DeviceSize.desktop => 36.0,
+    };
+
+    final verticalPad = switch (device) {
+      DeviceSize.mobileSmall => 14.0,
+      DeviceSize.mobile => 16.0,
+      DeviceSize.tablet => 16.0,
+      DeviceSize.desktop => 18.0,
+    };
+
+    final padding = EdgeInsets.symmetric(
+      vertical: verticalPad,
+      horizontal: horizontalPad,
+    );
 
     return BlocListener<SalesHistoryBloc, SalesHistoryState>(
       listener: (context, state) {
@@ -302,20 +352,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
       child: BlocBuilder<SalesHistoryBloc, SalesHistoryState>(
         builder: (context, state) {
           if (state is SalesHistoryLoading) {
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final bool isDesktop = constraints.maxWidth > 900;
-                return isDesktop
-                    ? _buildDesktopLoadingState()
-                    : _buildMobileLoadingState();
-              },
-            );
+            return _isDesktopLike(context)
+                ? _buildDesktopLoadingState(context)
+                : _buildMobileLoadingState(context);
           }
 
           if (state is SalesHistoryLoaded) {
             transactions = List.of(state.transactions);
-
-            // ✅ sort default: terbaru dulu pakai WIB
             transactions.sort(
               (a, b) =>
                   toWib(b.transactionDate).compareTo(toWib(a.transactionDate)),
@@ -323,65 +366,54 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
             filteredTransactions = List.from(transactions);
           }
 
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final bool isDesktop = constraints.maxWidth > 900;
+          final isDesktop = _isDesktopLike(context);
 
-              final padding = EdgeInsets.symmetric(
-                vertical: isDesktop ? 14 : 18,
-                horizontal: isDesktop ? 36 : 18,
-              );
-
-              return Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      theme.colorScheme.primary.withOpacity(0.06),
-                      Colors.white,
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+          return Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  theme.colorScheme.primary.withOpacity(0.06),
+                  Colors.white,
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: padding,
+                  child: isDesktop
+                      ? _buildHeaderDesktop(context)
+                      : _buildHeaderMobile(context),
                 ),
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: padding,
-                      child: isDesktop
-                          ? _buildHeaderDesktop(context)
-                          : _buildHeaderMobile(context),
-                    ),
-                    Expanded(
-                      child: RefreshIndicator(
-                        onRefresh: () async {
-                          _loadTransactionsWithFilters(
-                            searchQuery: searchQuery.isEmpty
-                                ? null
-                                : searchQuery,
-                            dateRange: selectedDateRange,
-                          );
-                        },
-                        child: SingleChildScrollView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: EdgeInsets.only(
-                            left: padding.left,
-                            right: padding.right,
-                            bottom: 24,
-                          ),
-                          child: Column(
-                            children: [
-                              _buildToolbarCard(isDesktop: isDesktop),
-                              const SizedBox(height: 14),
-                              _buildMainCard(isDesktop: isDesktop),
-                            ],
-                          ),
-                        ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () async {
+                      _loadTransactionsWithFilters(
+                        searchQuery: searchQuery.isEmpty ? null : searchQuery,
+                        dateRange: selectedDateRange,
+                      );
+                    },
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.only(
+                        left: padding.left,
+                        right: padding.right,
+                        bottom: 24,
+                      ),
+                      child: Column(
+                        children: [
+                          _buildToolbarCard(isDesktop: isDesktop),
+                          const SizedBox(height: 14),
+                          _buildMainCard(isDesktop: isDesktop),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              );
-            },
+              ],
+            ),
           );
         },
       ),
@@ -391,9 +423,21 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   // ==========================
   // HEADER
   // ==========================
-
   Widget _buildHeaderDesktop(BuildContext context) {
     final theme = Theme.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final titleSize = switch (device) {
+      DeviceSize.tablet => 22.0,
+      DeviceSize.desktop => 26.0,
+      _ => 24.0,
+    };
+
+    final subtitleSize = switch (device) {
+      DeviceSize.tablet => 12.5,
+      DeviceSize.desktop => 13.0,
+      _ => 13.0,
+    };
 
     return Row(
       children: [
@@ -404,7 +448,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
               Text(
                 'Histori Penjualan',
                 style: GoogleFonts.poppins(
-                  fontSize: 26,
+                  fontSize: titleSize,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.2,
                 ),
@@ -413,14 +457,14 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
               Text(
                 'Pantau transaksi, filter periode, cari data, dan export laporan.',
                 style: GoogleFonts.poppins(
-                  fontSize: 13,
+                  fontSize: subtitleSize,
                   color: Colors.grey.shade600,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 12),
         _ExportButton(onTap: () => _showExportDialog(context)),
         const SizedBox(width: 10),
         Container(
@@ -461,6 +505,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
 
   Widget _buildHeaderMobile(BuildContext context) {
     final theme = Theme.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final titleSize = switch (device) {
+      DeviceSize.mobileSmall => 18.0,
+      DeviceSize.mobile => 20.0,
+      _ => 20.0,
+    };
 
     return Row(
       children: [
@@ -468,7 +519,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
           child: Text(
             'Histori Penjualan',
             style: GoogleFonts.poppins(
-              fontSize: 24,
+              fontSize: titleSize,
               fontWeight: FontWeight.w700,
               letterSpacing: -0.2,
             ),
@@ -487,18 +538,31 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   // ==========================
-  // TOOLBAR (range + search + reset)
+  // TOOLBAR
   // ==========================
-
   Widget _buildToolbarCard({required bool isDesktop}) {
     Theme.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final pad = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 12.0,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.desktop => 14.0,
+    };
 
     final rangeText = selectedDateRange == null
         ? 'Semua periode'
         : '${_fmtDateOnlyWib.format(toWib(selectedDateRange!.start))}  —  ${_fmtDateOnlyWib.format(toWib(selectedDateRange!.end))}';
 
+    final searchWidth = switch (device) {
+      DeviceSize.tablet => 320.0,
+      DeviceSize.desktop => 380.0,
+      _ => double.infinity,
+    };
+
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(pad),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -517,7 +581,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                 Expanded(child: _buildRangePickerTile(rangeText)),
                 const SizedBox(width: 12),
                 SizedBox(
-                  width: 380,
+                  width: searchWidth,
                   child: _SearchField(
                     controller: _searchController,
                     onSearchChanged: _searchTransactions,
@@ -571,6 +635,28 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
 
   Widget _buildRangePickerTile(String rangeText) {
     final theme = Theme.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final titleSize = switch (device) {
+      DeviceSize.mobileSmall => 11.5,
+      DeviceSize.mobile => 12.0,
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 12.0,
+    };
+
+    final valueSize = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 12.5,
+      DeviceSize.tablet => 13.0,
+      DeviceSize.desktop => 13.0,
+    };
+
+    final padV = switch (device) {
+      DeviceSize.mobileSmall => 10.0,
+      DeviceSize.mobile => 11.0,
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 12.0,
+    };
 
     return InkWell(
       borderRadius: BorderRadius.circular(14),
@@ -600,7 +686,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         if (!mounted) return;
 
         if (picked != null) {
-          // ✅ simpan range apa adanya, tapi tampilan kita format WIB
           setState(() => selectedDateRange = picked);
           _loadTransactionsWithFilters(
             searchQuery: searchQuery.isEmpty ? null : searchQuery,
@@ -609,7 +694,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         }
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: EdgeInsets.symmetric(horizontal: 14, vertical: padV),
         decoration: BoxDecoration(
           color: theme.colorScheme.primary.withOpacity(0.06),
           borderRadius: BorderRadius.circular(14),
@@ -632,7 +717,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                   Text(
                     'Periode',
                     style: GoogleFonts.poppins(
-                      fontSize: 12,
+                      fontSize: titleSize,
                       color: Colors.grey.shade700,
                       fontWeight: FontWeight.w600,
                     ),
@@ -641,7 +726,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                   Text(
                     rangeText,
                     style: GoogleFonts.poppins(
-                      fontSize: 13,
+                      fontSize: valueSize,
                       fontWeight: FontWeight.w600,
                     ),
                     overflow: TextOverflow.ellipsis,
@@ -658,10 +743,32 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   // ==========================
-  // MAIN CARD (Daftar Transaksi)
+  // MAIN CARD
   // ==========================
-
   Widget _buildMainCard({required bool isDesktop}) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final headerPad = switch (device) {
+      DeviceSize.mobileSmall => const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      DeviceSize.mobile => const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      DeviceSize.tablet => const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      DeviceSize.desktop => const EdgeInsets.fromLTRB(16, 14, 16, 14),
+    };
+
+    final titleSize = switch (device) {
+      DeviceSize.mobileSmall => 12.5,
+      DeviceSize.mobile => 13.0,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.desktop => 14.0,
+    };
+
+    final countSize = switch (device) {
+      DeviceSize.mobileSmall => 11.0,
+      DeviceSize.mobile => 11.5,
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 12.0,
+    };
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -679,7 +786,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            padding: headerPad,
             decoration: BoxDecoration(
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(18),
@@ -699,7 +806,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                     'Daftar Transaksi',
                     style: GoogleFonts.poppins(
                       fontWeight: FontWeight.w700,
-                      fontSize: 14,
+                      fontSize: titleSize,
                     ),
                   ),
                 ),
@@ -716,7 +823,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                   child: Text(
                     '${filteredTransactions.length} data',
                     style: GoogleFonts.poppins(
-                      fontSize: 12,
+                      fontSize: countSize,
                       fontWeight: FontWeight.w600,
                       color: Colors.grey.shade700,
                     ),
@@ -737,13 +844,21 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   Widget _buildMobileList(List<Transaction> txs) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final pad = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 14.0,
+      _ => 14.0,
+    };
+
     return Padding(
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(pad),
       child: Column(
         children: txs
             .map(
               (t) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.only(bottom: 10),
                 child: _TransactionCard(transaction: t),
               ),
             )
@@ -754,24 +869,44 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
 
   Widget _buildEmptyElegant() {
     final theme = Theme.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final iconBox = switch (device) {
+      DeviceSize.mobileSmall => 72.0,
+      DeviceSize.mobile => 78.0,
+      DeviceSize.tablet => 86.0,
+      DeviceSize.desktop => 86.0,
+    };
+
+    final titleSize = switch (device) {
+      DeviceSize.mobileSmall => 14.5,
+      DeviceSize.mobile => 15.5,
+      _ => 16.0,
+    };
+
+    final subtitleSize = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 12.5,
+      _ => 13.0,
+    };
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 18),
+      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 18),
       child: Column(
         children: [
           Container(
-            width: 86,
-            height: 86,
+            width: iconBox,
+            height: iconBox,
             decoration: BoxDecoration(
               color: theme.colorScheme.primary.withOpacity(0.07),
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(22),
               border: Border.all(
                 color: theme.colorScheme.primary.withOpacity(0.12),
               ),
             ),
             child: Icon(
               Icons.inbox_outlined,
-              size: 38,
+              size: iconBox * 0.44,
               color: theme.colorScheme.primary,
             ),
           ),
@@ -779,7 +914,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
           Text(
             'Belum ada transaksi',
             style: GoogleFonts.poppins(
-              fontSize: 16,
+              fontSize: titleSize,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -787,7 +922,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
           Text(
             'Coba ubah periode atau kata kunci pencarian.',
             style: GoogleFonts.poppins(
-              fontSize: 13,
+              fontSize: subtitleSize,
               color: Colors.grey.shade600,
             ),
             textAlign: TextAlign.center,
@@ -798,15 +933,41 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   // ==========================
-  // ✅ DESKTOP TABLE (CUSTOM mirip screenshot) + WIB time
+  // DESKTOP/TABLET TABLE
   // ==========================
-
   Widget _buildDesktopTableLikeScreenshot(List<Transaction> txs) {
     final currency = NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
       decimalDigits: 0,
     );
+
+    final device = ResponsiveHelper.deviceSize(context);
+
+    // padding & font agar table tidak "besar banget" di tablet dan tetap lega di desktop
+    final cellHPad = switch (device) {
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 14.0,
+      _ => 14.0,
+    };
+
+    final cellVPad = switch (device) {
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 14.0,
+      _ => 14.0,
+    };
+
+    final headerSize = switch (device) {
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 12.5,
+      _ => 12.5,
+    };
+
+    final cellSize = switch (device) {
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 12.5,
+      _ => 12.5,
+    };
 
     // ratio kolom mirip screenshot
     const wDate = 2.2;
@@ -824,15 +985,20 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
       return Expanded(
         flex: flex,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          padding: EdgeInsets.symmetric(
+            horizontal: cellHPad,
+            vertical: cellVPad,
+          ),
           alignment: align,
           decoration: BoxDecoration(
             color: highlight ? Colors.grey.shade50 : Colors.transparent,
           ),
           child: Text(
             text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: GoogleFonts.poppins(
-              fontSize: 12.5,
+              fontSize: headerSize,
               fontWeight: FontWeight.w700,
               color: Colors.grey.shade800,
             ),
@@ -907,11 +1073,17 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                         _cell(
                           _fmtDateTimeWib.format(wibDate),
                           flex: (wDate * 10).toInt(),
+                          hPad: cellHPad,
+                          vPad: cellVPad,
+                          fontSize: cellSize,
                         ),
                         _cell(
                           t.cashierName ?? '-',
                           flex: (wCashier * 10).toInt(),
                           highlight: true,
+                          hPad: cellHPad,
+                          vPad: cellVPad,
+                          fontSize: cellSize,
                         ),
                         _cell(
                           currency.format(total),
@@ -919,13 +1091,16 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                           align: Alignment.centerRight,
                           bold: true,
                           strike: !paid,
+                          hPad: cellHPad,
+                          vPad: cellVPad,
+                          fontSize: cellSize,
                         ),
                         Expanded(
                           flex: (wStatus * 10).toInt(),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: cellHPad,
+                              vertical: (cellVPad - 2).clamp(10, 14),
                             ),
                             alignment: Alignment.centerLeft,
                             child: _StatusBadge(status: t.paymentStatus),
@@ -934,7 +1109,9 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                         Expanded(
                           flex: (wAction * 10).toInt(),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            padding: EdgeInsets.symmetric(
+                              vertical: cellVPad - 2,
+                            ),
                             alignment: Alignment.center,
                             child: Icon(
                               Icons.remove_red_eye_outlined,
@@ -963,11 +1140,14 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     bool bold = false,
     bool strike = false,
     bool highlight = false,
+    double hPad = 14,
+    double vPad = 14,
+    double fontSize = 12.5,
   }) {
     return Expanded(
       flex: flex,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
         alignment: align,
         decoration: BoxDecoration(
           color: highlight ? Colors.grey.shade50 : Colors.transparent,
@@ -977,7 +1157,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: GoogleFonts.poppins(
-            fontSize: 12.5,
+            fontSize: fontSize,
             fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
             color: Colors.grey.shade900,
             decoration: strike ? TextDecoration.lineThrough : null,
@@ -992,7 +1172,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   // ==========================
   // EXPORT DIALOG + EXPORT
   // ==========================
-
   void _showExportDialog(BuildContext context) {
     showDialog(
       context: context,
@@ -1227,15 +1406,34 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   // ==========================
-  // LOADING STATES
+  // LOADING STATES (RESPONSIVE)
   // ==========================
+  Widget _buildDesktopLoadingState(BuildContext context) {
+    final device = ResponsiveHelper.deviceSize(context);
 
-  Widget _buildDesktopLoadingState() {
+    final outerPad = switch (device) {
+      DeviceSize.tablet => 18.0,
+      DeviceSize.desktop => 24.0,
+      _ => 24.0,
+    };
+
+    final rowVPad = switch (device) {
+      DeviceSize.tablet => 9.0,
+      DeviceSize.desktop => 10.0,
+      _ => 10.0,
+    };
+
+    final barH = switch (device) {
+      DeviceSize.tablet => 13.0,
+      DeviceSize.desktop => 14.0,
+      _ => 14.0,
+    };
+
     return Shimmer.fromColors(
       baseColor: ShimmerWidgets.baseColor,
       highlightColor: ShimmerWidgets.highlightColor,
       child: Padding(
-        padding: const EdgeInsets.all(24.0),
+        padding: EdgeInsets.all(outerPad),
         child: Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -1247,13 +1445,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
             children: List.generate(
               8,
               (i) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                padding: EdgeInsets.symmetric(vertical: rowVPad),
                 child: Row(
                   children: [
                     Expanded(
                       flex: 2,
                       child: Container(
-                        height: 14,
+                        height: barH,
                         decoration: BoxDecoration(
                           color: Colors.grey.shade200,
                           borderRadius: BorderRadius.circular(6),
@@ -1264,7 +1462,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                     Expanded(
                       flex: 2,
                       child: Container(
-                        height: 14,
+                        height: barH,
                         decoration: BoxDecoration(
                           color: Colors.grey.shade200,
                           borderRadius: BorderRadius.circular(6),
@@ -1275,7 +1473,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                     Expanded(
                       flex: 2,
                       child: Container(
-                        height: 14,
+                        height: barH,
                         decoration: BoxDecoration(
                           color: Colors.grey.shade200,
                           borderRadius: BorderRadius.circular(6),
@@ -1286,7 +1484,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                     Expanded(
                       flex: 1,
                       child: Container(
-                        height: 14,
+                        height: barH,
                         decoration: BoxDecoration(
                           color: Colors.grey.shade200,
                           borderRadius: BorderRadius.circular(6),
@@ -1303,9 +1501,23 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     );
   }
 
-  Widget _buildMobileLoadingState() {
+  Widget _buildMobileLoadingState(BuildContext context) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final pad = switch (device) {
+      DeviceSize.mobileSmall => 14.0,
+      DeviceSize.mobile => 16.0,
+      _ => 18.0,
+    };
+
+    final itemH = switch (device) {
+      DeviceSize.mobileSmall => 78.0,
+      DeviceSize.mobile => 84.0,
+      _ => 88.0,
+    };
+
     return ListView.separated(
-      padding: const EdgeInsets.all(18.0),
+      padding: EdgeInsets.all(pad),
       physics: const AlwaysScrollableScrollPhysics(),
       itemCount: 6,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
@@ -1314,7 +1526,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
           baseColor: ShimmerWidgets.baseColor,
           highlightColor: ShimmerWidgets.highlightColor,
           child: Container(
-            height: 88,
+            height: itemH,
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(16),
@@ -1371,7 +1583,6 @@ class _HoverRowState extends State<_HoverRow> {
 // ==========================
 // Small UI components
 // ==========================
-
 class _ExportButton extends StatelessWidget {
   final VoidCallback onTap;
   const _ExportButton({required this.onTap});
@@ -1379,18 +1590,40 @@ class _ExportButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final padH = switch (device) {
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 14.0,
+      _ => 14.0,
+    };
+
+    final padV = switch (device) {
+      DeviceSize.tablet => 11.0,
+      DeviceSize.desktop => 12.0,
+      _ => 12.0,
+    };
+
+    final textSize = switch (device) {
+      DeviceSize.tablet => 12.5,
+      DeviceSize.desktop => 13.0,
+      _ => 13.0,
+    };
 
     return ElevatedButton.icon(
       onPressed: onTap,
       icon: const Icon(Icons.download_for_offline_outlined, size: 18),
       label: Text(
         'Export',
-        style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+        style: GoogleFonts.poppins(
+          fontWeight: FontWeight.w700,
+          fontSize: textSize,
+        ),
       ),
       style: ElevatedButton.styleFrom(
         backgroundColor: theme.colorScheme.primary,
         foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         elevation: 0,
       ),
@@ -1411,15 +1644,41 @@ class _MiniActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final padH = switch (device) {
+      DeviceSize.mobileSmall => 10.0,
+      DeviceSize.mobile => 10.0,
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 12.0,
+    };
+
+    final padV = switch (device) {
+      DeviceSize.mobileSmall => 10.0,
+      DeviceSize.mobile => 10.0,
+      DeviceSize.tablet => 12.0,
+      DeviceSize.desktop => 12.0,
+    };
+
+    final textSize = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 12.0,
+      DeviceSize.tablet => 12.5,
+      DeviceSize.desktop => 12.5,
+    };
+
     return OutlinedButton.icon(
       onPressed: onTap,
       icon: Icon(icon, size: 18),
       label: Text(
         label,
-        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+        style: GoogleFonts.poppins(
+          fontWeight: FontWeight.w600,
+          fontSize: textSize,
+        ),
       ),
       style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         side: BorderSide(color: Colors.grey.shade200),
       ),
@@ -1442,6 +1701,7 @@ class _TransactionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
 
     final currencyFormatter = NumberFormat.currency(
       locale: 'id_ID',
@@ -1451,6 +1711,36 @@ class _TransactionCard extends StatelessWidget {
 
     final paid = _isPaid(transaction.paymentStatus);
     final wibDate = toWib(transaction.transactionDate);
+
+    final cardPad = switch (device) {
+      DeviceSize.mobileSmall => const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      DeviceSize.mobile => const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      _ => const EdgeInsets.fromLTRB(14, 12, 12, 12),
+    };
+
+    final nameSize = switch (device) {
+      DeviceSize.mobileSmall => 13.5,
+      DeviceSize.mobile => 14.0,
+      _ => 14.5,
+    };
+
+    final dateSize = switch (device) {
+      DeviceSize.mobileSmall => 11.5,
+      DeviceSize.mobile => 12.0,
+      _ => 12.2,
+    };
+
+    final totalSize = switch (device) {
+      DeviceSize.mobileSmall => 13.8,
+      DeviceSize.mobile => 14.2,
+      _ => 15.0,
+    };
+
+    final accentH = switch (device) {
+      DeviceSize.mobileSmall => 78.0,
+      DeviceSize.mobile => 86.0,
+      _ => 92.0,
+    };
 
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -1483,7 +1773,7 @@ class _TransactionCard extends StatelessWidget {
             // accent bar
             Container(
               width: 6,
-              height: 92,
+              height: accentH,
               decoration: BoxDecoration(
                 color: paid ? const Color(0xFF2E7D32) : const Color(0xFFEF6C00),
                 borderRadius: const BorderRadius.horizontal(
@@ -1493,7 +1783,7 @@ class _TransactionCard extends StatelessWidget {
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                padding: cardPad,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1503,7 +1793,7 @@ class _TransactionCard extends StatelessWidget {
                           child: Text(
                             transaction.cashierName ?? '-',
                             style: GoogleFonts.poppins(
-                              fontSize: 14.5,
+                              fontSize: nameSize,
                               fontWeight: FontWeight.w700,
                             ),
                             overflow: TextOverflow.ellipsis,
@@ -1513,15 +1803,15 @@ class _TransactionCard extends StatelessWidget {
                         _StatusBadge(status: transaction.paymentStatus),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Text(
                       _fmtDateTimeWib.format(wibDate),
                       style: GoogleFonts.poppins(
-                        fontSize: 12.2,
+                        fontSize: dateSize,
                         color: Colors.grey.shade600,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Icon(
@@ -1536,7 +1826,7 @@ class _TransactionCard extends StatelessWidget {
                               transaction.grandTotal ?? 0,
                             ),
                             style: GoogleFonts.poppins(
-                              fontSize: 15,
+                              fontSize: totalSize,
                               fontWeight: FontWeight.w800,
                               color: Colors.grey.shade900,
                               decoration: paid
@@ -1548,7 +1838,7 @@ class _TransactionCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Icon(Icons.chevron_right, color: Colors.grey.shade600),
                       ],
                     ),
@@ -1572,6 +1862,22 @@ class _StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final textSize = switch (device) {
+      DeviceSize.mobileSmall => 10.0,
+      DeviceSize.mobile => 10.5,
+      DeviceSize.tablet => 11.0,
+      DeviceSize.desktop => 11.0,
+    };
+
+    final iconSize = switch (device) {
+      DeviceSize.mobileSmall => 12.0,
+      DeviceSize.mobile => 13.0,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.desktop => 14.0,
+    };
+
     Color backgroundColor;
     Color textColor;
     IconData icon;
@@ -1592,7 +1898,7 @@ class _StatusBadge extends StatelessWidget {
         backgroundColor = const Color(0xFFFFF3E0);
         textColor = const Color(0xFFEF6C00);
         icon = Icons.schedule;
-        displayText = 'Menunggu Pembayaran';
+        displayText = 'Menunggu';
         break;
       case 'batal':
       case 'cancelled':
@@ -1633,12 +1939,12 @@ class _StatusBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: textColor),
+          Icon(icon, size: iconSize, color: textColor),
           const SizedBox(width: 6),
           Text(
             displayText,
             style: GoogleFonts.poppins(
-              fontSize: 11,
+              fontSize: textSize,
               fontWeight: FontWeight.w700,
               color: textColor,
             ),

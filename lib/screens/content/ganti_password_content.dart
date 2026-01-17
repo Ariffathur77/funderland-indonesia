@@ -8,6 +8,9 @@ import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+// ✅ app_responsive
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
+
 class GantiPasswordContent extends StatefulWidget {
   const GantiPasswordContent({super.key});
 
@@ -128,18 +131,24 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
 
   @override
   Widget build(BuildContext context) {
-    final w = MediaQuery.of(context).size.width;
+    final sizes = AppSizes.of(context);
 
-    final isMobile = w < 768;
-    final isTablet = w >= 768 && w < 1200;
-    final isDesktop = w >= 1200;
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+    final isMobile =
+        ResponsiveHelper.isMobile(context) ||
+        ResponsiveHelper.isMobileSmall(context);
+    final isTablet = ResponsiveHelper.isTablet(context);
+    final isDesktop = ResponsiveHelper.isDesktop(context);
 
     final useSplitLayout = isTablet || isDesktop;
 
+    // padding page: pakai token sizes
     final padding = EdgeInsets.symmetric(
-      horizontal: isMobile ? 16 : (isTablet ? 24 : 32),
-      vertical: isMobile ? 16 : 24,
+      horizontal: sizes.hPadding,
+      vertical: isMobileSmall ? 14 : (isMobile ? 16 : 22),
     );
+
+    final maxWidth = isDesktop ? 1100.0 : (isTablet ? 900.0 : 720.0);
 
     return BlocListener<AuthBloc, AuthState>(
       listener: (context, state) async {
@@ -196,12 +205,10 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
                 padding: padding,
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: isDesktop ? 1100 : (isTablet ? 900 : 720),
-                    ),
+                    constraints: BoxConstraints(maxWidth: maxWidth),
                     child: useSplitLayout
-                        ? _buildSplitShell(isDesktop: isDesktop)
-                        : _buildCardShell(),
+                        ? _buildSplitShell(sizes: sizes, isDesktop: isDesktop)
+                        : _buildCardShell(sizes: sizes),
                   ),
                 ),
               ),
@@ -221,7 +228,7 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
                     color: Colors.black.withOpacity(0.30),
                     child: Center(
                       child: Container(
-                        width: 380,
+                        width: isMobileSmall ? 320 : 380,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 18,
                           vertical: 16,
@@ -274,10 +281,13 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
   // SHELLS
   // =========================
 
-  Widget _buildSplitShell({required bool isDesktop}) {
+  Widget _buildSplitShell({required AppSizes sizes, required bool isDesktop}) {
+    final pad = isDesktop ? 34.0 : 28.0;
+    final br = BorderRadius.circular(22);
+
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: br,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.06),
@@ -287,18 +297,16 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: br,
         child: IntrinsicHeight(
-          // ✅ penting: bikin tinggi Row jadi finite
           child: Row(
-            crossAxisAlignment:
-                CrossAxisAlignment.stretch, // ✅ anak full tinggi
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Left branding
               Expanded(
                 flex: 5,
                 child: Container(
-                  padding: EdgeInsets.all(isDesktop ? 34 : 28),
+                  padding: EdgeInsets.all(pad),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
@@ -318,7 +326,7 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
                 flex: 6,
                 child: Container(
                   color: Colors.white,
-                  padding: EdgeInsets.all(isDesktop ? 34 : 28),
+                  padding: EdgeInsets.all(pad),
                   child: _buildFormContent(isDesktop: isDesktop),
                 ),
               ),
@@ -329,10 +337,12 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
     );
   }
 
-  Widget _buildCardShell() {
+  Widget _buildCardShell({required AppSizes sizes}) {
+    final br = BorderRadius.circular(20);
+
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: br,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.06),
@@ -342,14 +352,16 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: br,
         child: Container(
           color: Colors.white,
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.all(
+            ResponsiveHelper.isMobileSmall(context) ? 16 : 20,
+          ),
           child: Column(
             children: [
               _buildMiniHeader(),
-              const SizedBox(height: 14),
+              SizedBox(height: sizes.gapMd),
               _buildFormContent(isDesktop: false),
             ],
           ),
@@ -476,6 +488,9 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
   // =========================
 
   Widget _buildFormContent({required bool isDesktop}) {
+    final sizes = AppSizes.of(context);
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+
     final newPwd = _newPasswordController.text;
     final score = _passwordScore(newPwd);
     final scoreColor = _passwordColor(score);
@@ -514,13 +529,12 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
               _isCurrentPasswordVisible = !_isCurrentPasswordVisible;
             }),
             validator: (v) {
-              if (v == null || v.isEmpty) {
+              if (v == null || v.isEmpty)
                 return 'Password saat ini tidak boleh kosong';
-              }
               return null;
             },
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: sizes.gapMd),
 
           _PasswordField(
             controller: _newPasswordController,
@@ -580,7 +594,7 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
             ),
           ),
 
-          const SizedBox(height: 14),
+          SizedBox(height: sizes.gapMd),
 
           _PasswordField(
             controller: _confirmPasswordController,
@@ -600,10 +614,10 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
             },
           ),
 
-          const SizedBox(height: 18),
+          SizedBox(height: sizes.gapLg),
 
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(isMobileSmall ? 10 : 12),
             decoration: BoxDecoration(
               color: Colors.orange.shade50,
               borderRadius: BorderRadius.circular(14),
@@ -633,7 +647,7 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
             ),
           ),
 
-          const SizedBox(height: 18),
+          SizedBox(height: sizes.gapMd),
 
           SizedBox(
             height: 54,
@@ -663,15 +677,22 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.check_circle_rounded, size: 18),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Simpan Password Baru',
-                      style: GoogleFonts.poppins(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14.5,
-                        letterSpacing: 0.2,
+                    if (!isMobileSmall) ...[
+                      const Icon(Icons.check_circle_rounded, size: 18),
+                      const SizedBox(width: 10),
+                    ],
+                    Flexible(
+                      child: Text(
+                        isMobileSmall ? 'Simpan' : 'Simpan Password Baru',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontWeight: FontWeight.w800,
+                          fontSize: isMobileSmall ? 14 : 14.5,
+                          letterSpacing: 0.2,
+                        ),
                       ),
                     ),
                   ],

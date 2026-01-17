@@ -59,6 +59,32 @@ class EventManagementRepository {
     return {};
   }
 
+  /// Mapping sort UI -> query param backend
+  void _applySortParams(Map<String, String> queryParams, String sortBy) {
+    final s = sortBy.trim();
+
+    // ✅ UI kamu kirim: price_desc / price_asc
+    if (s == 'price_desc') {
+      // opsi A: umum di backend Laravel
+      queryParams['sort_by'] = 'ticket_price';
+      queryParams['sort_dir'] = 'desc';
+
+      // opsi B: kalau backend kamu pakai single param "sort"
+      queryParams['sort'] = 'price_desc';
+      return;
+    }
+
+    if (s == 'price_asc') {
+      queryParams['sort_by'] = 'ticket_price';
+      queryParams['sort_dir'] = 'asc';
+      queryParams['sort'] = 'price_asc';
+      return;
+    }
+
+    // fallback: kalau ternyata backend kamu memang menerima sort_by langsung
+    queryParams['sort_by'] = s;
+  }
+
   Future<Map<String, dynamic>> getEvents({
     String? query,
     int? locationId,
@@ -71,14 +97,31 @@ class EventManagementRepository {
       'per_page': perPage.toString(),
     };
 
-    if (query != null && query.trim().isNotEmpty) {
-      queryParams['q'] = query.trim();
-      queryParams['search'] = query.trim();
+    final q = query?.trim();
+    if (q != null && q.isNotEmpty) {
+      // ⚠️ pilih salah satu sebenarnya cukup.
+      // aku tetap kirim 2 untuk kompatibilitas, tapi kalau backend kamu jadi aneh,
+      // hapus salah satu (biasanya cukup 'search' atau 'q').
+      queryParams['q'] = q;
+      queryParams['search'] = q;
     }
 
-    if (locationId != null) queryParams['location_id'] = locationId.toString();
-    if (sortBy != null && sortBy.trim().isNotEmpty)
-      queryParams['sort_by'] = sortBy.trim();
+    // lokasi
+    if (locationId != null) {
+      queryParams['location_id'] = locationId.toString();
+      // kompatibilitas tambahan (kalau backend kamu beda naming)
+      queryParams['location'] = locationId.toString();
+    }
+
+    // sort
+    final s = sortBy?.trim();
+    if (s != null && s.isNotEmpty) {
+      _applySortParams(queryParams, s);
+    }
+
+    // Debug params biar kamu bisa lihat benar2 kepakai
+    // ignore: avoid_print
+    print("[EventManagementRepository] GET /events params=$queryParams");
 
     final response = await _apiClient.get(
       '/events',
@@ -115,7 +158,6 @@ class EventManagementRepository {
   Future<EventManagement> getEventById(int eventId) async {
     final response = await _apiClient.get('/events/$eventId');
     final root = _asMap(response);
-
     if (root == null) throw Exception('Invalid response format');
 
     final data = _asMap(root['data']);

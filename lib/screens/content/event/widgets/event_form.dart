@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:funderland_indonesia/models/device.dart' as model;
 import 'package:funderland_indonesia/models/event_category.dart';
 import 'package:funderland_indonesia/models/event_location.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
@@ -24,6 +26,7 @@ class EventForm extends StatefulWidget {
 
 class _EventFormState extends State<EventForm> {
   final _formKey = GlobalKey<FormState>();
+
   late TextEditingController _nameController;
   late TextEditingController _descController;
   late TextEditingController _ticketPriceController;
@@ -49,16 +52,16 @@ class _EventFormState extends State<EventForm> {
     _nameController = TextEditingController(text: event?.name ?? '');
     _descController = TextEditingController(text: event?.description ?? '');
     _ticketPriceController = TextEditingController(
-      text: event?.ticketPrice.toString() ?? '',
+      text: (event?.ticketPrice ?? '').toString(),
     );
     _weekendPriceController = TextEditingController(
-      text: event?.weekendPrice.toString() ?? '',
+      text: (event?.weekendPrice ?? '').toString(),
     );
     _companionPriceController = TextEditingController(
-      text: event?.companionTicketPrice.toString() ?? '',
+      text: (event?.companionTicketPrice ?? '').toString(),
     );
     _companionWeekendPriceController = TextEditingController(
-      text: event?.companionWeekendPrice.toString() ?? '',
+      text: (event?.companionWeekendPrice ?? '').toString(),
     );
 
     _freeCompanion = event?.freeCompanion ?? false;
@@ -80,6 +83,12 @@ class _EventFormState extends State<EventForm> {
     super.dispose();
   }
 
+  int _parseCurrency(String input) {
+    // support "500.000", "500,000", "500 000"
+    final cleaned = input.replaceAll(RegExp(r'[^0-9]'), '');
+    return int.tryParse(cleaned) ?? 0;
+  }
+
   void _submitForm() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -96,11 +105,13 @@ class _EventFormState extends State<EventForm> {
         (c) => c.id == _selectedCategoryId,
       );
     }
+
     if (locationState is LocationLoaded && _selectedLocationId != null) {
       selectedLocation = locationState.locations.firstWhereOrNull(
         (l) => l.id == _selectedLocationId,
       );
     }
+
     if (deviceState is DeviceLoaded) {
       selectedDevices = deviceState.devices
           .where((d) => _selectedDeviceIds.contains(d.id))
@@ -113,31 +124,17 @@ class _EventFormState extends State<EventForm> {
       );
       return;
     }
-    if (_bannerImageFile != null) {
-      if (kIsWeb) {
-        // On web, we can't check file existence directly
-      } else {
-        // On mobile, check file existence
-        final exists = await _bannerImageFile!.exists();
-        if (exists) {}
-      }
-    } else {}
 
     final eventToSubmit = EventManagement(
       id: widget.event?.id ?? 0,
-      name: _nameController.text,
-      description: _descController.text,
-      ticketPrice:
-          int.tryParse(_ticketPriceController.text.replaceAll('.', '')) ?? 0,
-      weekendPrice:
-          int.tryParse(_weekendPriceController.text.replaceAll('.', '')) ?? 0,
-      companionTicketPrice:
-          int.tryParse(_companionPriceController.text.replaceAll('.', '')) ?? 0,
-      companionWeekendPrice:
-          int.tryParse(
-            _companionWeekendPriceController.text.replaceAll('.', ''),
-          ) ??
-          0,
+      name: _nameController.text.trim(),
+      description: _descController.text.trim(),
+      ticketPrice: _parseCurrency(_ticketPriceController.text),
+      weekendPrice: _parseCurrency(_weekendPriceController.text),
+      companionTicketPrice: _parseCurrency(_companionPriceController.text),
+      companionWeekendPrice: _parseCurrency(
+        _companionWeekendPriceController.text,
+      ),
       freeCompanion: _freeCompanion,
       startDate: _startDate ?? DateTime.now(),
       endDate: _endDate ?? DateTime.now().add(const Duration(days: 1)),
@@ -149,7 +146,7 @@ class _EventFormState extends State<EventForm> {
       devices: selectedDevices,
     );
 
-    // ignore: use_build_context_synchronously
+    if (!mounted) return;
     Navigator.of(context).pop(eventToSubmit);
   }
 
@@ -158,32 +155,35 @@ class _EventFormState extends State<EventForm> {
       final picker = ImagePicker();
       final pickedFile = await picker.pickImage(source: ImageSource.gallery);
 
-      if (pickedFile != null) {
-        if (kIsWeb) {
-          // For web, we can't use File() directly
-          setState(() {
-            _bannerImageFile = File(pickedFile.path); // This will be a blob URL
-          });
-        } else {
-          // For mobile, check file exists
-          final file = File(pickedFile.path);
-          final exists = await file.exists();
-          if (exists) {
-            await file.length();
-            setState(() {
-              _bannerImageFile = file;
-            });
-          } else {
-            // ignore: use_build_context_synchronously
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('File gambar tidak ditemukan')),
-            );
-          }
-        }
-      } else {}
+      if (pickedFile == null) return;
+
+      if (kIsWeb) {
+        // di web, path berisi blob url -> preview pakai Image.network
+        setState(() {
+          _bannerImageFile = File(pickedFile.path);
+        });
+        return;
+      }
+
+      final file = File(pickedFile.path);
+      final exists = await file.exists();
+      if (!exists) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('File gambar tidak ditemukan')),
+        );
+        return;
+      }
+
+      // touch file (biar aman)
+      await file.length();
+
+      setState(() {
+        _bannerImageFile = file;
+      });
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(
-        // ignore: use_build_context_synchronously
         context,
       ).showSnackBar(SnackBar(content: Text('Error memilih gambar: $e')));
     }
@@ -196,60 +196,62 @@ class _EventFormState extends State<EventForm> {
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
-    if (picked != null) {
-      setState(() {
-        if (isStartDate) {
-          _startDate = picked;
-        } else {
-          _endDate = picked;
-        }
-      });
 
-      // Auto-adjust prices based on selected dates
-      _updatePricesBasedOnDates();
-    }
+    if (picked == null) return;
+
+    setState(() {
+      if (isStartDate) {
+        _startDate = picked;
+        // auto: kalau endDate null / endDate sebelum startDate, geser
+        if (_endDate == null || _endDate!.isBefore(picked)) {
+          _endDate = picked.add(const Duration(days: 1));
+        }
+      } else {
+        _endDate = picked;
+        if (_startDate != null && picked.isBefore(_startDate!)) {
+          _startDate = picked;
+        }
+      }
+    });
+
+    _updatePricesBasedOnDates();
   }
 
   void _updatePricesBasedOnDates() {
-    if (_startDate != null && _endDate != null) {
-      // Check if event spans weekend days (Saturday or Sunday)
-      bool hasWeekendDays = false;
-      DateTime current = _startDate!;
-      while (current.isBefore(_endDate!.add(const Duration(days: 1)))) {
-        // Saturday = 6, Sunday = 7 in Dart DateTime.weekday
-        if (current.weekday == 6 || current.weekday == 7) {
-          hasWeekendDays = true;
-          break;
-        }
-        current = current.add(const Duration(days: 1));
-      }
+    if (_startDate == null || _endDate == null) return;
 
-      // If event includes weekend days, set weekend prices as default
-      if (hasWeekendDays && !_isEditMode) {
-        _ticketPriceController.text = '500000'; // Weekend price
-        _weekendPriceController.text = '500000'; // Same for weekend field
-        _companionPriceController.text = '250000'; // Weekend companion
-        _companionWeekendPriceController.text =
-            '250000'; // Same for weekend companion
-      } else if (!_isEditMode) {
-        // Default to weekday prices
-        _ticketPriceController.text = '300000'; // Weekday price
-        _weekendPriceController.text = '500000'; // Weekend price
-        _companionPriceController.text = '150000'; // Weekday companion
-        _companionWeekendPriceController.text = '250000'; // Weekend companion
+    bool hasWeekendDays = false;
+    DateTime current = _startDate!;
+    while (current.isBefore(_endDate!.add(const Duration(days: 1)))) {
+      if (current.weekday == 6 || current.weekday == 7) {
+        hasWeekendDays = true;
+        break;
       }
+      current = current.add(const Duration(days: 1));
+    }
+
+    if (_isEditMode) return;
+
+    if (hasWeekendDays) {
+      _ticketPriceController.text = '500.000';
+      _weekendPriceController.text = '500.000';
+      _companionPriceController.text = '250.000';
+      _companionWeekendPriceController.text = '250.000';
+    } else {
+      _ticketPriceController.text = '300.000';
+      _weekendPriceController.text = '500.000';
+      _companionPriceController.text = '150.000';
+      _companionWeekendPriceController.text = '250.000';
     }
   }
 
   String _getPriceInfoText() {
     if (_startDate == null || _endDate == null) return '';
 
-    // Check if event spans weekend days
     bool hasWeekendDays = false;
     DateTime current = _startDate!;
     while (current.isBefore(_endDate!.add(const Duration(days: 1)))) {
       if (current.weekday == 6 || current.weekday == 7) {
-        // Saturday = 6, Sunday = 7
         hasWeekendDays = true;
         break;
       }
@@ -258,13 +260,34 @@ class _EventFormState extends State<EventForm> {
 
     if (hasWeekendDays) {
       return 'Event ini mencakup hari weekend (Sabtu/Minggu). Harga otomatis disesuaikan ke tarif weekend.';
-    } else {
-      return 'Event ini hanya di hari kerja (Senin-Jumat). Harga menggunakan tarif weekday.';
     }
+    return 'Event ini hanya di hari kerja (Senin-Jumat). Harga menggunakan tarif weekday.';
   }
 
   @override
   Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final isMobileSmall = device == DeviceSize.mobileSmall;
+    final isMobile = device == DeviceSize.mobile || isMobileSmall;
+    final isTablet = device == DeviceSize.tablet;
+
+    // ✅ dialog width adaptif
+    double dialogWidth;
+    if (isMobileSmall) {
+      dialogWidth = MediaQuery.of(context).size.width * 0.96;
+    } else if (isMobile) {
+      dialogWidth = MediaQuery.of(context).size.width * 0.92;
+    } else if (isTablet) {
+      dialogWidth = 640;
+    } else {
+      dialogWidth = 760;
+    }
+
+    // ✅ batas tinggi konten agar tidak overflow + tetap bisa scroll
+    final maxContentHeight = MediaQuery.of(context).size.height * 0.72;
+
     return MultiBlocListener(
       listeners: [
         BlocListener<CategoryBloc, EventCategoryState>(
@@ -276,9 +299,7 @@ class _EventFormState extends State<EventForm> {
                 _selectedCategoryId == null &&
                 state is CategoryLoaded &&
                 state.categories.isNotEmpty) {
-              setState(() {
-                _selectedCategoryId = state.categories.first.id;
-              });
+              setState(() => _selectedCategoryId = state.categories.first.id);
             }
           },
         ),
@@ -291,9 +312,7 @@ class _EventFormState extends State<EventForm> {
                 _selectedLocationId == null &&
                 state is LocationLoaded &&
                 state.locations.isNotEmpty) {
-              setState(() {
-                _selectedLocationId = state.locations.first.id;
-              });
+              setState(() => _selectedLocationId = state.locations.first.id);
             }
           },
         ),
@@ -306,209 +325,266 @@ class _EventFormState extends State<EventForm> {
         ),
       ],
       child: AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(sizes.radius),
+        ),
+        titlePadding: EdgeInsets.only(
+          top: sizes.gapMd,
+          left: sizes.gapMd,
+          right: sizes.gapMd,
+          bottom: 0,
+        ),
         title: Center(
           child: Text(
             _isEditMode ? "Edit Event" : "Tambah Event",
-            style: const TextStyle(fontWeight: FontWeight.bold),
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: sizes.h3),
           ),
         ),
+
+        // ✅ biar AlertDialog tidak overflow: content dibatasi + scroll
         content: SizedBox(
-          width: MediaQuery.of(context).size.width * 0.8,
-          child: Form(
-            key: _formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildTextField(
-                    controller: _nameController,
-                    label: "Nama Event",
-                    icon: Icons.event_note,
-                  ),
-                  _buildTextField(
-                    controller: _descController,
-                    label: "Deskripsi",
-                    icon: Icons.description,
-                  ),
-                  _buildTextField(
-                    controller: _ticketPriceController,
-                    label: "Harga Tiket",
-                    icon: Icons.local_activity,
-                    isNumber: true,
-                  ),
-                  _buildTextField(
-                    controller: _weekendPriceController,
-                    label: "Harga Weekend",
-                    icon: Icons.wb_sunny,
-                    isNumber: true,
-                  ),
-                  _buildTextField(
-                    controller: _companionPriceController,
-                    label: "Harga Tiket Pendamping",
-                    icon: Icons.people_outline,
-                    isNumber: true,
-                  ),
-                  _buildTextField(
-                    controller: _companionWeekendPriceController,
-                    label: "Harga Weekend Pendamping",
-                    icon: Icons.people,
-                    isNumber: true,
-                  ),
-
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8.0),
-                    child: SwitchListTile(
-                      title: const Text("Gratis Pendamping"),
-                      value: _freeCompanion,
-                      onChanged: (val) => setState(() => _freeCompanion = val),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      tileColor: Colors.grey.shade100,
+          width: dialogWidth,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxContentHeight),
+            child: Form(
+              key: _formKey,
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildTextField(
+                      sizes: sizes,
+                      controller: _nameController,
+                      label: "Nama Event",
+                      icon: Icons.event_note,
                     ),
-                  ),
-
-                  _buildDatePicker(
-                    "Tanggal Mulai",
-                    _startDate,
-                    () => _pickDate(true),
-                  ),
-                  _buildDatePicker(
-                    "Tanggal Selesai",
-                    _endDate,
-                    () => _pickDate(false),
-                  ),
-                  if (_startDate != null && _endDate != null)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      margin: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.blue.shade200),
+                    _buildTextField(
+                      sizes: sizes,
+                      controller: _descController,
+                      label: "Deskripsi",
+                      icon: Icons.description,
+                      maxLines: isMobile ? 3 : 2,
+                    ),
+                    _buildTextField(
+                      sizes: sizes,
+                      controller: _ticketPriceController,
+                      label: "Harga Tiket",
+                      icon: Icons.local_activity,
+                      isNumber: true,
+                    ),
+                    _buildTextField(
+                      sizes: sizes,
+                      controller: _weekendPriceController,
+                      label: "Harga Weekend",
+                      icon: Icons.wb_sunny,
+                      isNumber: true,
+                    ),
+                    _buildTextField(
+                      sizes: sizes,
+                      controller: _companionPriceController,
+                      label: "Harga Tiket Pendamping",
+                      icon: Icons.people_outline,
+                      isNumber: true,
+                    ),
+                    _buildTextField(
+                      sizes: sizes,
+                      controller: _companionWeekendPriceController,
+                      label: "Harga Weekend Pendamping",
+                      icon: Icons.people,
+                      isNumber: true,
+                    ),
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: sizes.gapSm),
+                      child: SwitchListTile(
+                        title: Text(
+                          "Gratis Pendamping",
+                          style: TextStyle(fontSize: sizes.body),
+                        ),
+                        value: _freeCompanion,
+                        onChanged: (val) =>
+                            setState(() => _freeCompanion = val),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        tileColor: Colors.grey.shade100,
+                        dense: isMobileSmall,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 2,
+                        ),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.info_outline,
-                            color: Colors.blue.shade600,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _getPriceInfoText(),
-                              style: TextStyle(
-                                color: Colors.blue.shade800,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
+                    ),
+                    _buildDatePicker(
+                      sizes: sizes,
+                      label: "Tanggal Mulai",
+                      date: _startDate,
+                      onTap: () => _pickDate(true),
+                    ),
+                    _buildDatePicker(
+                      sizes: sizes,
+                      label: "Tanggal Selesai",
+                      date: _endDate,
+                      onTap: () => _pickDate(false),
+                    ),
+                    if (_startDate != null && _endDate != null)
+                      Container(
+                        padding: EdgeInsets.all(sizes.cardPadding),
+                        margin: EdgeInsets.symmetric(vertical: sizes.gapSm),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.blue.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline,
+                              color: Colors.blue.shade600,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _getPriceInfoText(),
+                                style: TextStyle(
+                                  color: Colors.blue.shade800,
+                                  fontSize: sizes.caption,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
+                      ),
+                    SizedBox(height: sizes.gapSm),
+                    _buildCategoryDropdown(sizes),
+                    SizedBox(height: sizes.gapMd),
+                    _buildLocationDropdown(sizes),
+                    SizedBox(height: sizes.gapMd),
+
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        "Pilih Devices",
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: sizes.body,
+                        ),
                       ),
                     ),
-                  const SizedBox(height: 8),
+                    SizedBox(height: sizes.gapSm),
 
-                  _buildCategoryDropdown(),
-                  const SizedBox(height: 16),
-                  _buildLocationDropdown(),
-                  const SizedBox(height: 16),
-
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      "Pilih Devices",
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
+                    // ✅ devices list dibatasi tinggi supaya dialog tetap enak
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: isMobileSmall ? 180 : 220,
+                      ),
+                      child: SingleChildScrollView(
+                        child: _buildDevicesMultiSelect(sizes),
                       ),
                     ),
-                  ),
-                  _buildDevicesMultiSelect(),
 
-                  const SizedBox(height: 10),
-                  if (_bannerImageFile != null)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: kIsWeb
-                          ? Image.network(
-                              _bannerImageFile!.path,
-                              height: 120,
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                            )
-                          : Image.file(
-                              _bannerImageFile!,
-                              height: 120,
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                            ),
-                    ),
-
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.image),
-                    label: const Text("Pilih Banner"),
-                    onPressed: _pickImage,
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: Theme.of(context).primaryColor),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                    SizedBox(height: sizes.gapMd),
+                    if (_bannerImageFile != null)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: kIsWeb
+                            ? Image.network(
+                                _bannerImageFile!.path,
+                                height: 140,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              )
+                            : Image.file(
+                                _bannerImageFile!,
+                                height: 140,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              ),
+                      ),
+                    SizedBox(height: sizes.gapSm),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.image),
+                      label: const Text("Pilih Banner"),
+                      onPressed: _pickImage,
+                      style: OutlinedButton.styleFrom(
+                        side: BorderSide(color: Theme.of(context).primaryColor),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: sizes.buttonPadding,
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        actionsAlignment: MainAxisAlignment.spaceEvenly,
-        actionsPadding: const EdgeInsets.only(
-          bottom: 16.0,
-          left: 16.0,
-          right: 16.0,
+
+        // ✅ actions anti overflow (Wrap)
+        actionsAlignment: MainAxisAlignment.center,
+        actionsPadding: EdgeInsets.only(
+          bottom: sizes.gapMd,
+          left: sizes.gapMd,
+          right: sizes.gapMd,
+          top: 0,
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: TextButton.styleFrom(foregroundColor: Colors.grey.shade700),
-            child: const Text("Batal"),
-          ),
-          ElevatedButton(
-            onPressed: _submitForm,
-            style: ElevatedButton.styleFrom(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+          Wrap(
+            spacing: sizes.gapSm,
+            runSpacing: sizes.gapSm,
+            alignment: WrapAlignment.center,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.grey.shade700,
+                ),
+                child: const Text("Batal"),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 12),
-              backgroundColor: Theme.of(context).primaryColor,
-              foregroundColor: Colors.white,
-            ),
-            child: Text(_isEditMode ? "Update" : "Simpan"),
+              ElevatedButton(
+                onPressed: _submitForm,
+                style: ElevatedButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  padding: sizes.buttonPadding,
+                  backgroundColor: Theme.of(context).primaryColor,
+                  foregroundColor: Colors.white,
+                ),
+                child: Text(_isEditMode ? "Update" : "Simpan"),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  // HELPER BARU untuk membuat TextFormField lebih rapi
+  // ============================================================
+  // HELPERS
+  // ============================================================
   Widget _buildTextField({
+    required AppSizes sizes,
     required TextEditingController controller,
     required String label,
     required IconData icon,
     bool isNumber = false,
+    int maxLines = 1,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      padding: EdgeInsets.symmetric(vertical: sizes.gapSm),
       child: TextFormField(
         controller: controller,
+        maxLines: maxLines,
         keyboardType: isNumber ? TextInputType.number : TextInputType.text,
         inputFormatters: isNumber
             ? [
-                FilteringTextInputFormatter
-                    .digitsOnly, // Hanya izinkan input digit
-                ThousandsSeparatorInputFormatter(), // Terapkan format ribuan kita
+                FilteringTextInputFormatter.digitsOnly,
+                ThousandsSeparatorInputFormatter(),
               ]
             : [],
         decoration: InputDecoration(
@@ -523,19 +599,26 @@ class _EventFormState extends State<EventForm> {
             horizontal: 12.0,
           ),
         ),
-        validator: (v) => v!.isEmpty ? 'Field ini wajib diisi' : null,
+        style: TextStyle(fontSize: sizes.body),
+        validator: (v) =>
+            (v == null || v.trim().isEmpty) ? 'Field ini wajib diisi' : null,
       ),
     );
   }
 
-  Widget _buildDatePicker(String label, DateTime? date, VoidCallback onTap) {
+  Widget _buildDatePicker({
+    required AppSizes sizes,
+    required String label,
+    required DateTime? date,
+    required VoidCallback onTap,
+  }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      padding: EdgeInsets.symmetric(vertical: sizes.gapSm),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 16.0, horizontal: 12.0),
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
           decoration: BoxDecoration(
             color: Colors.grey.shade100,
             borderRadius: BorderRadius.circular(12),
@@ -545,10 +628,14 @@ class _EventFormState extends State<EventForm> {
             children: [
               Icon(Icons.calendar_today, color: Colors.grey.shade600),
               const SizedBox(width: 12),
-              Text(
-                date != null
-                    ? DateFormat('d MMM yyyy', 'id_ID').format(date)
-                    : label,
+              Expanded(
+                child: Text(
+                  date != null
+                      ? DateFormat('d MMM yyyy', 'id_ID').format(date)
+                      : label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: sizes.body),
+                ),
               ),
             ],
           ),
@@ -557,9 +644,9 @@ class _EventFormState extends State<EventForm> {
     );
   }
 
-  Widget _buildCategoryDropdown() {
+  Widget _buildCategoryDropdown(AppSizes sizes) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      padding: EdgeInsets.symmetric(vertical: sizes.gapSm),
       child: BlocBuilder<CategoryBloc, EventCategoryState>(
         builder: (context, state) {
           if (state is CategoryLoaded) {
@@ -567,6 +654,7 @@ class _EventFormState extends State<EventForm> {
               return const Text("Tidak ada kategori tersedia.");
             }
             return DropdownButtonFormField<int>(
+              isExpanded: true,
               initialValue: _selectedCategoryId,
               decoration: InputDecoration(
                 labelText: "Kategori",
@@ -593,9 +681,9 @@ class _EventFormState extends State<EventForm> {
     );
   }
 
-  Widget _buildLocationDropdown() {
+  Widget _buildLocationDropdown(AppSizes sizes) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
+      padding: EdgeInsets.symmetric(vertical: sizes.gapSm),
       child: BlocBuilder<EventLocationBloc, EventLocationState>(
         builder: (context, state) {
           if (state is LocationLoaded) {
@@ -603,6 +691,7 @@ class _EventFormState extends State<EventForm> {
               return const Text("Tidak ada lokasi tersedia.");
             }
             return DropdownButtonFormField<int>(
+              isExpanded: true,
               initialValue: _selectedLocationId,
               decoration: InputDecoration(
                 labelText: "Lokasi",
@@ -629,20 +718,31 @@ class _EventFormState extends State<EventForm> {
     );
   }
 
-  Widget _buildDevicesMultiSelect() {
+  Widget _buildDevicesMultiSelect(AppSizes sizes) {
     return BlocBuilder<DeviceBloc, DeviceState>(
       builder: (context, state) {
         if (state is DeviceLoaded) {
+          if (state.devices.isEmpty) {
+            return const Text("Tidak ada device.");
+          }
+
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: state.devices.map((device) {
+              final checked = _selectedDeviceIds.contains(device.id);
+
               return CheckboxListTile(
-                title: Text(device.name),
-                value: _selectedDeviceIds.contains(device.id),
+                title: Text(
+                  device.name,
+                  style: TextStyle(fontSize: sizes.body),
+                ),
+                value: checked,
                 onChanged: (bool? value) {
                   setState(() {
                     if (value == true) {
-                      _selectedDeviceIds.add(device.id);
+                      if (!_selectedDeviceIds.contains(device.id)) {
+                        _selectedDeviceIds.add(device.id);
+                      }
                     } else {
                       _selectedDeviceIds.remove(device.id);
                     }
@@ -650,6 +750,7 @@ class _EventFormState extends State<EventForm> {
                 },
                 controlAffinity: ListTileControlAffinity.leading,
                 dense: true,
+                contentPadding: EdgeInsets.zero,
               );
             }).toList(),
           );
@@ -661,34 +762,28 @@ class _EventFormState extends State<EventForm> {
   }
 }
 
+// ============================================================
+// INPUT FORMATTER: 1000 separator id_ID
+// ============================================================
 class ThousandsSeparatorInputFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    // Jika teks baru kosong, jangan lakukan apa-apa
     if (newValue.text.isEmpty) {
       return newValue.copyWith(text: '');
     }
 
-    // 1. Hapus semua karakter non-digit
-    final String sanitizedText = newValue.text.replaceAll(
-      RegExp(r'[^0-9]'),
-      '',
-    );
+    final sanitized = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final number = int.tryParse(sanitized) ?? 0;
 
-    // 2. Ubah string digit menjadi angka
-    final int number = int.tryParse(sanitizedText) ?? 0;
-
-    // 3. Format angka tersebut dengan pemisah ribuan sesuai lokal Indonesia
     final formatter = NumberFormat.decimalPattern('id_ID');
-    final String newFormattedText = formatter.format(number);
+    final newText = formatter.format(number);
 
-    // 4. Kembalikan teks yang sudah diformat dengan posisi kursor di akhir
     return TextEditingValue(
-      text: newFormattedText,
-      selection: TextSelection.collapsed(offset: newFormattedText.length),
+      text: newText,
+      selection: TextSelection.collapsed(offset: newText.length),
     );
   }
 }

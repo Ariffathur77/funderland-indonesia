@@ -1,5 +1,6 @@
 // lib/repositories/printer_repository.dart
-import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart' as fbp;
 import 'package:funderland_indonesia/api/api_client.dart';
 
@@ -7,13 +8,29 @@ class PrinterRepository {
   final ApiClient apiClient;
   PrinterRepository({required this.apiClient});
 
+  bool get _isMobile {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+  }
+
+  String _norm(dynamic v) => (v ?? '').toString().trim().toLowerCase();
+
+  bool _isNotSupportedMessage(String msg) {
+    final m = msg.toLowerCase();
+    return m.contains('not supported') ||
+        m.contains('bukan windows') ||
+        m.contains('server ini bukan windows') ||
+        m.contains('scan printer') && m.contains('tidak tersedia') ||
+        m.contains('tidak didukung') && m.contains('platform');
+  }
+
   List<Map<String, dynamic>> _extractList(dynamic resp) {
     dynamic d = resp;
 
     if (resp is Map<String, dynamic>) {
       d = resp['data'];
 
-      // support: {data:{items:[...]}}
       if (d is Map) {
         final items = d['items'];
         if (items is List) d = items;
@@ -45,7 +62,7 @@ class PrinterRepository {
   }
 
   // =========================
-  // NEW: fetch all devices (registered)
+  // fetch all devices (registered)
   // =========================
   Future<List<Map<String, dynamic>>> fetchDevices({String? locationId}) async {
     dynamic resp;
@@ -70,9 +87,6 @@ class PrinterRepository {
     return _extractList(resp);
   }
 
-  String _norm(dynamic v) => (v ?? '').toString().trim().toLowerCase();
-
-  // Heuristik matching: name, port_name, driver, atau api_key prefix
   Map<String, dynamic>? _findMatchedDevice(
     Map<String, dynamic> scannedPrinter,
     List<Map<String, dynamic>> devices,
@@ -84,7 +98,6 @@ class PrinterRepository {
     for (final d in devices) {
       final dName = _norm(d['name']);
       final dKey = _norm(d['api_key']);
-      // kalau backend kamu simpan meta port/driver, coba ambil juga:
       final meta = (d['meta'] is Map)
           ? Map<String, dynamic>.from(d['meta'])
           : <String, dynamic>{};
@@ -124,24 +137,51 @@ class PrinterRepository {
     }).toList();
   }
 
-  // ✅ backend scan
+  // ✅ backend scan (server-side)
+  // FIX: jika server linux / not supported -> return [] (jangan throw)
   Future<List<Map<String, dynamic>>> scanBackendPrinters({
     String? locationId,
   }) async {
-    final resp = await apiClient.get(
-      '/devices/scan/printers',
-      queryParameters: (locationId != null && locationId.isNotEmpty)
-          ? {'location_id': locationId}
-          : null,
-      useCustomerToken: false,
-    );
+    dynamic resp;
+    try {
+      resp = await apiClient.get(
+        '/devices/scan/printers',
+        queryParameters: (locationId != null && locationId.isNotEmpty)
+            ? {'location_id': locationId}
+            : null,
+        useCustomerToken: false,
+      );
+    } on ApiException catch (e) {
+      final msg = e.message.toString();
+      if (_isNotSupportedMessage(msg)) {
+        // VPS linux / platform tidak mendukung scan -> normal, return kosong
+        final devices = await fetchDevices(locationId: locationId);
+        return _annotateRegistered(<Map<String, dynamic>>[], devices);
+      }
+      rethrow;
+    } catch (e) {
+      // fallback: treat as empty only if message indicates not supported
+      final msg = e.toString();
+      if (_isNotSupportedMessage(msg)) {
+        final devices = await fetchDevices(locationId: locationId);
+        return _annotateRegistered(<Map<String, dynamic>>[], devices);
+      }
+      rethrow;
+    }
 
     final scanned = _extractList(resp);
+
+    // kalau backend balikin list berisi {"error": "...not supported..."} -> buang
+    final cleaned = scanned.where((p) {
+      final err = p['error']?.toString() ?? '';
+      return err.trim().isEmpty || !_isNotSupportedMessage(err);
+    }).toList();
+
     final devices = await fetchDevices(locationId: locationId);
-    return _annotateRegistered(scanned, devices);
+    return _annotateRegistered(cleaned, devices);
   }
 
-  // ✅ scan USB = scan backend + filter usb + annotate already done
+  // ✅ scan USB = scan backend + filter usb
   Future<List<Map<String, dynamic>>> scanUSBPrinters({
     String? locationId,
   }) async {
@@ -149,7 +189,6 @@ class PrinterRepository {
     return list.where((p) => _norm(p['type']) == 'usb').toList();
   }
 
-  // ✅ register scan-register (sudah cocok dengan backend kamu)
   Future<Map<String, dynamic>> registerPrinter({
     required Map<String, dynamic> printerData,
     String? locationId,
@@ -163,7 +202,6 @@ class PrinterRepository {
         .toString()
         .trim();
 
-    // mode windows spooler untuk Canon/Windows, sesuaikan kalau backend kamu beda
     final mode = (printerData['mode'] ?? 'windows_spooler').toString().trim();
 
     final body = <String, dynamic>{
@@ -174,7 +212,6 @@ class PrinterRepository {
         'location_id': locationId,
     };
 
-    // endpoint register yang benar
     final resp = await apiClient.post(
       '/devices/printers/register',
       useCustomerToken: false,
@@ -182,18 +219,15 @@ class PrinterRepository {
     );
 
     final m = _extractMap(resp);
-
-    // dukung beberapa format balikan:
-    // {data:{device:{...}}} atau {data:{...device...}} atau {...device...}
     if (m['device'] is Map) return Map<String, dynamic>.from(m['device']);
     return m;
   }
 
   Future<Map<String, dynamic>> getPrinterStatus(int deviceId) async {
     final candidates = <String>[
-      '/devices/printers/$deviceId/status', // ✅ alias yang kamu pakai di UI
-      '/devices/$deviceId/printer-status', // ✅ endpoint utama lama/baru
-      '/devices/$deviceId/printer-status/', // optional
+      '/devices/printers/$deviceId/status',
+      '/devices/$deviceId/printer-status',
+      '/devices/$deviceId/printer-status/',
     ];
 
     Object? lastErr;
@@ -203,9 +237,6 @@ class PrinterRepository {
         final resp = await apiClient.get(path, useCustomerToken: false);
         final m = _extractMap(resp);
 
-        // =========================
-        // ✅ FORMAT BARU (disarankan)
-        // =========================
         final statusCode = (m['status_code'] ?? '').toString().trim();
         final offline = m['offline'] == true;
         final paperOut = m['paper_out'] == true;
@@ -214,7 +245,6 @@ class PrinterRepository {
         final presenceMethod = (m['presence_method'] ?? '').toString().trim();
 
         if (statusCode.isNotEmpty || offline || paperOut || paused) {
-          // bikin hint manusia
           String hint = msg;
           if (hint.isEmpty) {
             if (paperOut) {
@@ -230,12 +260,11 @@ class PrinterRepository {
             }
           }
 
-          // Untuk thermal printer dengan NoPNPMapping, lakukan test print untuk konfirmasi
           if (presenceMethod == 'NoPNPMapping' &&
               !offline &&
               !paperOut &&
               !paused) {
-            bool testSuccess = await checkPrinterConnection(deviceId);
+            final testSuccess = await checkPrinterConnection(deviceId);
             if (!testSuccess) {
               return {
                 ...m,
@@ -247,7 +276,6 @@ class PrinterRepository {
             }
           }
 
-          // supaya UI kamu tetap pakai key "paper"
           return {
             ...m,
             'paper': statusCode.isNotEmpty
@@ -258,9 +286,6 @@ class PrinterRepository {
           };
         }
 
-        // =========================
-        // fallback format lama
-        // =========================
         final paperStatus =
             (m['paper'] ?? m['paper_status'] ?? m['status'] ?? 'UNKNOWN')
                 .toString();
@@ -273,7 +298,6 @@ class PrinterRepository {
             hint = 'Printer error detected. $hint'.trim();
             finalPaperStatus = 'ERROR';
           }
-          // Add more flag checks if needed
         }
 
         return {
@@ -305,17 +329,13 @@ class PrinterRepository {
       throw Exception('Printer belum punya device_id. Register dulu.');
     }
 
-    // ✅ urutan penting: POST yang beneran print, baru GET alias
     final postCandidates = <String>[
-      '/devices/$deviceId/print-test', // ✅ endpoint utama di backend kamu
-      '/devices/printers/$deviceId/print-test', // optional
+      '/devices/$deviceId/print-test',
+      '/devices/printers/$deviceId/print-test',
     ];
 
-    final getCandidates = <String>[
-      '/devices/printers/$deviceId/test', // ✅ alias GET
-    ];
+    final getCandidates = <String>['/devices/printers/$deviceId/test'];
 
-    // 1) coba POST dulu
     for (final path in postCandidates) {
       try {
         final resp = await apiClient.post(
@@ -330,7 +350,6 @@ class PrinterRepository {
       }
     }
 
-    // 2) fallback GET
     for (final path in getCandidates) {
       try {
         final resp = await apiClient.get(path, useCustomerToken: false);
@@ -367,7 +386,6 @@ class PrinterRepository {
     return found;
   }
 
-  // ✅ Check printer connection using test print as primary indicator
   Future<bool> checkPrinterConnection(int deviceId) async {
     try {
       final r = await testPrinter({'device_id': deviceId});
@@ -376,7 +394,6 @@ class PrinterRepository {
           ? (r['bytes_written'] as num).toInt()
           : 0;
 
-      // kalau backend kamu tidak mengembalikan job_id, cukup anggap OK kalau status 200
       if (jobId != null) return bytes > 0;
       return true;
     } catch (_) {
@@ -384,10 +401,11 @@ class PrinterRepository {
     }
   }
 
-  // Bluetooth tetap...
+  // =========================
+  // Bluetooth (Mobile only)
+  // =========================
   Future<List<dynamic>> scanBluetoothDevices() async {
-    final isMobile = Platform.isAndroid || Platform.isIOS;
-    if (!isMobile) throw Exception('Bluetooth scanning hanya Android/iOS');
+    if (!_isMobile) throw Exception('Bluetooth scanning hanya Android/iOS');
 
     if (await fbp.FlutterBluePlus.isSupported == false) {
       throw UnsupportedError('Bluetooth tidak didukung');
@@ -406,7 +424,6 @@ class PrinterRepository {
   }
 
   Future<void> connectBluetoothDevice(dynamic device) async {
-    if (await fbp.FlutterBluePlus.isSupported == false) {}
     final adapterState = await fbp.FlutterBluePlus.adapterState.first;
     if (adapterState != fbp.BluetoothAdapterState.on) {
       throw Exception('Bluetooth belum dinyalakan');

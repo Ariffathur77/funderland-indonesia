@@ -1,3 +1,5 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -6,7 +8,9 @@ import 'package:funderland_indonesia/models/device.dart';
 import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shimmer/shimmer.dart';
+
+// ✅ app_responsive (JANGAN DIUBAH)
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
 
 // Widget utama yang menggunakan BLoC global
 class DeviceContent extends StatefulWidget {
@@ -81,9 +85,9 @@ class _DeviceViewState extends State<DeviceView> {
     if (q.isEmpty) return devices;
 
     return devices.where((d) {
-      final name = (d.name).toLowerCase();
-      final desc = (d.description).toLowerCase();
-      final key = (d.apiKey).toLowerCase();
+      final name = d.name.toLowerCase();
+      final desc = d.description.toLowerCase();
+      final key = d.apiKey.toLowerCase();
       final id = d.id.toString();
       return name.contains(q) ||
           desc.contains(q) ||
@@ -96,6 +100,22 @@ class _DeviceViewState extends State<DeviceView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final sizes = AppSizes.of(context);
+
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+    final isTablet = ResponsiveHelper.isTablet(context);
+    final isDesktop = ResponsiveHelper.isDesktop(context);
+
+    // ✅ mapping sesuai app_responsive.dart kamu
+    final double pad = sizes.hPadding; // horizontal padding token
+    final double gap = sizes.gapMd; // spacing default
+
+    final EdgeInsets pagePad = EdgeInsets.fromLTRB(
+      pad,
+      16,
+      pad,
+      110, // space untuk FAB
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8FB),
@@ -106,7 +126,7 @@ class _DeviceViewState extends State<DeviceView> {
         elevation: 0,
         backgroundColor: cs.surface,
         surfaceTintColor: cs.surface,
-        titleSpacing: 20,
+        titleSpacing: pad,
         centerTitle: false,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,7 +134,7 @@ class _DeviceViewState extends State<DeviceView> {
             Text(
               "Device Management",
               style: GoogleFonts.poppins(
-                fontSize: 18,
+                fontSize: isMobileSmall ? 16 : 18,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -131,12 +151,8 @@ class _DeviceViewState extends State<DeviceView> {
 
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddOrEditDeviceDialog(context),
-        icon: Shimmer.fromColors(
-          baseColor: Colors.grey[300]!,
-          highlightColor: Colors.grey[100]!,
-          child: const Icon(Icons.add_rounded),
-        ),
-        label: const Text("Add Device"),
+        icon: Icon(Icons.add_rounded),
+        label: Text(isMobileSmall ? "Add" : "Add Device"),
       ),
 
       body: BlocListener<DeviceBloc, DeviceState>(
@@ -163,101 +179,107 @@ class _DeviceViewState extends State<DeviceView> {
             builder: (context, state) {
               final isLoading = state is DeviceLoading;
               final devices = state is DeviceLoaded
-                  ? (state.devices)
+                  ? state.devices
                   : <Device>[];
 
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final isDesktop = constraints.maxWidth > 1000;
+              Widget body = ListView(
+                padding: pagePad,
+                children: [
+                  _HeaderCard(
+                    searchController: _searchController,
+                    onChanged: (_) => setState(() {}),
+                    onClear: () {
+                      _searchController.clear();
+                      setState(() {});
+                    },
+                  ),
+                  SizedBox(height: gap),
 
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
-                    children: [
-                      _HeaderCard(
-                        searchController: _searchController,
-                        onChanged: (_) => setState(() {}),
-                        onClear: () {
-                          _searchController.clear();
-                          setState(() {});
-                        },
-                      ),
-                      const SizedBox(height: 14),
+                  if (isLoading && devices.isEmpty) ...[
+                    if (isDesktop)
+                      _DesktopShimmerTable()
+                    else
+                      _MobileShimmerCards(),
+                  ] else if (state is DeviceError) ...[
+                    _ErrorState(
+                      message: state.error,
+                      onRetry: () =>
+                          context.read<DeviceBloc>().add(FetchDevices()),
+                    ),
+                  ] else if (!isLoading && devices.isEmpty) ...[
+                    _EmptyState(
+                      onAdd: () => _showAddOrEditDeviceDialog(context),
+                    ),
+                  ] else ...[
+                    Builder(
+                      builder: (_) {
+                        final filtered = _applySearch(devices);
+                        if (filtered.isEmpty) return const _NoSearchResult();
 
-                      if (isLoading && devices.isEmpty) ...[
-                        // Loading state
-                        if (isDesktop)
-                          _DesktopShimmerTable()
-                        else
-                          _MobileShimmerCards(),
-                      ] else if (state is DeviceError) ...[
-                        _ErrorState(
-                          message: state.error,
-                          onRetry: () =>
-                              context.read<DeviceBloc>().add(FetchDevices()),
-                        ),
-                      ] else if (!isLoading && devices.isEmpty) ...[
-                        _EmptyState(
-                          onAdd: () => _showAddOrEditDeviceDialog(context),
-                        ),
-                      ] else ...[
-                        // Loaded state
-                        Builder(
-                          builder: (_) {
-                            final filtered = _applySearch(devices);
-
-                            if (filtered.isEmpty) {
-                              return const _NoSearchResult();
-                            }
-
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      "Total: ${filtered.length} device",
+                                Text(
+                                  "Total: ${filtered.length} device",
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: theme.textTheme.bodySmall?.color
+                                        ?.withOpacity(0.75),
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (_searchController.text.trim().isNotEmpty)
+                                  Flexible(
+                                    child: Text(
+                                      "Filter: “${_searchController.text.trim()}”",
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: theme.textTheme.bodySmall
                                           ?.copyWith(
-                                            fontWeight: FontWeight.w700,
                                             color: theme
                                                 .textTheme
                                                 .bodySmall
                                                 ?.color
-                                                ?.withOpacity(0.75),
+                                                ?.withOpacity(0.65),
                                           ),
                                     ),
-                                    const Spacer(),
-                                    if (_searchController.text
-                                        .trim()
-                                        .isNotEmpty)
-                                      Text(
-                                        "Filter: “${_searchController.text.trim()}”",
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: theme
-                                                  .textTheme
-                                                  .bodySmall
-                                                  ?.color
-                                                  ?.withOpacity(0.65),
-                                            ),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-
-                                if (isDesktop)
-                                  _buildDesktopView(context, filtered)
-                                else
-                                  _buildCardLayout(context, filtered),
+                                  ),
                               ],
-                            );
-                          },
-                        ),
-                      ],
-                    ],
-                  );
-                },
+                            ),
+                            const SizedBox(height: 10),
+
+                            if (isDesktop)
+                              _buildDesktopView(context, filtered)
+                            else
+                              _buildResponsiveCards(context, filtered),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ],
               );
+
+              // ✅ max width biar rapi di layar besar
+              if (isDesktop) {
+                body = Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1180),
+                    child: body,
+                  ),
+                );
+              } else if (isTablet) {
+                body = Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 980),
+                    child: body,
+                  ),
+                );
+              }
+
+              return body;
             },
           ),
         ),
@@ -319,7 +341,7 @@ class _DeviceViewState extends State<DeviceView> {
                     SizedBox(
                       width: 260,
                       child: Text(
-                        (device.description).trim().isEmpty
+                        device.description.trim().isEmpty
                             ? '-'
                             : device.description,
                         overflow: TextOverflow.ellipsis,
@@ -328,7 +350,7 @@ class _DeviceViewState extends State<DeviceView> {
                   ),
                   DataCell(
                     SizedBox(
-                      width: 320,
+                      width: 340,
                       child: Row(
                         children: [
                           Expanded(
@@ -384,22 +406,49 @@ class _DeviceViewState extends State<DeviceView> {
   }
 
   // =========================
-  // MOBILE CARDS
+  // RESPONSIVE CARDS
+  // mobile: 1 kolom (list)
+  // tablet: 2 kolom (grid)
   // =========================
-  Widget _buildCardLayout(BuildContext context, List<Device> devices) {
-    // ignore: unnecessary_null_comparison
-    devices = devices.where((d) => d != null).toList();
-    return Wrap(
-      spacing: 16,
-      runSpacing: 16,
-      children: devices.asMap().entries.map((entry) {
-        final index = entry.key;
-        final device = entry.value;
-        return SizedBox(
-          width: 420,
-          child: _buildDeviceCard(context, device: device, index: index),
-        );
-      }).toList(),
+  Widget _buildResponsiveCards(BuildContext context, List<Device> devices) {
+    final sizes = AppSizes.of(context);
+    final isTablet = ResponsiveHelper.isTablet(context);
+
+    final double gap = sizes.gapMd;
+
+    if (!isTablet) {
+      // ✅ mobile: 1 kolom full width
+      return Column(
+        children: devices.asMap().entries.map((entry) {
+          final i = entry.key;
+          final d = entry.value;
+
+          return Padding(
+            padding: EdgeInsets.only(bottom: gap),
+            child: SizedBox(
+              width: double.infinity,
+              child: _buildDeviceCard(context, device: d, index: i),
+            ),
+          );
+        }).toList(),
+      );
+    }
+
+    // ✅ tablet: 2 kolom
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: devices.length,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: gap,
+        mainAxisSpacing: gap,
+        childAspectRatio: 1.55,
+      ),
+      itemBuilder: (context, index) {
+        final d = devices[index];
+        return _buildDeviceCard(context, device: d, index: index);
+      },
     );
   }
 
@@ -410,17 +459,21 @@ class _DeviceViewState extends State<DeviceView> {
   }) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final sizes = AppSizes.of(context);
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
 
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(sizes.radius),
+      ),
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(sizes.radius),
           border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
           color: cs.surface,
         ),
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.all(sizes.cardPadding),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -432,7 +485,7 @@ class _DeviceViewState extends State<DeviceView> {
                   child: Text(
                     device.name,
                     style: GoogleFonts.poppins(
-                      fontSize: 16,
+                      fontSize: isMobileSmall ? 14 : 16,
                       fontWeight: FontWeight.w800,
                     ),
                     maxLines: 1,
@@ -458,9 +511,9 @@ class _DeviceViewState extends State<DeviceView> {
             Divider(color: theme.dividerColor.withOpacity(0.12)),
             const SizedBox(height: 10),
 
-            _kv("No", "${index + 1}"),
-            if ((device.description).trim().isNotEmpty)
-              _kv("Description", device.description.trim()),
+            _kv(context, "No", "${index + 1}"),
+            if (device.description.trim().isNotEmpty)
+              _kv(context, "Description", device.description.trim()),
 
             const SizedBox(height: 10),
 
@@ -484,6 +537,7 @@ class _DeviceViewState extends State<DeviceView> {
                   Expanded(
                     child: SelectableText(
                       device.apiKey,
+                      maxLines: 1,
                       style: GoogleFonts.poppins(
                         fontSize: 13,
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -505,15 +559,18 @@ class _DeviceViewState extends State<DeviceView> {
     );
   }
 
-  Widget _kv(String k, String v) {
+  Widget _kv(BuildContext context, String k, String v) {
     final theme = Theme.of(context);
+    final sizes = AppSizes.of(context);
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 92,
+            width: isMobileSmall ? 78 : 92,
             child: Text(
               "$k:",
               style: theme.textTheme.bodySmall?.copyWith(
@@ -527,6 +584,7 @@ class _DeviceViewState extends State<DeviceView> {
               v,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: Colors.black.withOpacity(0.80),
+                fontSize: sizes.body,
               ),
             ),
           ),
@@ -536,7 +594,7 @@ class _DeviceViewState extends State<DeviceView> {
   }
 
   // =========================
-  // DIALOGS
+  // DIALOGS (RESPONSIVE)
   // =========================
   void _showAddOrEditDeviceDialog(BuildContext context, {Device? device}) {
     final isEditing = device != null;
@@ -544,26 +602,33 @@ class _DeviceViewState extends State<DeviceView> {
     final descController = TextEditingController(
       text: device?.description ?? '',
     );
-
-    // ✅ Tambahan: API Key manual
     final apiKeyController = TextEditingController(
       text: (device?.apiKey ?? '').trim(),
     );
 
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final cs = Theme.of(context).colorScheme;
+
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+    final isMobile = ResponsiveHelper.isMobile(context) || isMobileSmall;
+    final isDesktop = ResponsiveHelper.isDesktop(context);
+
+    final double maxDialogWidth = isDesktop ? 560 : 680;
 
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
         return AlertDialog(
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: isMobileSmall ? 12 : 18,
+            vertical: isMobileSmall ? 14 : 24,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
-          titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-          contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+          contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
           title: Text(
             isEditing ? 'Edit Device' : 'Tambah Device Baru',
             style: GoogleFonts.poppins(
@@ -571,134 +636,201 @@ class _DeviceViewState extends State<DeviceView> {
               fontSize: 18,
             ),
           ),
-          content: SizedBox(
-            width: 520,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 10),
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    labelText: 'Device Name',
-                    prefixIcon: Icon(
-                      Icons.devices_other_rounded,
-                      color: cs.primary,
+          content: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxDialogWidth),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameController,
+                    decoration: InputDecoration(
+                      labelText: 'Device Name',
+                      prefixIcon: Icon(
+                        Icons.devices_other_rounded,
+                        color: cs.primary,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      filled: true,
+                      fillColor: Colors.black.withOpacity(0.03),
+                      isDense: true,
                     ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    filled: true,
-                    fillColor: Colors.black.withOpacity(0.03),
                   ),
-                ),
-                const SizedBox(height: 14),
-
-                // ✅ Tambahan: API Key manual (wajib)
-                TextField(
-                  controller: apiKeyController,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(
-                      RegExp(r'[A-Za-z0-9_\-\.]'),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: apiKeyController,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(
+                        RegExp(r'[A-Za-z0-9_\-\.]'),
+                      ),
+                      TextInputFormatter.withFunction((oldValue, newValue) {
+                        return newValue.copyWith(
+                          text: newValue.text.toUpperCase(),
+                        );
+                      }),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: 'API Key (Manual)',
+                      helperText: 'Wajib diisi. Gunakan A-Z 0-9 _ - .',
+                      prefixIcon: Icon(
+                        Icons.vpn_key_rounded,
+                        color: cs.primary,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      filled: true,
+                      fillColor: Colors.black.withOpacity(0.03),
+                      isDense: true,
                     ),
-                    TextInputFormatter.withFunction((oldValue, newValue) {
-                      return newValue.copyWith(
-                        text: newValue.text.toUpperCase(),
-                      );
-                    }),
-                  ],
-                  decoration: InputDecoration(
-                    labelText: 'API Key (Manual)',
-                    helperText: 'Wajib diisi. Gunakan A-Z 0-9 _ - .',
-                    prefixIcon: Icon(Icons.vpn_key_rounded, color: cs.primary),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    filled: true,
-                    fillColor: Colors.black.withOpacity(0.03),
                   ),
-                ),
-                const SizedBox(height: 14),
-
-                TextField(
-                  controller: descController,
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    labelText: 'Description (Optional)',
-                    prefixIcon: Icon(
-                      Icons.description_rounded,
-                      color: cs.primary,
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: descController,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: 'Description (Optional)',
+                      prefixIcon: Icon(
+                        Icons.description_rounded,
+                        color: cs.primary,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      filled: true,
+                      fillColor: Colors.black.withOpacity(0.03),
+                      isDense: true,
                     ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    filled: true,
-                    fillColor: Colors.black.withOpacity(0.03),
                   ),
-                ),
-                const SizedBox(height: 6),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: cs.primary,
-                foregroundColor: cs.onPrimary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+            if (isMobile) ...[
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Batal'),
                 ),
               ),
-              onPressed: () {
-                final name = nameController.text.trim();
-                final desc = descController.text.trim();
-                final apiKey = apiKeyController.text.trim().toUpperCase();
-
-                if (name.isEmpty) {
-                  _snackAwesome(
-                    title: "Validasi",
-                    message: "Nama device tidak boleh kosong",
-                    type: ContentType.warning,
-                  );
-                  return;
-                }
-
-                // ✅ Validasi api key wajib
-                if (apiKey.isEmpty) {
-                  _snackAwesome(
-                    title: "Validasi",
-                    message: "API Key wajib diisi (manual).",
-                    type: ContentType.warning,
-                  );
-                  return;
-                }
-
-                if (isEditing) {
-                  context.read<DeviceBloc>().add(
-                    UpdateDevice(
-                      deviceId: device.id,
-                      name: name,
-                      description: desc,
-                      apiKey: apiKey, // ✅ tambah
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: cs.primary,
+                    foregroundColor: cs.onPrimary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                  );
-                } else {
-                  context.read<DeviceBloc>().add(
-                    AddDevice(
-                      name: name,
-                      description: desc,
-                      apiKey: apiKey, // ✅ tambah
-                    ),
-                  );
-                }
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('Simpan'),
-            ),
+                  ),
+                  onPressed: () {
+                    final name = nameController.text.trim();
+                    final desc = descController.text.trim();
+                    final apiKey = apiKeyController.text.trim().toUpperCase();
+
+                    if (name.isEmpty) {
+                      _snackAwesome(
+                        title: "Validasi",
+                        message: "Nama device tidak boleh kosong",
+                        type: ContentType.warning,
+                      );
+                      return;
+                    }
+
+                    if (apiKey.isEmpty) {
+                      _snackAwesome(
+                        title: "Validasi",
+                        message: "API Key wajib diisi (manual).",
+                        type: ContentType.warning,
+                      );
+                      return;
+                    }
+
+                    if (isEditing) {
+                      context.read<DeviceBloc>().add(
+                        UpdateDevice(
+                          deviceId: device.id,
+                          name: name,
+                          description: desc,
+                          apiKey: apiKey,
+                        ),
+                      );
+                    } else {
+                      context.read<DeviceBloc>().add(
+                        AddDevice(
+                          name: name,
+                          description: desc,
+                          apiKey: apiKey,
+                        ),
+                      );
+                    }
+
+                    Navigator.pop(dialogContext);
+                  },
+                  child: const Text('Simpan'),
+                ),
+              ),
+            ] else ...[
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: cs.primary,
+                  foregroundColor: cs.onPrimary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: () {
+                  final name = nameController.text.trim();
+                  final desc = descController.text.trim();
+                  final apiKey = apiKeyController.text.trim().toUpperCase();
+
+                  if (name.isEmpty) {
+                    _snackAwesome(
+                      title: "Validasi",
+                      message: "Nama device tidak boleh kosong",
+                      type: ContentType.warning,
+                    );
+                    return;
+                  }
+
+                  if (apiKey.isEmpty) {
+                    _snackAwesome(
+                      title: "Validasi",
+                      message: "API Key wajib diisi (manual).",
+                      type: ContentType.warning,
+                    );
+                    return;
+                  }
+
+                  if (isEditing) {
+                    context.read<DeviceBloc>().add(
+                      UpdateDevice(
+                        deviceId: device.id,
+                        name: name,
+                        description: desc,
+                        apiKey: apiKey,
+                      ),
+                    );
+                  } else {
+                    context.read<DeviceBloc>().add(
+                      AddDevice(name: name, description: desc, apiKey: apiKey),
+                    );
+                  }
+
+                  Navigator.pop(dialogContext);
+                },
+                child: const Text('Simpan'),
+              ),
+            ],
           ],
         );
       },
@@ -706,32 +838,57 @@ class _DeviceViewState extends State<DeviceView> {
   }
 
   void _showDeleteConfirmDialog(BuildContext context, Device device) {
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+    final isMobile = ResponsiveHelper.isMobile(context) || isMobileSmall;
+
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: isMobileSmall ? 12 : 18,
+          vertical: isMobileSmall ? 14 : 24,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text('Konfirmasi Hapus'),
         content: Text(
           'Apakah Anda yakin ingin menghapus device "${device.name}"?',
         ),
         actions: [
-          TextButton(
-            child: const Text('Batal'),
-            onPressed: () => Navigator.of(dialogContext).pop(),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+          if (isMobile)
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Batal'),
               ),
+            )
+          else
+            TextButton(
+              child: const Text('Batal'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
             ),
-            child: const Text('Hapus'),
-            onPressed: () {
-              context.read<DeviceBloc>().add(DeleteDevice(deviceId: device.id));
-              Navigator.of(dialogContext).pop();
-            },
+          if (isMobile)
+            const SizedBox(height: 10)
+          else
+            const SizedBox(width: 8),
+          SizedBox(
+            width: isMobile ? double.infinity : null,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: const Text('Hapus'),
+              onPressed: () {
+                context.read<DeviceBloc>().add(
+                  DeleteDevice(deviceId: device.id),
+                );
+                Navigator.of(dialogContext).pop();
+              },
+            ),
           ),
         ],
       ),
@@ -758,17 +915,26 @@ class _HeaderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final sizes = AppSizes.of(context);
+
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+
+    // ✅ sesuai token
+    final double pad = sizes.cardPadding;
+    final double gap = sizes.gapMd;
 
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(sizes.radius),
+      ),
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(sizes.radius),
           border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
           color: cs.surface,
         ),
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(pad),
         child: Column(
           children: [
             Row(
@@ -787,15 +953,14 @@ class _HeaderCard extends StatelessWidget {
                   child: Text(
                     "Daftar Device",
                     style: GoogleFonts.poppins(
-                      fontSize: 16,
+                      fontSize: isMobileSmall ? 14 : 16,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-
+            SizedBox(height: gap),
             Container(
               decoration: BoxDecoration(
                 color: Colors.black.withOpacity(0.03),
@@ -808,9 +973,9 @@ class _HeaderCard extends StatelessWidget {
                 decoration: InputDecoration(
                   hintText: "Cari device (name/desc/api key/id)...",
                   border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 14,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: pad,
+                    vertical: isMobileSmall ? 12 : 14,
                   ),
                   prefixIcon: Padding(
                     padding: const EdgeInsets.only(left: 12, right: 6),
@@ -1089,7 +1254,6 @@ class _NoSearchResult extends StatelessWidget {
 class _DesktopShimmerTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    // Pakai shimmer table row kamu kalau ada
     try {
       return Container(
         width: double.infinity,
@@ -1137,15 +1301,17 @@ class _DesktopShimmerTable extends StatelessWidget {
 class _MobileShimmerCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    // Pakai shimmer card kamu kalau ada
+    final sizes = AppSizes.of(context);
+    final double gap = sizes.gapMd;
+
     try {
-      return Wrap(
-        spacing: 16,
-        runSpacing: 16,
+      return Column(
         children: List.generate(
           6,
-          (_) =>
-              SizedBox(width: 420, child: ShimmerWidgets.deviceCardShimmer()),
+          (_) => Padding(
+            padding: EdgeInsets.only(bottom: gap),
+            child: ShimmerWidgets.deviceCardShimmer(),
+          ),
         ),
       );
     } catch (_) {

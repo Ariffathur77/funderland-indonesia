@@ -1,9 +1,9 @@
 // lib/screens/content/laporan/laporan_per_shift_content.dart
 // ignore_for_file: file_names, deprecated_member_use
 
-import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:excel/excel.dart' as ex;
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -18,7 +18,10 @@ import 'package:funderland_indonesia/repositories/user_repository.dart';
 import 'package:funderland_indonesia/repositories/event_location_repository.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 
-// ✅ timezone (safe init in this file)
+// ✅ app_responsive
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
+
+// ✅ timezone
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -34,12 +37,13 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   bool _includeLokasi = false;
 
   String? _selectedKasir;
-  String?
-  _selectedLokasi; // ini sekarang kita treat sebagai ID lokasi (lebih aman)
 
-  String _selectedFormat = 'PDF'; // PDF / CSV
-  DateTime? _startDate; // dianggap WIB (hasil picker)
-  DateTime? _endDate; // dianggap WIB (hasil picker)
+  // ✅ treat sebagai ID lokasi
+  String? _selectedLokasi;
+
+  String _selectedFormat = 'PDF'; // PDF / EXCEL
+  DateTime? _startDate; // WIB (picker)
+  DateTime? _endDate; // WIB (picker)
 
   List<dynamic> _users = [];
   List<dynamic> _locations = [];
@@ -52,7 +56,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   );
 
   // =========================
-  // ✅ TIMEZONE SAFE (NO LATE)
+  // ✅ TIMEZONE SAFE
   // =========================
   static bool _tzInited = false;
 
@@ -64,9 +68,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     return tz.getLocation('Asia/Jakarta');
   }
 
-  /// FIX UTC -> WIB
-  /// - dt.isUtc => aman
-  /// - dt bukan UTC => anggap itu UTC (kasus API kirim tanpa "Z")
   tz.TZDateTime _toWib(DateTime dt) {
     final DateTime utc = dt.isUtc
         ? dt
@@ -83,8 +84,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     return tz.TZDateTime.from(utc, _jakarta());
   }
 
-  /// DateTime picker kamu (tanpa timezone) dianggap WIB,
-  /// jadi convert ke TZDateTime Asia/Jakarta.
   tz.TZDateTime _pickerToWib(DateTime dt) {
     return tz.TZDateTime(
       _jakarta(),
@@ -113,8 +112,20 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   @override
   void initState() {
     super.initState();
-    _jakarta(); // init tz early
+    _jakarta();
     _loadUsersAndLocations();
+  }
+
+  // =========================
+  // INPUT DECORATION
+  // =========================
+  InputDecoration _dec({String? hint}) {
+    return InputDecoration(
+      hintText: hint,
+      isDense: true,
+      border: const OutlineInputBorder(),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+    );
   }
 
   // =========================
@@ -145,11 +156,8 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   }
 
   // =========================
-  // LOCATION PICKER + MAPPING
+  // LOCATION MAPPING
   // =========================
-
-  /// Ambil ID lokasi dari Transaction (kalau ada).
-  /// Kita coba banyak kemungkinan nama field karena model sering beda-beda.
   String? _pickLocationIdFromTransaction(Transaction t) {
     try {
       final dynamic any = t as dynamic;
@@ -172,12 +180,10 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     }
   }
 
-  /// Ambil nama lokasi langsung dari Transaction (kalau ada).
   String? _pickLocationNameFromTransaction(Transaction t) {
     try {
       final dynamic any = t as dynamic;
 
-      // yang paling sering
       final n1 = any.lokasiName;
       if (n1 != null && n1.toString().trim().isNotEmpty) return n1.toString();
 
@@ -187,7 +193,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
       final n3 = any.eventLocationName;
       if (n3 != null && n3.toString().trim().isNotEmpty) return n3.toString();
 
-      // kadang nested object: eventLocation { id, name }
       final obj = any.eventLocation;
       if (obj != null) {
         final name = (obj.name ?? '').toString().trim();
@@ -200,7 +205,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     }
   }
 
-  /// Cari nama lokasi dari master _locations berdasarkan id.
   String _locationNameById(String? id) {
     if (id == null || id.trim().isEmpty) return '-';
     try {
@@ -214,13 +218,11 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     }
   }
 
-  /// Final resolver: kalau transaksi punya nama => pakai.
-  /// kalau cuma punya id => lookup master.
-  /// kalau gak ada semua => '-'
   String _resolveLocationName(Transaction t) {
     final nameDirect = _pickLocationNameFromTransaction(t);
-    if (nameDirect != null && nameDirect.trim().isNotEmpty)
+    if (nameDirect != null && nameDirect.trim().isNotEmpty) {
       return nameDirect.trim();
+    }
 
     final id = _pickLocationIdFromTransaction(t);
     final nameById = _locationNameById(id);
@@ -233,31 +235,23 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     if (!_includeLokasi) return true;
     if ((_selectedLokasi ?? '').trim().isEmpty) return true;
 
-    // Kita pakai ID master lokasi sebagai filter (lebih pasti)
     final targetId = _selectedLokasi!.trim();
     final trxLocId = _pickLocationIdFromTransaction(t);
 
-    // kalau transaksi gak punya id lokasi, kita gak bisa pastikan match
-    // => return false supaya filter bener-bener kerja
     if (trxLocId == null || trxLocId.trim().isEmpty) return false;
-
     return trxLocId.trim() == targetId;
   }
 
   // =========================
-  // MATCH / FILTER (WIB)
+  // MATCH FILTER (WIB)
   // =========================
   bool _matchShiftRange(Transaction t) {
     if (_startDate == null || _endDate == null) return true;
 
-    // transaksi -> WIB (safe UTC->WIB)
     final dtWib = _toWib(t.transactionDate);
-
-    // picker -> WIB timezone Asia/Jakarta
     final startWib = _pickerToWib(_startDate!);
     final endWib = _pickerToWib(_endDate!);
 
-    // inclusive start & end
     return !dtWib.isBefore(startWib) && !dtWib.isAfter(endWib);
   }
 
@@ -300,7 +294,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     try {
       final bookingRepository = context.read<BookingRepository>();
 
-      // ✅ Request ke server pakai UTC (boundary dari WIB -> UTC)
       final startWib = _pickerToWib(_startDate!);
       final endWib = _pickerToWib(_endDate!);
 
@@ -310,14 +303,8 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
       );
 
       var filtered = List<Transaction>.from(transactions);
-
-      // ✅ filter shift range (WIB)
       filtered = filtered.where(_matchShiftRange).toList();
-
-      // ✅ filter kasir (optional)
       filtered = filtered.where(_matchCashier).toList();
-
-      // ✅ filter lokasi (optional) + sekarang benar-benar jalan
       filtered = filtered.where(_matchLocation).toList();
 
       if (filtered.isEmpty) {
@@ -354,7 +341,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           endWib: endWib,
         );
       } else {
-        await _exportCsv(
+        await _exportExcel(
           data: filtered,
           totalTransactions: totalTransactions,
           totalRevenue: totalRevenue,
@@ -383,7 +370,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   }
 
   // =========================
-  // EXPORT PDF (WIB)
+  // EXPORT PDF
   // =========================
   Future<void> _exportPdf({
     required List<Transaction> data,
@@ -442,8 +429,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
             ),
           ),
           pw.SizedBox(height: 14),
-
-          // info shift
           pw.Container(
             padding: const pw.EdgeInsets.all(10),
             decoration: pw.BoxDecoration(
@@ -483,8 +468,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
             ),
           ),
           pw.SizedBox(height: 10),
-
-          // ringkasan
           pw.Container(
             padding: const pw.EdgeInsets.all(10),
             decoration: pw.BoxDecoration(
@@ -508,7 +491,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
             ),
           ),
           pw.SizedBox(height: 10),
-
           if (paymentBreakdown.isNotEmpty) ...[
             pw.Text(
               'BREAKDOWN METODE PEMBAYARAN',
@@ -518,7 +500,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
             _paymentTable(paymentBreakdown),
             pw.SizedBox(height: 10),
           ],
-
           pw.Text(
             'DETAIL TRANSAKSI',
             style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
@@ -530,7 +511,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     );
 
     final bytes = await pdf.save();
-
     final baseName =
         'laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(_wibNow())}';
 
@@ -652,8 +632,6 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           final i = entry.key + 1;
           final t = entry.value;
 
-          final locationName = _resolveLocationName(t);
-
           final cells = <String>[
             '$i',
             DateFormat(
@@ -662,7 +640,7 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
             ).format(_toWib(t.transactionDate)),
             t.customerName ?? '-',
             if (_includeKasir) (t.cashierName ?? '-'),
-            if (_includeLokasi) locationName,
+            if (_includeLokasi) _resolveLocationName(t),
             t.paymentMethod ?? '-',
             (t.paymentStatus.isEmpty ? '-' : t.paymentStatus),
             _currency.format(t.grandTotal ?? 0),
@@ -684,9 +662,9 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   }
 
   // =========================
-  // EXPORT CSV (WIB)
+  // EXPORT EXCEL (.xlsx)
   // =========================
-  Future<void> _exportCsv({
+  Future<void> _exportExcel({
     required List<Transaction> data,
     required int totalTransactions,
     required int totalRevenue,
@@ -694,30 +672,76 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     required tz.TZDateTime startWib,
     required tz.TZDateTime endWib,
   }) async {
-    final sb = StringBuffer();
+    final excel = ex.Excel.createExcel();
 
-    sb.writeln('LAPORAN PENJUALAN PER SHIFT');
-    sb.writeln(
-      'Periode (WIB),${_csv(DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(startWib))}'
-      ' - ${_csv(DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(endWib))}',
-    );
+    // Sheet utama
+    final sheet = excel['Laporan Shift'];
 
-    sb.writeln(
-      'Kasir,${_csv(_includeKasir ? (_selectedKasir ?? 'Semua') : 'Tidak difilter')}',
-    );
-    sb.writeln(
-      'Lokasi,${_csv(_includeLokasi ? (_selectedLokasi?.isNotEmpty == true ? _locationNameById(_selectedLokasi) : 'Semua') : 'Tidak difilter')}',
-    );
-    sb.writeln(
-      'Export (WIB),${_csv(DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(_wibNow()))}',
-    );
-    sb.writeln('Total Transaksi,$totalTransactions');
-    sb.writeln('Total Pendapatan,${_csv(_currency.format(totalRevenue))}');
-    sb.writeln('');
+    // Header info
+    sheet.appendRow([ex.TextCellValue('LAPORAN PENJUALAN PER SHIFT')]);
+    sheet.appendRow([ex.TextCellValue('Funderland Indonesia')]);
+    sheet.appendRow([ex.TextCellValue('')]);
 
+    sheet.appendRow([
+      ex.TextCellValue('Periode (WIB)'),
+      ex.TextCellValue(
+        '${DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(startWib)}'
+        ' - ${DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(endWib)}',
+      ),
+    ]);
+
+    sheet.appendRow([
+      ex.TextCellValue('Kasir'),
+      ex.TextCellValue(
+        _includeKasir
+            ? (_selectedKasir?.trim().isNotEmpty == true
+                  ? _selectedKasir!
+                  : 'Semua Kasir')
+            : 'Tidak difilter',
+      ),
+    ]);
+
+    sheet.appendRow([
+      ex.TextCellValue('Lokasi'),
+      ex.TextCellValue(
+        _includeLokasi
+            ? (_selectedLokasi?.trim().isNotEmpty == true
+                  ? _locationNameById(_selectedLokasi)
+                  : 'Semua Lokasi')
+            : 'Tidak difilter',
+      ),
+    ]);
+
+    sheet.appendRow([
+      ex.TextCellValue('Export (WIB)'),
+      ex.TextCellValue(
+        DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(_wibNow()),
+      ),
+    ]);
+
+    sheet.appendRow([ex.TextCellValue('')]);
+
+    // Ringkasan
+    sheet.appendRow([ex.TextCellValue('RINGKASAN')]);
+    sheet.appendRow([
+      ex.TextCellValue('Total Transaksi'),
+      ex.IntCellValue(totalTransactions),
+    ]);
+    sheet.appendRow([
+      ex.TextCellValue('Total Pendapatan'),
+      ex.IntCellValue(totalRevenue),
+    ]);
+
+    sheet.appendRow([ex.TextCellValue('')]);
+
+    // Breakdown metode pembayaran
     if (paymentBreakdown.isNotEmpty) {
-      sb.writeln('BREAKDOWN METODE PEMBAYARAN');
-      sb.writeln('Metode,Jumlah,Total');
+      sheet.appendRow([ex.TextCellValue('BREAKDOWN METODE PEMBAYARAN')]);
+      sheet.appendRow([
+        ex.TextCellValue('Metode'),
+        ex.TextCellValue('Jumlah'),
+        ex.TextCellValue('Total'),
+      ]);
 
       final entries = paymentBreakdown.entries.toList()
         ..sort(
@@ -725,58 +749,84 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         );
 
       for (final e in entries) {
-        sb.writeln(
-          '${_csv(e.key)},${e.value['count'] ?? 0},${_csv(_currency.format(e.value['amount'] ?? 0))}',
-        );
+        sheet.appendRow([
+          ex.TextCellValue(e.key),
+          ex.IntCellValue(e.value['count'] ?? 0),
+          ex.IntCellValue(e.value['amount'] ?? 0),
+        ]);
       }
-      sb.writeln('');
+
+      sheet.appendRow([ex.TextCellValue('')]);
     }
 
-    sb.writeln('DETAIL TRANSAKSI');
-    final headers = <String>[
-      'No',
-      'Waktu (WIB)',
-      'Customer',
-      if (_includeKasir) 'Kasir',
-      if (_includeLokasi) 'Lokasi',
-      'PaymentMethod',
-      'PaymentStatus',
-      'Total',
-    ];
-    sb.writeln(headers.map(_csv).join(','));
+    // Detail transaksi
+    sheet.appendRow([ex.TextCellValue('DETAIL TRANSAKSI')]);
 
-    for (var i = 0; i < data.length; i++) {
-      final t = data[i];
-      final row = <String>[
-        '${i + 1}',
-        DateFormat('dd/MM/yy HH:mm', 'id_ID').format(_toWib(t.transactionDate)),
-        t.customerName ?? '-',
-        if (_includeKasir) (t.cashierName ?? '-'),
-        if (_includeLokasi) _resolveLocationName(t),
-        t.paymentMethod ?? '-',
-        (t.paymentStatus.isEmpty ? '-' : t.paymentStatus),
-        _currency.format(t.grandTotal ?? 0),
+    final headers = <ex.CellValue>[
+      ex.TextCellValue('No'),
+      ex.TextCellValue('Waktu (WIB)'),
+      ex.TextCellValue('Customer'),
+      if (_includeKasir) ex.TextCellValue('Kasir'),
+      if (_includeLokasi) ex.TextCellValue('Lokasi'),
+      ex.TextCellValue('Metode Bayar'),
+      ex.TextCellValue('Status Bayar'),
+      ex.TextCellValue('Total'),
+    ];
+
+    sheet.appendRow(headers);
+
+    for (final entry in data.asMap().entries) {
+      final i = entry.key + 1;
+      final t = entry.value;
+
+      final row = <ex.CellValue>[
+        ex.IntCellValue(i),
+        ex.TextCellValue(
+          DateFormat(
+            'dd/MM/yyyy HH:mm',
+            'id_ID',
+          ).format(_toWib(t.transactionDate)),
+        ),
+        ex.TextCellValue((t.customerName ?? '-').toString()),
+        if (_includeKasir) ex.TextCellValue((t.cashierName ?? '-').toString()),
+        if (_includeLokasi) ex.TextCellValue(_resolveLocationName(t)),
+        ex.TextCellValue((t.paymentMethod ?? '-').toString()),
+        ex.TextCellValue(
+          (t.paymentStatus.isEmpty ? '-' : t.paymentStatus).toString(),
+        ),
+        ex.IntCellValue((t.grandTotal ?? 0)),
       ];
-      sb.writeln(row.map(_csv).join(','));
+
+      sheet.appendRow(row);
+    }
+
+    // Remove sheet default "Sheet1" kalau ada
+    if (excel.sheets.keys.contains('Sheet1') && excel.sheets.keys.length > 1) {
+      excel.delete('Sheet1');
+    }
+
+    final bytes = excel.encode();
+    if (bytes == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('❌ Gagal membuat file Excel')),
+      );
+      return;
     }
 
     final baseName =
         'laporan_shift_${DateFormat('yyyyMMdd_HHmm').format(_wibNow())}';
 
-    final bytes = utf8.encode(sb.toString());
-
     await FileSaver.instance.saveFile(
       name: baseName,
       bytes: Uint8List.fromList(bytes),
-      ext: 'csv',
-      mimeType: MimeType.csv,
+      ext: 'xlsx',
+      mimeType: MimeType.microsoftExcel,
     );
   }
 
-  String _csv(String v) => '"${v.replaceAll('"', '""')}"';
-
   // =========================
-  // UI
+  // UI BUILDERS (✅ no overflow)
   // =========================
   Widget _buildDesktopOptionalFilters() {
     return Row(
@@ -803,6 +853,22 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   Widget _buildKasirFilter() {
     final isKasirReady = _users.isNotEmpty;
 
+    final items = _users
+        .map(
+          (user) => DropdownMenuItem<String>(
+            value: user.name.toString(),
+            child: SizedBox(
+              width: double.infinity,
+              child: Text(
+                user.name.toString(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        )
+        .toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -828,20 +894,27 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           )
         else
           DropdownButtonFormField<String>(
+            isExpanded: true,
             value: _includeKasir ? _selectedKasir : null,
             hint: const Text('Pilih Kasir (Opsional)'),
             onChanged: _includeKasir
                 ? (value) => setState(() => _selectedKasir = value)
                 : null,
-            items: _users
-                .map(
-                  (user) => DropdownMenuItem<String>(
-                    value: user.name.toString(),
-                    child: Text(user.name.toString()),
+            items: items,
+            selectedItemBuilder: (context) {
+              return items.map((it) {
+                final txt = (it.value ?? '').toString();
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    txt,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                )
-                .toList(),
-            decoration: const InputDecoration(border: OutlineInputBorder()),
+                );
+              }).toList();
+            },
+            decoration: _dec(hint: 'Pilih Kasir (Opsional)'),
           ),
       ],
     );
@@ -850,7 +923,22 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   Widget _buildLokasiFilter() {
     final isLokasiReady = _locations.isNotEmpty;
 
-    // kalau user toggle include lokasi, tapi master kosong -> tetep tampil notice
+    final items = _locations
+        .map(
+          (loc) => DropdownMenuItem<String>(
+            value: loc.id.toString(), // ✅ ID
+            child: SizedBox(
+              width: double.infinity,
+              child: Text(
+                loc.name.toString(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        )
+        .toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -876,26 +964,33 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           )
         else
           DropdownButtonFormField<String>(
+            isExpanded: true,
             value: _includeLokasi ? _selectedLokasi : null,
             hint: const Text('Pilih Lokasi (Opsional)'),
             onChanged: _includeLokasi
                 ? (value) => setState(() => _selectedLokasi = value)
                 : null,
-            // ✅ pakai ID, tapi tampilkan NAME
-            items: _locations
-                .map(
-                  (loc) => DropdownMenuItem<String>(
-                    value: loc.id.toString(),
-                    child: Text(loc.name.toString()),
+            items: items,
+            selectedItemBuilder: (context) {
+              return items.map((it) {
+                final id = (it.value ?? '').toString();
+                final label = _locationNameById(id);
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                )
-                .toList(),
-            decoration: const InputDecoration(border: OutlineInputBorder()),
+                );
+              }).toList();
+            },
+            decoration: _dec(hint: 'Pilih Lokasi (Opsional)'),
           ),
         const SizedBox(height: 6),
         if (_includeLokasi)
           const Text(
-            'Note: Lokasi transaksi akan diambil dari field lokasi pada Transaction (nama/id). Jika transaksi tidak membawa id/nama lokasi, akan tetap "-"',
+            'Note: Filter lokasi pakai ID. Jika transaksi tidak membawa id lokasi, maka dianggap tidak match.',
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
       ],
@@ -935,6 +1030,11 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
             ],
           );
 
+    final formatItems = const [
+      DropdownMenuItem(value: 'PDF', child: Text('PDF')),
+      DropdownMenuItem(value: 'EXCEL', child: Text('Excel (.xlsx)')),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -944,16 +1044,39 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         ),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          initialValue: _selectedFormat,
-          onChanged: (value) =>
-              setState(() => _selectedFormat = value ?? 'PDF'),
-          items: const ['PDF', 'CSV']
+          isExpanded: true,
+          value: _selectedFormat,
+          items: formatItems
               .map(
-                (format) =>
-                    DropdownMenuItem(value: format, child: Text(format)),
+                (it) => DropdownMenuItem<String>(
+                  value: it.value,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(
+                      (it.child as Text).data ?? it.value!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
               )
               .toList(),
-          decoration: const InputDecoration(border: OutlineInputBorder()),
+          selectedItemBuilder: (context) {
+            return formatItems.map((it) {
+              final label = (it.child as Text).data ?? it.value!;
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            }).toList();
+          },
+          onChanged: (value) =>
+              setState(() => _selectedFormat = value ?? 'PDF'),
+          decoration: _dec(hint: 'Pilih Format'),
         ),
         const SizedBox(height: 24),
         shiftTimeFilters,
@@ -1032,6 +1155,8 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
                 Expanded(
                   child: Text(
                     _fmtWibFromPicker(isStart ? _startDate : _endDate),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(fontSize: 16),
                   ),
                 ),
@@ -1043,85 +1168,91 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     );
   }
 
+  // =========================
+  // MAIN BUILD
+  // =========================
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isDesktop = constraints.maxWidth > 900;
+    final sizes = AppSizes.of(context);
+    final isDesktop = ResponsiveHelper.isDesktop(context);
+    final isMobile =
+        ResponsiveHelper.isMobile(context) ||
+        ResponsiveHelper.isMobileSmall(context);
 
-        final content = SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Laporan Penjualan Per Shift',
-                style: GoogleFonts.poppins(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 24),
-              isDesktop
-                  ? _buildDesktopOptionalFilters()
-                  : _buildMobileOptionalFilters(),
-              const SizedBox(height: 24),
-              const Divider(),
-              const SizedBox(height: 24),
-              _buildFormatAndShiftTimeFilters(isDesktop),
-              const SizedBox(height: 32),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  icon: _isLoading
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
-                            ),
-                          ),
-                        )
-                      : Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: const Icon(
-                            Icons.download_for_offline_outlined,
-                          ),
-                        ),
-                  label: Text(_isLoading ? 'Memuat...' : 'Download Laporan'),
-                  onPressed: (_isLoading || !_isShiftValid())
-                      ? null
-                      : _generateReport,
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    textStyle: GoogleFonts.poppins(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-            ],
+    final double hPad = isDesktop ? 32 : 16;
+    final double vPad = isMobile ? 16 : 24;
+
+    final content = SingleChildScrollView(
+      padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Laporan Penjualan Per Shift',
+            style: GoogleFonts.poppins(
+              fontSize: isDesktop ? 28 : 24,
+              fontWeight: FontWeight.bold,
+            ),
           ),
-        );
+          const SizedBox(height: 24),
 
-        if (isDesktop) {
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1000),
-              child: Card(
-                elevation: 2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: content,
+          isDesktop
+              ? _buildDesktopOptionalFilters()
+              : _buildMobileOptionalFilters(),
+
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 24),
+
+          _buildFormatAndShiftTimeFilters(isDesktop),
+
+          const SizedBox(height: 32),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              icon: _isLoading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: const Icon(Icons.download_for_offline_outlined),
+                    ),
+              label: Text(_isLoading ? 'Memuat...' : 'Download Laporan'),
+              onPressed: (_isLoading || !_isShiftValid())
+                  ? null
+                  : _generateReport,
+              style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                textStyle: GoogleFonts.poppins(fontWeight: FontWeight.bold),
               ),
             ),
-          );
-        }
-
-        return content;
-      },
+          ),
+        ],
+      ),
     );
+
+    if (isDesktop) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: Card(
+            elevation: 2,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(sizes.radius),
+            ),
+            child: content,
+          ),
+        ),
+      );
+    }
+
+    return content;
   }
 }

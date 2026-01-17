@@ -8,7 +8,6 @@ import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/screens/auth/register.dart';
 import 'package:funderland_indonesia/screens/home/home_page.dart';
-import 'package:funderland_indonesia/screens/landing_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -86,7 +85,6 @@ class _LoginPageState extends State<LoginPage> {
 
     setState(() => _redirecting = true);
 
-    // aman untuk web/desktop agar tidak double build pop/push
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       Navigator.of(
@@ -100,6 +98,8 @@ class _LoginPageState extends State<LoginPage> {
     final size = MediaQuery.of(context).size;
     final isDesktop = size.width > 900;
     final isTablet = size.width > 600 && size.width <= 900;
+
+    final double sidePadding = isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0);
 
     return WillPopScope(
       onWillPop: () async {
@@ -118,24 +118,11 @@ class _LoginPageState extends State<LoginPage> {
         return true;
       },
       child: Scaffold(
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: Icon(Icons.arrow_back, color: Colors.orange.shade600),
-            onPressed: () => Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const LandingPage()),
-            ),
-            tooltip: 'Kembali ke Landing Page',
-          ),
-        ),
         body: BlocConsumer<AuthBloc, AuthState>(
           listener: (context, state) async {
-            // ✅ kalau login gagal: matikan overlay redirecting (kalau sempat nyala)
+            // login gagal
             if (state is AuthFailure) {
               if (_redirecting) setState(() => _redirecting = false);
-
               if (_isTokenNoise(state.error)) return;
 
               _showSnack(
@@ -145,9 +132,9 @@ class _LoginPageState extends State<LoginPage> {
               );
             }
 
-            // ✅ sukses login: tampilkan snackbar, tunggu sebentar, lalu navigate
+            // login sukses
             if (state is AuthAuthenticated) {
-              if (_redirecting) return; // anti double navigate
+              if (_redirecting) return;
 
               _showSnack(
                 title: 'Login Berhasil!',
@@ -155,14 +142,12 @@ class _LoginPageState extends State<LoginPage> {
                 type: ContentType.success,
               );
 
-              // beri jeda biar user lihat overlay/snackbar
               await Future.delayed(const Duration(milliseconds: 500));
-
               if (!mounted) return;
               _goToHome();
             }
 
-            // ✅ kalau logout/unauth masuk ke login page, pastikan overlay mati
+            // reset overlay
             if (state is AuthUnauthenticated || state is AuthInitial) {
               if (_redirecting) setState(() => _redirecting = false);
             }
@@ -174,7 +159,9 @@ class _LoginPageState extends State<LoginPage> {
 
             return Stack(
               children: [
-                // ===== UI LOGIN =====
+                // =========================
+                // BACKGROUND
+                // =========================
                 Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -187,24 +174,81 @@ class _LoginPageState extends State<LoginPage> {
                       ],
                     ),
                   ),
-                  child: Center(
-                    child: SingleChildScrollView(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isDesktop
-                              ? 48.0
-                              : (isTablet ? 40.0 : 24.0),
-                          vertical: 24.0,
+
+                  // =========================
+                  // ✅ SAME STRUCTURE AS REGISTER
+                  // =========================
+                  child: SafeArea(
+                    child: Column(
+                      children: [
+                        // ===== Custom AppBar (PILL)
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isDesktop
+                                ? 48.0
+                                : (isTablet ? 40.0 : 24.0),
+                            vertical: 16.0,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      // ignore: deprecated_member_use
+                                      color: Colors.black.withOpacity(0.05),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: IconButton(
+                                  icon: Icon(
+                                    Icons.arrow_back_rounded,
+                                    color: Colors.orange.shade600,
+                                  ),
+                                  onPressed: () => Navigator.pop(context),
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              const Text(
+                                'Kembali',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        child: isDesktop
-                            ? _buildDesktopLayout()
-                            : _buildMobileLayout(),
-                      ),
+
+                        // ===== Content
+                        Expanded(
+                          child: Center(
+                            child: SingleChildScrollView(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: sidePadding,
+                                  vertical: 24.0,
+                                ),
+                                child: isDesktop
+                                    ? _buildDesktopLayout()
+                                    : _buildMobileLayout(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
 
-                // ===== OVERLAY LOADING =====
+                // =========================
+                // OVERLAY LOADING
+                // =========================
                 if (showOverlay)
                   Positioned.fill(
                     child: AbsorbPointer(
@@ -265,6 +309,9 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  // =========================
+  // DESKTOP LAYOUT
+  // =========================
   Widget _buildDesktopLayout() {
     return Container(
       constraints: const BoxConstraints(maxWidth: 1000),
@@ -322,6 +369,9 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  // =========================
+  // MOBILE LAYOUT
+  // =========================
   Widget _buildMobileLayout() {
     return Container(
       constraints: const BoxConstraints(maxWidth: 450),
@@ -348,6 +398,9 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  // =========================
+  // LOGIN FORM
+  // =========================
   Widget _buildLoginForm() {
     return Form(
       key: _formKey,
@@ -396,7 +449,6 @@ class _LoginPageState extends State<LoginPage> {
               filled: true,
               fillColor: Colors.grey.shade50,
             ),
-            keyboardType: TextInputType.text,
             validator: (v) =>
                 (v?.isEmpty ?? true) ? 'Username wajib diisi' : null,
           ),
@@ -455,7 +507,7 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 12),
 
-          // Login button (tidak perlu BlocBuilder lagi karena overlay sudah ada)
+          // Login button
           Container(
             height: 56,
             decoration: BoxDecoration(

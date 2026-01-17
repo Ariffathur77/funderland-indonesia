@@ -143,4 +143,6 @@ class Gambar {
       'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/love.png';
   static const String tiktok =
       'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/tik-tok.png';
+  static const String instagram =
+      'https://beumfeidcelxmiengiun.supabase.co/storage/v1/object/public/images/public/instagram.png';
 }

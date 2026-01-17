@@ -1,9 +1,9 @@
 // lib/screens/content/laporan/laporan_rekap_content.dart
 // ignore_for_file: file_names, deprecated_member_use
 
-import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:excel/excel.dart' as ex;
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -12,6 +12,12 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:shimmer/shimmer.dart';
+
+// ✅ app_responsive
+import 'package:funderland_indonesia/widgets/app_responsive.dart';
+
+// ✅ timezone safe init
+import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'package:funderland_indonesia/models/transaction.dart';
@@ -27,10 +33,11 @@ class LaporanRekapContent extends StatefulWidget {
 }
 
 class _LaporanRekapContentState extends State<LaporanRekapContent> {
-  String _selectedFormat = 'PDF'; // PDF / CSV
+  String _selectedFormat = 'PDF'; // PDF / EXCEL
   ReportDateType _reportDateType = ReportDateType.daily;
-  DateTime? _selectedDate;
-  DateTimeRange? _selectedDateRange;
+
+  DateTime? _selectedDate; // picker dianggap WIB
+  DateTimeRange? _selectedDateRange; // picker dianggap WIB
 
   bool _isLoading = false;
 
@@ -40,28 +47,22 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
     decimalDigits: 0,
   );
 
-  // ===== TZ Location cache (biar nggak getLocation berulang) =====
-  late final tz.Location _jakarta;
+  // =========================
+  // ✅ TIMEZONE SAFE (NO LATE)
+  // =========================
+  static bool _tzInited = false;
 
-  @override
-  void initState() {
-    super.initState();
-
-    // Pastikan timezone sudah di-initialize di main.dart (lihat catatan bawah).
-    _jakarta = tz.getLocation('Asia/Jakarta');
+  tz.Location _jakarta() {
+    if (!_tzInited) {
+      tzdata.initializeTimeZones();
+      _tzInited = true;
+    }
+    return tz.getLocation('Asia/Jakarta');
   }
 
-  // =========================================================
-  // ✅ TIMEZONE FIX (UTC -> WIB)
-  // =========================================================
-
-  /// Ini "obat" untuk kasus kamu:
-  /// - API kirim waktu UTC tapi string tidak punya "Z/offset"
-  /// - Flutter parse jadi local/naive => jam jadi 00:09 padahal itu UTC
-  ///
-  /// Maka:
-  /// - Kalau dt.isUtc: aman, langsung convert
-  /// - Kalau dt bukan UTC: kita anggap itu UTC (rebuild DateTime.utc dari komponennya)
+  /// FIX UTC -> WIB
+  /// - dt.isUtc => aman
+  /// - dt bukan UTC => anggap itu UTC (kasus API kirim tanpa "Z")
   tz.TZDateTime _toWib(DateTime dt) {
     final DateTime utc = dt.isUtc
         ? dt
@@ -75,226 +76,343 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
             dt.millisecond,
             dt.microsecond,
           );
-
-    return tz.TZDateTime.from(utc, _jakarta);
+    return tz.TZDateTime.from(utc, _jakarta());
   }
 
-  String _fmtWib(DateTime dt, {String pattern = 'dd/MM/yyyy HH:mm'}) {
-    final wib = _toWib(dt);
-    return DateFormat(pattern, 'id_ID').format(wib);
-  }
+  tz.TZDateTime _wibNow() => _toWib(DateTime.now());
 
   bool _isDateSelected() {
     if (_reportDateType == ReportDateType.daily) return _selectedDate != null;
-    if (_reportDateType == ReportDateType.range)
+    if (_reportDateType == ReportDateType.range) {
       return _selectedDateRange != null;
+    }
     return false;
   }
 
+  InputDecoration _dec({String? label, String? hint}) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      isDense: true,
+      border: const OutlineInputBorder(),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _jakarta(); // init tz early
+  }
+
+  // =========================
+  // BUILD
+  // =========================
   @override
   Widget build(BuildContext context) {
-    // Bloc di sini nggak dipakai untuk generate data (biar stabil),
-    // tapi kamu boleh tetap wrap dengan BlocProvider di atas kalau file ini
-    // berada di area yang sudah pakai Bloc.
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isDesktop = constraints.maxWidth > 800;
+    final sizes = AppSizes.of(context);
 
-        final content = SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+    final isMobile =
+        ResponsiveHelper.isMobile(context) ||
+        ResponsiveHelper.isMobileSmall(context);
+    final isTablet = ResponsiveHelper.isTablet(context);
+    final isDesktop = ResponsiveHelper.isDesktop(context);
+
+    // Admin-style padding (lebih rapat dari default AppSizes.vPadding)
+    final double hPad = isDesktop ? 32 : (isTablet ? 24 : 16);
+    final double vPad = isMobile ? 16 : 24;
+
+    final double titleSize = isDesktop ? 28 : (isTablet ? 26 : 22);
+
+    final content = SingleChildScrollView(
+      padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Laporan Rekap Penjualan',
+            style: GoogleFonts.poppins(
+              fontSize: titleSize,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Generate rekap transaksi berdasarkan tanggal/periode.',
+            style: GoogleFonts.poppins(
+              fontSize: sizes.caption,
+              color: Colors.grey[600],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          _sectionCard(
+            sizes: sizes,
+            title: 'Tanggal & Format',
+            child: _buildFormatAndDateFilters(
+              sizes: sizes,
+              isMobile: isMobile,
+              isDesktop: isDesktop,
+            ),
+          ),
+
+          const SizedBox(height: 22),
+
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              icon: _isLoading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : Shimmer.fromColors(
+                      baseColor: Colors.grey[300]!,
+                      highlightColor: Colors.grey[100]!,
+                      child: const Icon(Icons.download_for_offline_outlined),
+                    ),
+              label: Text(
+                _isLoading ? 'Memuat...' : 'Download Laporan',
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+              ),
+              onPressed: (_isLoading || !_isDateSelected())
+                  ? null
+                  : _generateReport,
+              style: ElevatedButton.styleFrom(
+                padding: EdgeInsets.symmetric(vertical: isMobile ? 14 : 16),
+                backgroundColor: Colors.blue.shade700,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(sizes.radius),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (isDesktop) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: Card(
+            elevation: 2,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(sizes.radius),
+            ),
+            child: content,
+          ),
+        ),
+      );
+    }
+
+    return content;
+  }
+
+  // =========================
+  // UI HELPERS
+  // =========================
+  Widget _sectionCard({
+    required AppSizes sizes,
+    required String title,
+    required Widget child,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      child: Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(sizes.radius),
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(sizes.radius),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Laporan Rekap Penjualan',
+                title,
                 style: GoogleFonts.poppins(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              const SizedBox(height: 24),
-
-              _buildFormatAndDateFilters(),
-
-              const SizedBox(height: 32),
-
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  icon: _isLoading
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
-                            ),
-                          ),
-                        )
-                      : Shimmer.fromColors(
-                          baseColor: Colors.grey[300]!,
-                          highlightColor: Colors.grey[100]!,
-                          child: const Icon(
-                            Icons.download_for_offline_outlined,
-                          ),
-                        ),
-                  label: Text(_isLoading ? 'Memuat...' : 'Download Laporan'),
-                  onPressed: (_isLoading || !_isDateSelected())
-                      ? null
-                      : _generateReport,
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    textStyle: GoogleFonts.poppins(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
+              const SizedBox(height: 14),
+              child,
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFormatAndDateFilters({
+    required AppSizes sizes,
+    required bool isMobile,
+    required bool isDesktop,
+  }) {
+    // ✅ segmented aman di mobile (scroll horizontal)
+    Widget dateTypeSegment() {
+      final seg = SegmentedButton<ReportDateType>(
+        segments: const [
+          ButtonSegment(value: ReportDateType.daily, label: Text('Harian')),
+          ButtonSegment(value: ReportDateType.range, label: Text('Periode')),
+        ],
+        selected: {_reportDateType},
+        onSelectionChanged: (newSelection) {
+          setState(() {
+            _reportDateType = newSelection.first;
+            _selectedDate = null;
+            _selectedDateRange = null;
+          });
+        },
+      );
+
+      if (isMobile) {
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 320),
+            child: seg,
+          ),
         );
-
-        if (isDesktop) {
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1000),
-              child: Card(
-                elevation: 2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: content,
-              ),
-            ),
-          );
-        }
-
-        return content;
-      },
-    );
-  }
-
-  Widget _buildFormatAndDateFilters() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Format Laporan',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          initialValue: _selectedFormat,
-          onChanged: (value) =>
-              setState(() => _selectedFormat = value ?? 'PDF'),
-          items: const ['PDF', 'CSV']
-              .map(
-                (format) =>
-                    DropdownMenuItem(value: format, child: Text(format)),
-              )
-              .toList(),
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-        ),
-        const SizedBox(height: 24),
-
-        Text(
-          'Tipe Laporan Tanggal',
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 8),
-        SegmentedButton<ReportDateType>(
-          segments: const [
-            ButtonSegment(value: ReportDateType.daily, label: Text('Harian')),
-            ButtonSegment(value: ReportDateType.range, label: Text('Periode')),
-          ],
-          selected: {_reportDateType},
-          onSelectionChanged: (newSelection) {
-            setState(() {
-              _reportDateType = newSelection.first;
-              _selectedDate = null;
-              _selectedDateRange = null;
-            });
-          },
-        ),
-        const SizedBox(height: 16),
-
-        if (_reportDateType == ReportDateType.daily)
-          _buildDatePicker('Pilih Tanggal')
-        else
-          _buildDatePicker('Pilih Range Tanggal'),
-      ],
-    );
-  }
-
-  Widget _buildDatePicker(String label) {
-    String placeholderText = 'Belum dipilih';
-
-    if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      placeholderText = DateFormat(
-        'd MMMM yyyy',
-        'id_ID',
-      ).format(_selectedDate!);
-    } else if (_reportDateType == ReportDateType.range &&
-        _selectedDateRange != null) {
-      final start = DateFormat(
-        'd MMM',
-        'id_ID',
-      ).format(_selectedDateRange!.start);
-      final end = DateFormat(
-        'd MMM yyyy',
-        'id_ID',
-      ).format(_selectedDateRange!.end);
-      placeholderText = '$start - $end';
+      }
+      return seg;
     }
 
-    return Column(
+    // ✅ dropdown anti overflow
+    final formatItems = const [
+      _FormatItem('PDF', 'PDF'),
+      _FormatItem('EXCEL', 'Excel (.xlsx)'),
+    ];
+
+    final formatField = DropdownButtonFormField<String>(
+      isExpanded: true,
+      value: _selectedFormat,
+      onChanged: (value) => setState(() => _selectedFormat = value ?? 'PDF'),
+      items: formatItems
+          .map(
+            (it) => DropdownMenuItem<String>(
+              value: it.value,
+              child: SizedBox(
+                width: double.infinity,
+                child: Text(
+                  it.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          )
+          .toList(),
+      selectedItemBuilder: (context) {
+        return formatItems
+            .map(
+              (it) => Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  it.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            )
+            .toList();
+      },
+      decoration: _dec(label: 'Format Laporan'),
+    );
+
+    final dateField = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        InkWell(
-          onTap: () async {
-            if (_reportDateType == ReportDateType.daily) {
-              final date = await showDatePicker(
-                context: context,
-                initialDate: _selectedDate ?? DateTime.now(),
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2100),
-              );
-              if (date != null) setState(() => _selectedDate = date);
-            } else {
-              final range = await showDateRangePicker(
-                context: context,
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2100),
-                initialDateRange: _selectedDateRange,
-              );
-              if (range != null) setState(() => _selectedDateRange = range);
-            }
-          },
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.grey[400]!),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Shimmer.fromColors(
-                  baseColor: Colors.grey[300]!,
-                  highlightColor: Colors.grey[100]!,
-                  child: const Icon(
-                    Icons.calendar_today,
-                    color: Colors.grey,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(child: Text(placeholderText)),
-              ],
-            ),
-          ),
-        ),
+        dateTypeSegment(),
+        const SizedBox(height: 14),
+        _buildDatePicker(isMobile: isMobile),
       ],
+    );
+
+    // ✅ tablet/desktop: 2 kolom biar lega
+    if (!isMobile) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: formatField),
+          const SizedBox(width: 16),
+          Expanded(child: dateField),
+        ],
+      );
+    }
+
+    // ✅ mobile: 1 kolom
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [formatField, const SizedBox(height: 14), dateField],
+    );
+  }
+
+  Widget _buildDatePicker({required bool isMobile}) {
+    String text = 'Pilih Tanggal';
+
+    if (_reportDateType == ReportDateType.daily) {
+      text = (_selectedDate == null)
+          ? 'Pilih Tanggal'
+          : DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDate!);
+    } else {
+      text = (_selectedDateRange == null)
+          ? 'Pilih Range Tanggal'
+          : '${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.start)}'
+                ' - ${DateFormat('dd/MM/yyyy', 'id_ID').format(_selectedDateRange!.end)}';
+    }
+
+    return InkWell(
+      onTap: () async {
+        if (_reportDateType == ReportDateType.daily) {
+          final d = await showDatePicker(
+            context: context,
+            initialDate: _selectedDate ?? DateTime.now(),
+            firstDate: DateTime(2020),
+            lastDate: DateTime.now(),
+          );
+          if (d != null) setState(() => _selectedDate = d);
+        } else {
+          final r = await showDateRangePicker(
+            context: context,
+            firstDate: DateTime(2020),
+            lastDate: DateTime.now(),
+            initialDateRange: _selectedDateRange,
+          );
+          if (r != null) setState(() => _selectedDateRange = r);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey.shade400),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.calendar_today, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -303,9 +421,8 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
   // =========================
   List<Transaction> _filterByDate(List<Transaction> items) {
     if (_reportDateType == ReportDateType.daily && _selectedDate != null) {
-      // start/end dihitung di WIB (bukan local device)
       final startWib = tz.TZDateTime(
-        _jakarta,
+        _jakarta(),
         _selectedDate!.year,
         _selectedDate!.month,
         _selectedDate!.day,
@@ -320,13 +437,13 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
 
     if (_reportDateType == ReportDateType.range && _selectedDateRange != null) {
       final startWib = tz.TZDateTime(
-        _jakarta,
+        _jakarta(),
         _selectedDateRange!.start.year,
         _selectedDateRange!.start.month,
         _selectedDateRange!.start.day,
       );
       final endWib = tz.TZDateTime(
-        _jakarta,
+        _jakarta(),
         _selectedDateRange!.end.year,
         _selectedDateRange!.end.month,
         _selectedDateRange!.end.day,
@@ -361,9 +478,7 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
     if (!_isDateSelected()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Silakan pilih tanggal harian atau periode terlebih dahulu',
-          ),
+          content: Text('Silakan pilih tanggal / periode terlebih dahulu'),
         ),
       );
       return;
@@ -384,13 +499,11 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
         return;
       }
 
-      var filtered = _filterByDate(transactions);
+      final filtered = _filterByDate(transactions);
 
       if (filtered.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Tidak ada data yang sesuai dengan filter tanggal'),
-          ),
+          const SnackBar(content: Text('Tidak ada data sesuai filter tanggal')),
         );
         return;
       }
@@ -401,21 +514,20 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
         (sum, t) => sum + (t.grandTotal ?? 0),
       );
 
-      // breakdown by payment method
       final paymentBreakdown = <String, Map<String, int>>{};
+      final statusBreakdown = <String, Map<String, int>>{};
+      final cashierBreakdown = <String, Map<String, int>>{};
+
       for (final t in filtered) {
         final method = (t.paymentMethod ?? '').trim();
-        if (method.isEmpty) continue;
-        paymentBreakdown.putIfAbsent(method, () => {'count': 0, 'amount': 0});
-        paymentBreakdown[method]!['count'] =
-            (paymentBreakdown[method]!['count'] ?? 0) + 1;
-        paymentBreakdown[method]!['amount'] =
-            (paymentBreakdown[method]!['amount'] ?? 0) + (t.grandTotal ?? 0);
-      }
+        if (method.isNotEmpty) {
+          paymentBreakdown.putIfAbsent(method, () => {'count': 0, 'amount': 0});
+          paymentBreakdown[method]!['count'] =
+              (paymentBreakdown[method]!['count'] ?? 0) + 1;
+          paymentBreakdown[method]!['amount'] =
+              (paymentBreakdown[method]!['amount'] ?? 0) + (t.grandTotal ?? 0);
+        }
 
-      // breakdown by payment status
-      final statusBreakdown = <String, Map<String, int>>{};
-      for (final t in filtered) {
         final status = t.paymentStatus.trim().isEmpty
             ? 'UNKNOWN'
             : t.paymentStatus.trim();
@@ -424,11 +536,7 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
             (statusBreakdown[status]!['count'] ?? 0) + 1;
         statusBreakdown[status]!['amount'] =
             (statusBreakdown[status]!['amount'] ?? 0) + (t.grandTotal ?? 0);
-      }
 
-      // breakdown by cashier
-      final cashierBreakdown = <String, Map<String, int>>{};
-      for (final t in filtered) {
         final cashier = (t.cashierName ?? 'UNKNOWN').trim();
         cashierBreakdown.putIfAbsent(cashier, () => {'count': 0, 'amount': 0});
         cashierBreakdown[cashier]!['count'] =
@@ -446,7 +554,7 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
           cashierBreakdown: cashierBreakdown,
         );
       } else {
-        await _exportCsv(
+        await _exportExcel(
           totalTransactions: totalTransactions,
           totalRevenue: totalRevenue,
           paymentBreakdown: paymentBreakdown,
@@ -455,15 +563,12 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
         );
       }
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✅ ${_selectedFormat.toUpperCase()} berhasil disimpan / didownload',
-            ),
-          ),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✅ ${_selectedFormat.toUpperCase()} berhasil diunduh'),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -475,7 +580,7 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
   }
 
   // =========================
-  // EXPORT PDF (UNIVERSAL)
+  // EXPORT PDF
   // =========================
   Future<void> _exportPdf({
     required int totalTransactions,
@@ -563,12 +668,11 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
           pw.SizedBox(height: 6),
           pw.Text(_periodText(), style: const pw.TextStyle(fontSize: 10)),
           pw.Text(
-            'Export: ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(DateTime.now())}',
+            'Export (WIB): ${DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(_wibNow())}',
             style: const pw.TextStyle(fontSize: 10),
           ),
           pw.Divider(),
           pw.SizedBox(height: 8),
-
           pw.Container(
             padding: const pw.EdgeInsets.all(10),
             decoration: pw.BoxDecoration(
@@ -622,7 +726,6 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
             ),
           ),
           pw.SizedBox(height: 12),
-
           if (paymentBreakdown.isNotEmpty) ...[
             pw.Text(
               'BREAKDOWN METODE PEMBAYARAN',
@@ -632,7 +735,6 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
             breakdownTable('Metode', paymentBreakdown),
             pw.SizedBox(height: 12),
           ],
-
           if (statusBreakdown.isNotEmpty) ...[
             pw.Text(
               'BREAKDOWN STATUS PEMBAYARAN',
@@ -642,7 +744,6 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
             breakdownTable('Status', statusBreakdown),
             pw.SizedBox(height: 12),
           ],
-
           if (cashierBreakdown.isNotEmpty) ...[
             pw.Text(
               'BREAKDOWN KASIR',
@@ -657,7 +758,7 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
 
     final bytes = await pdf.save();
     final baseName =
-        'laporan_rekap_${DateFormat('yyyyMMdd_HHmm').format(_toWib(DateTime.now()))}';
+        'laporan_rekap_${DateFormat('yyyyMMdd_HHmm').format(_wibNow())}';
 
     await FileSaver.instance.saveFile(
       name: baseName,
@@ -668,60 +769,101 @@ class _LaporanRekapContentState extends State<LaporanRekapContent> {
   }
 
   // =========================
-  // EXPORT CSV (UNIVERSAL)
+  // EXPORT EXCEL (.xlsx)
   // =========================
-  Future<void> _exportCsv({
+  Future<void> _exportExcel({
     required int totalTransactions,
     required int totalRevenue,
     required Map<String, Map<String, int>> paymentBreakdown,
     required Map<String, Map<String, int>> statusBreakdown,
     required Map<String, Map<String, int>> cashierBreakdown,
   }) async {
-    final sb = StringBuffer();
+    final excel = ex.Excel.createExcel();
+    final sheet = excel['Rekap Penjualan'];
 
-    sb.writeln('LAPORAN REKAP PENJUALAN');
-    sb.writeln('Periode,${_csv(_periodText())}');
-    sb.writeln(
-      'Export (WIB),${_csv(_fmtWib(DateTime.now(), pattern: 'dd/MM/yyyy HH:mm:ss'))}',
-    );
-    sb.writeln('Total Transaksi,$totalTransactions');
-    sb.writeln('Total Pendapatan,${_csv(_currency.format(totalRevenue))}');
-    sb.writeln('');
+    sheet.appendRow([ex.TextCellValue('LAPORAN REKAP PENJUALAN')]);
+    sheet.appendRow([ex.TextCellValue('Funderland Indonesia')]);
+    sheet.appendRow([ex.TextCellValue('')]);
+
+    sheet.appendRow([
+      ex.TextCellValue('Periode'),
+      ex.TextCellValue(_periodText()),
+    ]);
+    sheet.appendRow([
+      ex.TextCellValue('Export (WIB)'),
+      ex.TextCellValue(
+        DateFormat('dd/MM/yyyy HH:mm:ss', 'id_ID').format(_wibNow()),
+      ),
+    ]);
+    sheet.appendRow([ex.TextCellValue('')]);
+
+    sheet.appendRow([ex.TextCellValue('RINGKASAN')]);
+    sheet.appendRow([
+      ex.TextCellValue('Total Transaksi'),
+      ex.IntCellValue(totalTransactions),
+    ]);
+    sheet.appendRow([
+      ex.TextCellValue('Total Pendapatan'),
+      ex.IntCellValue(totalRevenue),
+    ]);
+    sheet.appendRow([ex.TextCellValue('')]);
 
     void writeBreakdown(String title, Map<String, Map<String, int>> map) {
+      if (map.isEmpty) return;
+
       final entries = map.entries.toList()
         ..sort(
           (a, b) => (b.value['amount'] ?? 0).compareTo(a.value['amount'] ?? 0),
         );
 
-      sb.writeln(title);
-      sb.writeln('Nama,Jumlah,Total');
+      sheet.appendRow([ex.TextCellValue(title)]);
+      sheet.appendRow([
+        ex.TextCellValue('Nama'),
+        ex.TextCellValue('Jumlah'),
+        ex.TextCellValue('Total'),
+      ]);
+
       for (final e in entries) {
-        final count = e.value['count'] ?? 0;
-        final amount = e.value['amount'] ?? 0;
-        sb.writeln('${_csv(e.key)},$count,${_csv(_currency.format(amount))}');
+        sheet.appendRow([
+          ex.TextCellValue(e.key),
+          ex.IntCellValue(e.value['count'] ?? 0),
+          ex.IntCellValue(e.value['amount'] ?? 0),
+        ]);
       }
-      sb.writeln('');
+      sheet.appendRow([ex.TextCellValue('')]);
     }
 
-    if (paymentBreakdown.isNotEmpty)
-      writeBreakdown('BREAKDOWN METODE PEMBAYARAN', paymentBreakdown);
-    if (statusBreakdown.isNotEmpty)
-      writeBreakdown('BREAKDOWN STATUS PEMBAYARAN', statusBreakdown);
-    if (cashierBreakdown.isNotEmpty)
-      writeBreakdown('BREAKDOWN KASIR', cashierBreakdown);
+    writeBreakdown('BREAKDOWN METODE PEMBAYARAN', paymentBreakdown);
+    writeBreakdown('BREAKDOWN STATUS PEMBAYARAN', statusBreakdown);
+    writeBreakdown('BREAKDOWN KASIR', cashierBreakdown);
+
+    if (excel.sheets.keys.contains('Sheet1') && excel.sheets.keys.length > 1) {
+      excel.delete('Sheet1');
+    }
+
+    final bytes = excel.encode();
+    if (bytes == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('❌ Gagal membuat file Excel')),
+      );
+      return;
+    }
 
     final baseName =
-        'laporan_rekap_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}';
-    final bytes = utf8.encode(sb.toString());
+        'laporan_rekap_${DateFormat('yyyyMMdd_HHmm').format(_wibNow())}';
 
     await FileSaver.instance.saveFile(
       name: baseName,
       bytes: Uint8List.fromList(bytes),
-      ext: 'csv',
-      mimeType: MimeType.csv,
+      ext: 'xlsx',
+      mimeType: MimeType.microsoftExcel,
     );
   }
+}
 
-  String _csv(String v) => '"${v.replaceAll('"', '""')}"';
+class _FormatItem {
+  final String value;
+  final String label;
+  const _FormatItem(this.value, this.label);
 }
