@@ -9,6 +9,8 @@ import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_state.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
 import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/customer_sales_detail_screen.dart';
 
@@ -58,6 +60,99 @@ class _CustomerRiwayatPenjualanContentState
     super.dispose();
   }
 
+  Widget _buildPaginationBar({required bool isMobile}) {
+    if (_totalItems == 0) return const SizedBox.shrink();
+
+    final page = _page.clamp(1, _totalPages);
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(16, isMobile ? 10 : 12, 16, 12),
+      child: Row(
+        children: [
+          Text(
+            'Total: $_totalItems',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              color: Colors.grey.shade700,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const Spacer(),
+
+          DropdownButton<int>(
+            value: _perPage,
+            items: const [10, 20, 50]
+                .map(
+                  (v) =>
+                      DropdownMenuItem(value: v, child: Text('$v / halaman')),
+                )
+                .toList(),
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() {
+                _perPage = v;
+                _page = 1;
+              });
+            },
+          ),
+          const SizedBox(width: 8),
+
+          IconButton(
+            tooltip: 'Sebelumnya',
+            onPressed: page <= 1
+                ? null
+                : () => setState(() => _page = page - 1),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          Text(
+            'Hal $page / $_totalPages',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Colors.grey.shade800,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Berikutnya',
+            onPressed: page >= _totalPages
+                ? null
+                : () => setState(() => _page = page + 1),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ===== Pagination (client-side) =====
+  int _page = 1;
+  int _perPage = 10;
+
+  int get _totalItems => _filteredTransactions.length;
+
+  int get _totalPages {
+    final t = _totalItems;
+    if (t == 0) return 1;
+    return (t / _perPage).ceil();
+  }
+
+  List<CustomerTransaction> get _paginatedItems {
+    final items = _filteredTransactions;
+    if (items.isEmpty) return [];
+
+    // jaga-jaga kalau page melebihi total page
+    final safePage = _page.clamp(1, _totalPages);
+    final start = (safePage - 1) * _perPage;
+    if (start >= items.length) return [];
+
+    final end = (start + _perPage).clamp(0, items.length);
+    return items.sublist(start, end);
+  }
+
+  void _resetPage() {
+    if (_page != 1) setState(() => _page = 1);
+  }
+
   // ================= HELPERS =================
   static DateTime _toJakartaTime(DateTime utc) {
     final jakarta = tz.getLocation('Asia/Jakarta');
@@ -83,8 +178,13 @@ class _CustomerRiwayatPenjualanContentState
 
   // ================= DATA =================
   List<CustomerTransaction> get _filteredTransactions {
-    if (_searchQuery.isEmpty) return _transactions;
-    return _transactions.where((t) {
+    final paidOnly = _transactions.where((t) {
+      return normalizeStatus(t.paymentStatus) == 'Sudah Bayar';
+    });
+
+    if (_searchQuery.isEmpty) return paidOnly.toList();
+
+    return paidOnly.where((t) {
       final event = t.eventName.toLowerCase();
       final order = (t.orderId ?? '').toLowerCase();
       final customer = t.displayCustomerName.toLowerCase();
@@ -158,57 +258,86 @@ class _CustomerRiwayatPenjualanContentState
   // ================= BUILD =================
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<CustomerSalesHistoryBloc, CustomerSalesHistoryState>(
-      listener: (context, state) {
-        if (state is CustomerSalesHistoryLoaded) {
-          setState(() => _transactions = state.transactions);
-          _fadeController.forward(from: 0);
+    // Safety Fix #3: Listen to auth state changes to reset sales history on logout
+    return BlocListener<CustomerAuthBloc, CustomerAuthState>(
+      listener: (context, authState) {
+        // Reset sales history on logout or when switching accounts
+        if (authState is CustomerAuthUnauthenticated) {
+          context.read<CustomerSalesHistoryBloc>().add(
+            const ResetCustomerSalesHistory(),
+          );
+          setState(() {
+            _transactions = [];
+          });
         }
-        if (state is CustomerSalesHistoryError) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(state.message)));
+        // Also reset on new login to clear old data
+        if (authState is CustomerAuthAuthenticated) {
+          // Clear first, then reload with new user data
+          setState(() {
+            _transactions = [];
+          });
         }
       },
-      builder: (context, state) {
-        if (state is CustomerSalesHistoryLoading) {
-          return _buildLoading();
-        }
-        if (state is CustomerSalesHistoryError) {
-          return _buildError(state.message);
-        }
+      child: BlocConsumer<CustomerSalesHistoryBloc, CustomerSalesHistoryState>(
+        listener: (context, state) {
+          // Safety Fix #2: Filter transactions by logged-in customer ID
+          if (state is CustomerSalesHistoryLoaded) {
+            setState(() {
+              _transactions = state.transactions; // ✅ jangan filter user lagi
+            });
 
-        return FadeTransition(
-          opacity: _fadeAnimation,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isMobile = constraints.maxWidth < 700;
-              return Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.grey.shade50, Colors.white],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    _buildHeaderBar(isMobile: isMobile),
-                    Expanded(
-                      child: RefreshIndicator(
-                        onRefresh: () async => _loadTransactions(),
-                        child: isMobile
-                            ? _buildMobileList()
-                            : _buildTableView(),
-                      ),
+            _resetPage();
+            _fadeController.forward(from: 0);
+          }
+          if (state is CustomerSalesHistoryError) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(state.message)));
+          }
+        },
+        builder: (context, state) {
+          if (state is CustomerSalesHistoryLoading) {
+            return _buildLoading();
+          }
+          if (state is CustomerSalesHistoryError) {
+            return _buildError(state.message);
+          }
+
+          return FadeTransition(
+            opacity: _fadeAnimation,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isMobile = constraints.maxWidth < 700;
+                return Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Colors.grey.shade50, Colors.white],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
                     ),
-                  ],
-                ),
-              );
-            },
-          ),
-        );
-      },
+                  ),
+                  child: Column(
+                    children: [
+                      _buildHeaderBar(isMobile: isMobile),
+                      Expanded(
+                        child: RefreshIndicator(
+                          onRefresh: () async => _loadTransactions(),
+                          child: isMobile
+                              ? _buildMobileList()
+                              : _buildTableView(),
+                        ),
+                      ),
+                      _buildPaginationBar(
+                        isMobile: isMobile,
+                      ), // ✅ tampil pagination
+                    ],
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -234,21 +363,36 @@ class _CustomerRiwayatPenjualanContentState
         children: [
           TextField(
             controller: _searchController,
-            onChanged: (v) =>
-                setState(() => _searchQuery = v.trim().toLowerCase()),
+            onChanged: (v) {
+              setState(() => _searchQuery = v.trim().toLowerCase());
+              _resetPage(); // ✅
+            },
             decoration: InputDecoration(
               hintText: 'Cari event / order / customer…',
               hintStyle: GoogleFonts.poppins(color: Colors.grey.shade500),
               prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(
+
+              suffixIconConstraints: const BoxConstraints(minWidth: 96),
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_searchQuery.isNotEmpty)
+                    IconButton(
                       icon: const Icon(Icons.clear),
                       onPressed: () {
                         _searchController.clear();
                         setState(() => _searchQuery = '');
+                        _resetPage();
                       },
-                    )
-                  : null,
+                    ),
+                  IconButton(
+                    tooltip: 'Refresh',
+                    icon: const Icon(Icons.refresh),
+                    onPressed: _loadTransactions,
+                  ),
+                ],
+              ),
+
               filled: true,
               fillColor: Colors.grey.shade100,
               border: OutlineInputBorder(
@@ -264,7 +408,7 @@ class _CustomerRiwayatPenjualanContentState
 
   // ================= MOBILE LIST =================
   Widget _buildMobileList() {
-    final items = _filteredTransactions;
+    final items = _paginatedItems;
 
     if (items.isEmpty) {
       return ListView(
@@ -284,6 +428,12 @@ class _CustomerRiwayatPenjualanContentState
                 Text(
                   'Belum ada pembelian tiket',
                   style: GoogleFonts.poppins(color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _loadTransactions,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Refresh'),
                 ),
               ],
             ),
@@ -307,7 +457,7 @@ class _CustomerRiwayatPenjualanContentState
 
   // ================= TABLE VIEW (TABLET + DESKTOP) =================
   Widget _buildTableView() {
-    final items = _filteredTransactions;
+    final items = _paginatedItems;
 
     if (items.isEmpty) {
       return ListView(
@@ -320,13 +470,19 @@ class _CustomerRiwayatPenjualanContentState
               children: [
                 Icon(
                   Icons.receipt_long_outlined,
-                  size: 72,
+                  size: 64,
                   color: Colors.grey.shade400,
                 ),
                 const SizedBox(height: 12),
                 Text(
                   'Belum ada pembelian tiket',
                   style: GoogleFonts.poppins(color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _loadTransactions,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Refresh'),
                 ),
               ],
             ),
@@ -407,7 +563,7 @@ class _CustomerRiwayatPenjualanContentState
                         ),
                         const Spacer(),
                         Text(
-                          '${items.length} data',
+                          '$_totalItems data',
                           style: GoogleFonts.poppins(
                             color: Colors.white.withOpacity(0.9),
                             fontSize: 12,

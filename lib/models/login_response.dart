@@ -2,6 +2,26 @@ import 'package:json_annotation/json_annotation.dart';
 
 part 'login_response.g.dart';
 
+// ===========================
+// ✅ PERMISSION HELPER
+// ===========================
+List<String> parsePermissionsToStrings(dynamic raw) {
+  if (raw is List) {
+    return raw
+        .map((e) {
+          if (e is String) return e.trim();
+          if (e is Map) {
+            final v = e['code'] ?? e['name'] ?? e['permission'];
+            return v?.toString().trim() ?? '';
+          }
+          return e.toString().trim();
+        })
+        .where((x) => x.isNotEmpty)
+        .toList();
+  }
+  return <String>[];
+}
+
 @JsonSerializable()
 class LoginResponse {
   final String status;
@@ -19,26 +39,23 @@ class LoginResponse {
 
   Map<String, dynamic> toJson() => _$LoginResponseToJson(this);
 
-  // 🔥 Extension method untuk check permission
+  // ✅ check permission (string)
   bool hasPermission(String permissionCode) {
-    return data.user.role.permissions.any((p) => p.code == permissionCode);
+    return data.user.role.permissions.contains(permissionCode);
   }
 
-  // Helper untuk get user
   User get user => data.user;
-
-  // Helper untuk get token
   String get token => data.token;
-
-  // Helper untuk get refresh token
   String get refreshToken => data.refreshToken;
 }
 
 @JsonSerializable()
 class LoginData {
   final String token;
+
   @JsonKey(name: 'refresh_token')
   final String refreshToken;
+
   final User user;
 
   LoginData({
@@ -50,7 +67,33 @@ class LoginData {
   factory LoginData.fromJson(Map<String, dynamic> json) =>
       _$LoginDataFromJson(json);
 
-  Map<String, dynamic> toJson() => _$LoginDataToJson(this);
+  Map<String, dynamic> toJson() => {
+    'token': token,
+    'refresh_token': refreshToken,
+    'user': user.toJson(),
+  };
+}
+
+// ===========================
+// ✅ ACCESSIBLE LOCATION
+// ===========================
+@JsonSerializable()
+class AccessibleLocation {
+  final int id;
+  final String name;
+  final String? address;
+
+  AccessibleLocation({required this.id, required this.name, this.address});
+
+  factory AccessibleLocation.fromJson(Map<String, dynamic> json) {
+    return AccessibleLocation(
+      id: json['id'] is int ? json['id'] as int : int.parse('${json['id']}'),
+      name: (json['name'] ?? '').toString(),
+      address: json['address']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'address': address};
 }
 
 @JsonSerializable()
@@ -60,10 +103,30 @@ class User {
   final String username;
   final String email;
   final String phone;
-  final Role role;
+  final AuthRole role;
+
   @JsonKey(name: 'is_active')
   final bool isActive;
-  final String? shift; // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
+
+  final String? shift;
+
+  @JsonKey(name: 'shift_start')
+  final String? shiftStart;
+
+  @JsonKey(name: 'shift_end')
+  final String? shiftEnd;
+
+  @JsonKey(name: 'current_shift')
+  final String? currentShift;
+
+  @JsonKey(name: 'shift_name')
+  final String? shiftName;
+
+  @JsonKey(name: 'accessible_locations')
+  final List<AccessibleLocation>? accessibleLocations;
+
+  @JsonKey(name: 'current_location')
+  final AccessibleLocation? currentLocation;
 
   User({
     required this.id,
@@ -74,100 +137,82 @@ class User {
     required this.role,
     required this.isActive,
     this.shift,
+    this.shiftStart,
+    this.shiftEnd,
+    this.currentShift,
+    this.shiftName,
+    this.accessibleLocations,
+    this.currentLocation,
   });
 
+  List<int> get locationIds =>
+      (accessibleLocations ?? const []).map((loc) => loc.id).toList();
+
+  List<String> get locationNames =>
+      (accessibleLocations ?? const []).map((loc) => loc.name).toList();
+
+  String get locationNamesString =>
+      locationNames.isEmpty ? '' : locationNames.join(', ');
+
+  int? get currentLocationId => currentLocation?.id;
+
+  int? get locationId => locationIds.isNotEmpty ? locationIds.first : null;
+  String? get locationName =>
+      locationNames.isNotEmpty ? locationNames.first : null;
+
   factory User.fromJson(Map<String, dynamic> json) => _$UserFromJson(json);
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'username': username,
+    'email': email,
+    'phone': phone,
+    'role': role.toJson(),
+    'is_active': isActive,
+    'shift': shift,
+    'shift_start': shiftStart,
+    'shift_end': shiftEnd,
+    'current_shift': currentShift,
+    'shift_name': shiftName,
+    'accessible_locations': accessibleLocations
+        ?.map((e) => e.toJson())
+        .toList(),
+    'current_location': currentLocation?.toJson(),
+  };
 
-  Map<String, dynamic> toJson() => _$UserToJson(this);
-
-  @override
-  String toString() {
-    return 'User(id: $id, name: $name, username: $username, email: $email, '
-        'phone: $phone, role: $role, isActive: $isActive, shift: $shift)';
-  }
-
-  // Helper method untuk check permission langsung dari user
   bool hasPermission(String permissionCode) {
-    return role.permissions.any((p) => p.code == permissionCode);
+    return role.permissions.contains(permissionCode);
   }
 
-  // Helper untuk check apakah user punya salah satu dari beberapa permission
   bool hasAnyPermission(List<String> permissionCodes) {
     return permissionCodes.any((code) => hasPermission(code));
   }
 
-  // Helper untuk check apakah user punya semua permission yang disebutkan
   bool hasAllPermissions(List<String> permissionCodes) {
     return permissionCodes.every((code) => hasPermission(code));
   }
-
-  // Get permissions by group
-  List<Permission> getPermissionsByGroup(String group) {
-    return role.permissions.where((p) => p.group == group).toList();
-  }
 }
 
+// ✅ AuthRole - untuk login/session (permissions = List<String>)
 @JsonSerializable()
-class Role {
+class AuthRole {
   final int id;
   final String name;
-  final List<Permission> permissions;
 
-  Role({required this.id, required this.name, required this.permissions});
+  // ✅ backend kirim List<String> -> kita parse aman
+  @JsonKey(fromJson: parsePermissionsToStrings, defaultValue: <String>[])
+  final List<String> permissions;
 
-  factory Role.fromJson(Map<String, dynamic> json) => _$RoleFromJson(json);
+  AuthRole({required this.id, required this.name, required this.permissions});
 
-  Map<String, dynamic> toJson() => _$RoleToJson(this);
+  factory AuthRole.fromJson(Map<String, dynamic> json) =>
+      _$AuthRoleFromJson(json);
+  Map<String, dynamic> toJson() => _$AuthRoleToJson(this);
 
   @override
   String toString() {
-    return 'Role(id: $id, name: $name, permissions: $permissions)';
+    return 'AuthRole(id: $id, name: $name, permissions: $permissions)';
   }
 
-  // Helper untuk get permission codes saja
-  List<String> get permissionCodes => permissions.map((p) => p.code).toList();
-
-  // Helper untuk group permissions
-  Map<String, List<Permission>> get groupedPermissions {
-    final Map<String, List<Permission>> grouped = {};
-    for (var permission in permissions) {
-      grouped.putIfAbsent(permission.group, () => []).add(permission);
-    }
-    return grouped;
-  }
-}
-
-@JsonSerializable()
-class Permission {
-  final int id;
-  final String code;
-  final String name;
-  final String group;
-
-  Permission({
-    required this.id,
-    required this.code,
-    required this.name,
-    required this.group,
-  });
-
-  factory Permission.fromJson(Map<String, dynamic> json) =>
-      _$PermissionFromJson(json);
-
-  Map<String, dynamic> toJson() => _$PermissionToJson(this);
-
-  @override
-  String toString() {
-    return 'Permission(id: $id, code: $code, name: $name, group: $group)';
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Permission &&
-          runtimeType == other.runtimeType &&
-          code == other.code;
-
-  @override
-  int get hashCode => code.hashCode;
+  List<String> get permissionCodes => permissions;
 }

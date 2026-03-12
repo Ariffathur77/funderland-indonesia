@@ -1,18 +1,18 @@
-import 'dart:ui' show FontFeature;
+import 'dart:ui';
 
+import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/device/device_bloc.dart';
 import 'package:funderland_indonesia/models/device.dart';
+import 'package:funderland_indonesia/widgets/app_responsive.dart'; // ✅ JANGAN DIUBAH
 import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-// ✅ app_responsive (JANGAN DIUBAH)
-import 'package:funderland_indonesia/widgets/app_responsive.dart';
-
-// Widget utama yang menggunakan BLoC global
+/// =======================================================
+/// DEVICE CONTENT (trigger fetch via BLoC global)
+/// =======================================================
 class DeviceContent extends StatefulWidget {
   const DeviceContent({super.key});
 
@@ -33,6 +33,9 @@ class _DeviceContentState extends State<DeviceContent> {
   }
 }
 
+/// =======================================================
+/// DEVICE VIEW (UI + dialogs)
+/// =======================================================
 class DeviceView extends StatefulWidget {
   const DeviceView({super.key});
 
@@ -41,7 +44,7 @@ class DeviceView extends StatefulWidget {
 }
 
 class _DeviceViewState extends State<DeviceView> {
-  final _searchController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void dispose() {
@@ -49,6 +52,9 @@ class _DeviceViewState extends State<DeviceView> {
     super.dispose();
   }
 
+  // -------------------------
+  // Helpers
+  // -------------------------
   void _snackAwesome({
     required String title,
     required String message,
@@ -70,9 +76,10 @@ class _DeviceViewState extends State<DeviceView> {
       ..showSnackBar(snackBar);
   }
 
-  void _copyApiKey(String apiKey) async {
+  Future<void> _copyApiKey(String apiKey) async {
     await Clipboard.setData(ClipboardData(text: apiKey));
     if (!mounted) return;
+
     _snackAwesome(
       title: "Tersalin",
       message: "API Key berhasil disalin ke clipboard",
@@ -96,37 +103,38 @@ class _DeviceViewState extends State<DeviceView> {
     }).toList();
   }
 
+  // -------------------------
+  // Build
+  // -------------------------
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final sizes = AppSizes.of(context);
 
+    final sizes = AppSizes.of(context);
     final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+    final isMobile = ResponsiveHelper.isMobile(context) || isMobileSmall;
     final isTablet = ResponsiveHelper.isTablet(context);
     final isDesktop = ResponsiveHelper.isDesktop(context);
 
-    // ✅ mapping sesuai app_responsive.dart kamu
-    final double pad = sizes.hPadding; // horizontal padding token
-    final double gap = sizes.gapMd; // spacing default
+    final double hPad = isDesktop ? 18 : (isTablet ? 16 : 14);
+    final double gap = sizes.gapMd;
 
     final EdgeInsets pagePad = EdgeInsets.fromLTRB(
-      pad,
-      16,
-      pad,
-      110, // space untuk FAB
+      hPad,
+      isDesktop ? 16 : 12,
+      hPad,
+      isMobile ? 110 : 22,
     );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8FB),
-
-      // ✅ Tanpa tombol kembali
       appBar: AppBar(
         automaticallyImplyLeading: false,
         elevation: 0,
         backgroundColor: cs.surface,
         surfaceTintColor: cs.surface,
-        titleSpacing: pad,
+        titleSpacing: hPad,
         centerTitle: false,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,14 +155,37 @@ class _DeviceViewState extends State<DeviceView> {
             ),
           ],
         ),
+        actions: [
+          if (!isMobile)
+            Padding(
+              padding: EdgeInsets.only(right: hPad),
+              child: FilledButton.icon(
+                onPressed: () => _showAddOrEditDeviceDialog(context),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text("Add Device"),
+                style: FilledButton.styleFrom(
+                  backgroundColor: cs.primary,
+                  foregroundColor: cs.onPrimary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+            ),
+          if (isMobile) const SizedBox(width: 6),
+        ],
       ),
-
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddOrEditDeviceDialog(context),
-        icon: Icon(Icons.add_rounded),
-        label: Text(isMobileSmall ? "Add" : "Add Device"),
-      ),
-
+      floatingActionButton: isMobile
+          ? FloatingActionButton.extended(
+              onPressed: () => _showAddOrEditDeviceDialog(context),
+              icon: const Icon(Icons.add_rounded),
+              label: Text(isMobileSmall ? "Add" : "Add Device"),
+            )
+          : null,
       body: BlocListener<DeviceBloc, DeviceState>(
         listener: (context, state) {
           if (state is DeviceOperationSuccess) {
@@ -182,7 +213,7 @@ class _DeviceViewState extends State<DeviceView> {
                   ? state.devices
                   : <Device>[];
 
-              Widget body = ListView(
+              return ListView(
                 padding: pagePad,
                 children: [
                   _HeaderCard(
@@ -192,9 +223,9 @@ class _DeviceViewState extends State<DeviceView> {
                       _searchController.clear();
                       setState(() {});
                     },
+                    compact: isMobileSmall,
                   ),
                   SizedBox(height: gap),
-
                   if (isLoading && devices.isEmpty) ...[
                     if (isDesktop)
                       _DesktopShimmerTable()
@@ -214,6 +245,7 @@ class _DeviceViewState extends State<DeviceView> {
                     Builder(
                       builder: (_) {
                         final filtered = _applySearch(devices);
+
                         if (filtered.isEmpty) return const _NoSearchResult();
 
                         return Column(
@@ -249,7 +281,6 @@ class _DeviceViewState extends State<DeviceView> {
                               ],
                             ),
                             const SizedBox(height: 10),
-
                             if (isDesktop)
                               _buildDesktopView(context, filtered)
                             else
@@ -261,25 +292,6 @@ class _DeviceViewState extends State<DeviceView> {
                   ],
                 ],
               );
-
-              // ✅ max width biar rapi di layar besar
-              if (isDesktop) {
-                body = Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1180),
-                    child: body,
-                  ),
-                );
-              } else if (isTablet) {
-                body = Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 980),
-                    child: body,
-                  ),
-                );
-              }
-
-              return body;
             },
           ),
         ),
@@ -287,142 +299,159 @@ class _DeviceViewState extends State<DeviceView> {
     );
   }
 
-  // =========================
+  // =======================================================
   // DESKTOP TABLE
-  // =========================
+  // =======================================================
   Widget _buildDesktopView(BuildContext context, List<Device> devices) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
+        width: double.infinity,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
-          color: Theme.of(context).colorScheme.surface,
+          color: cs.surface,
         ),
         padding: const EdgeInsets.all(10),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: DataTable(
-            headingRowHeight: 52,
-            dataRowMinHeight: 58,
-            dataRowMaxHeight: 72,
-            headingRowColor: WidgetStateProperty.all(
-              Colors.black.withOpacity(0.03),
-            ),
-            headingTextStyle: GoogleFonts.poppins(
-              fontWeight: FontWeight.w700,
-              color: Colors.black.withOpacity(0.65),
-            ),
-            dataTextStyle: GoogleFonts.poppins(),
-            columns: const [
-              DataColumn(label: Text('No')),
-              DataColumn(label: Text('Name')),
-              DataColumn(label: Text('Description')),
-              DataColumn(label: Text('API Key')),
-              DataColumn(label: Text('Actions')),
-            ],
-            rows: devices.asMap().entries.map((entry) {
-              final idx = entry.key + 1;
-              final device = entry.value;
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                child: DataTable(
+                  headingRowHeight: 52,
+                  dataRowMinHeight: 58,
+                  dataRowMaxHeight: 72,
+                  columnSpacing: 18,
+                  headingRowColor: WidgetStateProperty.all(
+                    Colors.black.withOpacity(0.03),
+                  ),
+                  headingTextStyle: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.black.withOpacity(0.65),
+                  ),
+                  dataTextStyle: GoogleFonts.poppins(),
+                  columns: const [
+                    DataColumn(label: Text('No')),
+                    DataColumn(label: Text('Name')),
+                    DataColumn(label: Text('Description')),
+                    DataColumn(label: Text('API Key')),
+                    DataColumn(label: Text('Actions')),
+                  ],
+                  rows: devices.asMap().entries.map((entry) {
+                    final idx = entry.key + 1;
+                    final device = entry.value;
 
-              return DataRow(
-                cells: [
-                  DataCell(Text('$idx')),
-                  DataCell(
-                    Text(
-                      device.name,
-                      style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  DataCell(
-                    SizedBox(
-                      width: 260,
-                      child: Text(
-                        device.description.trim().isEmpty
-                            ? '-'
-                            : device.description,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  DataCell(
-                    SizedBox(
-                      width: 340,
-                      child: Row(
-                        children: [
-                          Expanded(
+                    return DataRow(
+                      cells: [
+                        DataCell(SizedBox(width: 44, child: Text('$idx'))),
+                        DataCell(
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 220),
                             child: Text(
-                              device.apiKey,
+                              device.name,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.poppins(
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          _IconAction(
-                            tooltip: 'Copy API Key',
-                            icon: Icons.copy_rounded,
-                            onTap: () => _copyApiKey(device.apiKey),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  DataCell(
-                    Row(
-                      children: [
-                        _IconAction(
-                          tooltip: 'Edit',
-                          icon: Icons.edit_rounded,
-                          onTap: () => _showAddOrEditDeviceDialog(
-                            context,
-                            device: device,
+                        ),
+                        DataCell(
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 320),
+                            child: Text(
+                              device.description.trim().isEmpty
+                                  ? '-'
+                                  : device.description,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        _IconAction(
-                          tooltip: 'Hapus',
-                          icon: Icons.delete_rounded,
-                          isDanger: true,
-                          onTap: () =>
-                              _showDeleteConfirmDialog(context, device),
+                        DataCell(
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 520),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  fit: FlexFit.tight,
+                                  child: Text(
+                                    device.apiKey,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.poppins(
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                _IconAction(
+                                  tooltip: 'Copy API Key',
+                                  icon: Icons.copy_rounded,
+                                  onTap: () => _copyApiKey(device.apiKey),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        DataCell(
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _IconAction(
+                                tooltip: 'Edit',
+                                icon: Icons.edit_rounded,
+                                onTap: () => _showAddOrEditDeviceDialog(
+                                  context,
+                                  device: device,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _IconAction(
+                                tooltip: 'Hapus',
+                                icon: Icons.delete_rounded,
+                                isDanger: true,
+                                onTap: () =>
+                                    _showDeleteConfirmDialog(context, device),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
-                    ),
-                  ),
-                ],
-              );
-            }).toList(),
-          ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
 
-  // =========================
+  // =======================================================
   // RESPONSIVE CARDS
-  // mobile: 1 kolom (list)
-  // tablet: 2 kolom (grid)
-  // =========================
+  // =======================================================
   Widget _buildResponsiveCards(BuildContext context, List<Device> devices) {
     final sizes = AppSizes.of(context);
     final isTablet = ResponsiveHelper.isTablet(context);
-
     final double gap = sizes.gapMd;
 
     if (!isTablet) {
-      // ✅ mobile: 1 kolom full width
       return Column(
         children: devices.asMap().entries.map((entry) {
           final i = entry.key;
           final d = entry.value;
-
           return Padding(
             padding: EdgeInsets.only(bottom: gap),
             child: SizedBox(
@@ -434,7 +463,6 @@ class _DeviceViewState extends State<DeviceView> {
       );
     }
 
-    // ✅ tablet: 2 kolom
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -510,13 +538,10 @@ class _DeviceViewState extends State<DeviceView> {
             const SizedBox(height: 10),
             Divider(color: theme.dividerColor.withOpacity(0.12)),
             const SizedBox(height: 10),
-
             _kv(context, "No", "${index + 1}"),
             if (device.description.trim().isNotEmpty)
               _kv(context, "Description", device.description.trim()),
-
             const SizedBox(height: 10),
-
             Text(
               "API Key",
               style: theme.textTheme.labelSmall?.copyWith(
@@ -593,11 +618,15 @@ class _DeviceViewState extends State<DeviceView> {
     );
   }
 
-  // =========================
-  // DIALOGS (RESPONSIVE)
-  // =========================
-  void _showAddOrEditDeviceDialog(BuildContext context, {Device? device}) {
+  // =======================================================
+  // DIALOGS
+  // =======================================================
+  Future<void> _showAddOrEditDeviceDialog(
+    BuildContext context, {
+    Device? device,
+  }) async {
     final isEditing = device != null;
+
     final nameController = TextEditingController(text: device?.name ?? '');
     final descController = TextEditingController(
       text: device?.description ?? '',
@@ -606,309 +635,379 @@ class _DeviceViewState extends State<DeviceView> {
       text: (device?.apiKey ?? '').trim(),
     );
 
-    final cs = Theme.of(context).colorScheme;
+    // ✅ Fokus untuk submit via Enter
+    final FocusNode nameFocus = FocusNode();
+    final FocusNode apiFocus = FocusNode();
+    final FocusNode descFocus = FocusNode();
 
+    final cs = Theme.of(context).colorScheme;
     final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
     final isMobile = ResponsiveHelper.isMobile(context) || isMobileSmall;
+    final isTablet = ResponsiveHelper.isTablet(context);
     final isDesktop = ResponsiveHelper.isDesktop(context);
 
-    final double maxDialogWidth = isDesktop ? 560 : 680;
+    final media = MediaQuery.of(context);
+    final screenW = media.size.width;
+
+    final double insetH = isMobileSmall ? 12 : (isMobile ? 16 : 24);
+    final double insetV = isMobileSmall ? 14 : (isMobile ? 18 : 24);
+
+    final double targetMaxWidth = isDesktop
+        ? 860
+        : (isTablet ? 720 : double.infinity);
+    final double dialogWidth = (screenW - (insetH * 2)).clamp(
+      320.0,
+      targetMaxWidth,
+    );
+
+    void onSave(BuildContext dialogContext) {
+      final name = nameController.text.trim();
+      final desc = descController.text.trim();
+      final apiKey = apiKeyController.text.trim().toUpperCase();
+
+      if (name.isEmpty) {
+        _snackAwesome(
+          title: "Validasi",
+          message: "Nama device tidak boleh kosong",
+          type: ContentType.warning,
+        );
+        return;
+      }
+
+      if (apiKey.isEmpty) {
+        _snackAwesome(
+          title: "Validasi",
+          message: "API Key wajib diisi (manual).",
+          type: ContentType.warning,
+        );
+        return;
+      }
+
+      if (isEditing) {
+        context.read<DeviceBloc>().add(
+          UpdateDevice(
+            deviceId: device.id,
+            name: name,
+            description: desc,
+            apiKey: apiKey,
+          ),
+        );
+      } else {
+        context.read<DeviceBloc>().add(
+          AddDevice(name: name, description: desc, apiKey: apiKey),
+        );
+      }
+
+      Navigator.pop(dialogContext);
+    }
 
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
-        return AlertDialog(
-          insetPadding: EdgeInsets.symmetric(
-            horizontal: isMobileSmall ? 12 : 18,
-            vertical: isMobileSmall ? 14 : 24,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-          titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-          contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          title: Text(
-            isEditing ? 'Edit Device' : 'Tambah Device Baru',
-            style: GoogleFonts.poppins(
-              fontWeight: FontWeight.w800,
-              fontSize: 18,
-            ),
-          ),
-          content: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxDialogWidth),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameController,
-                    decoration: InputDecoration(
-                      labelText: 'Device Name',
-                      prefixIcon: Icon(
-                        Icons.devices_other_rounded,
-                        color: cs.primary,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      filled: true,
-                      fillColor: Colors.black.withOpacity(0.03),
-                      isDense: true,
+        // ✅ ENTER = save, ESC = close
+        return Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{
+              ActivateIntent: CallbackAction<Intent>(
+                onInvoke: (intent) {
+                  onSave(dialogContext);
+                  return null;
+                },
+              ),
+              DismissIntent: CallbackAction<Intent>(
+                onInvoke: (intent) {
+                  Navigator.pop(dialogContext);
+                  return null;
+                },
+              ),
+            },
+            child: Focus(
+              autofocus: true,
+              child: AlertDialog(
+                insetPadding: EdgeInsets.symmetric(
+                  horizontal: insetH,
+                  vertical: insetV,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+                actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                title: Text(
+                  isEditing ? 'Edit Device' : 'Tambah Device Baru',
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
+                  ),
+                ),
+                content: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: dialogWidth,
+                    maxWidth: dialogWidth,
+                    maxHeight:
+                        MediaQuery.of(dialogContext).size.height *
+                        (isMobile ? 0.82 : 0.78),
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextField(
+                          focusNode: nameFocus,
+                          controller: nameController,
+                          textInputAction: TextInputAction.next,
+                          onSubmitted: (_) => FocusScope.of(
+                            dialogContext,
+                          ).requestFocus(apiFocus),
+                          decoration: InputDecoration(
+                            labelText: 'Device Name',
+                            prefixIcon: Icon(
+                              Icons.devices_other_rounded,
+                              color: cs.primary,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            filled: true,
+                            fillColor: Colors.black.withOpacity(0.03),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextField(
+                          focusNode: apiFocus,
+                          controller: apiKeyController,
+                          textInputAction: TextInputAction.next,
+                          onSubmitted: (_) => FocusScope.of(
+                            dialogContext,
+                          ).requestFocus(descFocus),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'[A-Za-z0-9_\-\.]'),
+                            ),
+                            TextInputFormatter.withFunction((
+                              oldValue,
+                              newValue,
+                            ) {
+                              return newValue.copyWith(
+                                text: newValue.text.toUpperCase(),
+                              );
+                            }),
+                          ],
+                          decoration: InputDecoration(
+                            labelText: 'API Key (Manual)',
+                            helperText: 'Wajib diisi. Gunakan A-Z 0-9 _ - .',
+                            prefixIcon: Icon(
+                              Icons.vpn_key_rounded,
+                              color: cs.primary,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            filled: true,
+                            fillColor: Colors.black.withOpacity(0.03),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextField(
+                          focusNode: descFocus,
+                          controller: descController,
+                          // ✅ Supaya ENTER tidak bikin newline (jadi submit)
+                          maxLines: 1,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => onSave(dialogContext),
+                          decoration: InputDecoration(
+                            labelText: 'Description (Optional)',
+                            prefixIcon: Icon(
+                              Icons.description_rounded,
+                              color: cs.primary,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            filled: true,
+                            fillColor: Colors.black.withOpacity(0.03),
+                            isDense: true,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: apiKeyController,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r'[A-Za-z0-9_\-\.]'),
+                ),
+                actions: [
+                  if (isMobile) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        child: const Text('Batal'),
                       ),
-                      TextInputFormatter.withFunction((oldValue, newValue) {
-                        return newValue.copyWith(
-                          text: newValue.text.toUpperCase(),
-                        );
-                      }),
-                    ],
-                    decoration: InputDecoration(
-                      labelText: 'API Key (Manual)',
-                      helperText: 'Wajib diisi. Gunakan A-Z 0-9 _ - .',
-                      prefixIcon: Icon(
-                        Icons.vpn_key_rounded,
-                        color: cs.primary,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      filled: true,
-                      fillColor: Colors.black.withOpacity(0.03),
-                      isDense: true,
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: descController,
-                    maxLines: 2,
-                    decoration: InputDecoration(
-                      labelText: 'Description (Optional)',
-                      prefixIcon: Icon(
-                        Icons.description_rounded,
-                        color: cs.primary,
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: cs.primary,
+                          foregroundColor: cs.onPrimary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () => onSave(dialogContext),
+                        child: const Text('Simpan'),
                       ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      filled: true,
-                      fillColor: Colors.black.withOpacity(0.03),
-                      isDense: true,
                     ),
-                  ),
+                  ] else ...[
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Batal'),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: cs.primary,
+                        foregroundColor: cs.onPrimary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: () => onSave(dialogContext),
+                      child: const Text('Simpan'),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
-          actions: [
-            if (isMobile) ...[
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Batal'),
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: cs.primary,
-                    foregroundColor: cs.onPrimary,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  onPressed: () {
-                    final name = nameController.text.trim();
-                    final desc = descController.text.trim();
-                    final apiKey = apiKeyController.text.trim().toUpperCase();
-
-                    if (name.isEmpty) {
-                      _snackAwesome(
-                        title: "Validasi",
-                        message: "Nama device tidak boleh kosong",
-                        type: ContentType.warning,
-                      );
-                      return;
-                    }
-
-                    if (apiKey.isEmpty) {
-                      _snackAwesome(
-                        title: "Validasi",
-                        message: "API Key wajib diisi (manual).",
-                        type: ContentType.warning,
-                      );
-                      return;
-                    }
-
-                    if (isEditing) {
-                      context.read<DeviceBloc>().add(
-                        UpdateDevice(
-                          deviceId: device.id,
-                          name: name,
-                          description: desc,
-                          apiKey: apiKey,
-                        ),
-                      );
-                    } else {
-                      context.read<DeviceBloc>().add(
-                        AddDevice(
-                          name: name,
-                          description: desc,
-                          apiKey: apiKey,
-                        ),
-                      );
-                    }
-
-                    Navigator.pop(dialogContext);
-                  },
-                  child: const Text('Simpan'),
-                ),
-              ),
-            ] else ...[
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Batal'),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: cs.primary,
-                  foregroundColor: cs.onPrimary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                onPressed: () {
-                  final name = nameController.text.trim();
-                  final desc = descController.text.trim();
-                  final apiKey = apiKeyController.text.trim().toUpperCase();
-
-                  if (name.isEmpty) {
-                    _snackAwesome(
-                      title: "Validasi",
-                      message: "Nama device tidak boleh kosong",
-                      type: ContentType.warning,
-                    );
-                    return;
-                  }
-
-                  if (apiKey.isEmpty) {
-                    _snackAwesome(
-                      title: "Validasi",
-                      message: "API Key wajib diisi (manual).",
-                      type: ContentType.warning,
-                    );
-                    return;
-                  }
-
-                  if (isEditing) {
-                    context.read<DeviceBloc>().add(
-                      UpdateDevice(
-                        deviceId: device.id,
-                        name: name,
-                        description: desc,
-                        apiKey: apiKey,
-                      ),
-                    );
-                  } else {
-                    context.read<DeviceBloc>().add(
-                      AddDevice(name: name, description: desc, apiKey: apiKey),
-                    );
-                  }
-
-                  Navigator.pop(dialogContext);
-                },
-                child: const Text('Simpan'),
-              ),
-            ],
-          ],
         );
       },
-    );
+    ).then((_) {
+      nameFocus.dispose();
+      apiFocus.dispose();
+      descFocus.dispose();
+      nameController.dispose();
+      descController.dispose();
+      apiKeyController.dispose();
+    });
+
+    // ✅ fokus awal ke name (biar langsung bisa ketik + enter)
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    if (!mounted) return;
+    FocusScope.of(context).requestFocus(nameFocus);
   }
 
   void _showDeleteConfirmDialog(BuildContext context, Device device) {
     final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
     final isMobile = ResponsiveHelper.isMobile(context) || isMobileSmall;
 
+    void doDelete(BuildContext dialogContext) {
+      context.read<DeviceBloc>().add(DeleteDevice(deviceId: device.id));
+      Navigator.of(dialogContext).pop();
+    }
+
     showDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        insetPadding: EdgeInsets.symmetric(
-          horizontal: isMobileSmall ? 12 : 18,
-          vertical: isMobileSmall ? 14 : 24,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Konfirmasi Hapus'),
-        content: Text(
-          'Apakah Anda yakin ingin menghapus device "${device.name}"?',
-        ),
-        actions: [
-          if (isMobile)
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Batal'),
+      builder: (dialogContext) {
+        // ✅ ENTER = delete, ESC = close
+        return Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{
+              ActivateIntent: CallbackAction<Intent>(
+                onInvoke: (intent) {
+                  doDelete(dialogContext);
+                  return null;
+                },
               ),
-            )
-          else
-            TextButton(
-              child: const Text('Batal'),
-              onPressed: () => Navigator.of(dialogContext).pop(),
-            ),
-          if (isMobile)
-            const SizedBox(height: 10)
-          else
-            const SizedBox(width: 8),
-          SizedBox(
-            width: isMobile ? double.infinity : null,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+              DismissIntent: CallbackAction<Intent>(
+                onInvoke: (intent) {
+                  Navigator.of(dialogContext).pop();
+                  return null;
+                },
+              ),
+            },
+            child: Focus(
+              autofocus: true,
+              child: AlertDialog(
+                insetPadding: EdgeInsets.symmetric(
+                  horizontal: isMobileSmall ? 12 : 18,
+                  vertical: isMobileSmall ? 14 : 24,
                 ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                title: const Text('Konfirmasi Hapus'),
+                content: Text(
+                  'Apakah Anda yakin ingin menghapus device "${device.name}"?',
+                ),
+                actions: [
+                  if (isMobile)
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        child: const Text('Batal'),
+                      ),
+                    )
+                  else
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('Batal'),
+                    ),
+                  if (isMobile)
+                    const SizedBox(height: 10)
+                  else
+                    const SizedBox(width: 8),
+                  SizedBox(
+                    width: isMobile ? double.infinity : null,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.red,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: () => doDelete(dialogContext),
+                      child: const Text('Hapus'),
+                    ),
+                  ),
+                ],
               ),
-              child: const Text('Hapus'),
-              onPressed: () {
-                context.read<DeviceBloc>().add(
-                  DeleteDevice(deviceId: device.id),
-                );
-                Navigator.of(dialogContext).pop();
-              },
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
-// =========================
-// UI COMPONENTS
-// =========================
-
+/// =======================================================
+/// UI COMPONENTS
+/// =======================================================
 class _HeaderCard extends StatelessWidget {
   final TextEditingController searchController;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
+  final bool compact;
 
   const _HeaderCard({
     required this.searchController,
     required this.onChanged,
     required this.onClear,
+    this.compact = false,
   });
 
   @override
@@ -917,9 +1016,6 @@ class _HeaderCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final sizes = AppSizes.of(context);
 
-    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
-
-    // ✅ sesuai token
     final double pad = sizes.cardPadding;
     final double gap = sizes.gapMd;
 
@@ -929,6 +1025,7 @@ class _HeaderCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(sizes.radius),
       ),
       child: Container(
+        width: double.infinity,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(sizes.radius),
           border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
@@ -952,8 +1049,10 @@ class _HeaderCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     "Daftar Device",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
-                      fontSize: isMobileSmall ? 14 : 16,
+                      fontSize: compact ? 14 : 16,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -975,7 +1074,7 @@ class _HeaderCard extends StatelessWidget {
                   border: InputBorder.none,
                   contentPadding: EdgeInsets.symmetric(
                     horizontal: pad,
-                    vertical: isMobileSmall ? 12 : 14,
+                    vertical: compact ? 12 : 14,
                   ),
                   prefixIcon: Padding(
                     padding: const EdgeInsets.only(left: 12, right: 6),
@@ -1079,10 +1178,9 @@ class _DeviceAvatar extends StatelessWidget {
   }
 }
 
-// =========================
-// STATES UI
-// =========================
-
+/// =======================================================
+/// STATES UI
+/// =======================================================
 class _EmptyState extends StatelessWidget {
   final VoidCallback onAdd;
   const _EmptyState({required this.onAdd});
@@ -1125,8 +1223,10 @@ class _EmptyState extends StatelessWidget {
             Text(
               "Tambahkan device baru untuk menghasilkan API Key integrasi.",
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.textTheme.bodyMedium?.color?.withOpacity(0.70),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.color?.withOpacity(0.70),
               ),
             ),
             const SizedBox(height: 16),
@@ -1145,7 +1245,6 @@ class _EmptyState extends StatelessWidget {
 class _ErrorState extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
-
   const _ErrorState({required this.message, required this.onRetry});
 
   @override
@@ -1247,10 +1346,9 @@ class _NoSearchResult extends StatelessWidget {
   }
 }
 
-// =========================
-// LOADING SHIMMER
-// =========================
-
+/// =======================================================
+/// LOADING SHIMMER
+/// =======================================================
 class _DesktopShimmerTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -1273,17 +1371,63 @@ class _DesktopShimmerTable extends StatelessWidget {
                   topRight: Radius.circular(16),
                 ),
               ),
-              child: Row(
-                children: List.generate(
-                  5,
-                  (i) => Expanded(
-                    child: Text(
-                      ['No', 'Name', 'Description', 'API Key', 'Actions'][i],
-                      style: GoogleFonts.poppins(
-                        fontWeight: FontWeight.w700,
-                        color: Colors.black.withOpacity(0.55),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: 1120),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 60,
+                        child: Text(
+                          'No',
+                          style: GoogleFonts.poppins(
+                            fontWeight: FontWeight.w700,
+                            color: Colors.black54,
+                          ),
+                        ),
                       ),
-                    ),
+                      SizedBox(
+                        width: 180,
+                        child: Text(
+                          'Name',
+                          style: GoogleFonts.poppins(
+                            fontWeight: FontWeight.w700,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 280,
+                        child: Text(
+                          'Description',
+                          style: GoogleFonts.poppins(
+                            fontWeight: FontWeight.w700,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 460,
+                        child: Text(
+                          'API Key',
+                          style: GoogleFonts.poppins(
+                            fontWeight: FontWeight.w700,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 140,
+                        child: Text(
+                          'Actions',
+                          style: GoogleFonts.poppins(
+                            fontWeight: FontWeight.w700,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

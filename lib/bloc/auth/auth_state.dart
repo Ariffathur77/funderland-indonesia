@@ -15,9 +15,12 @@ class AuthUnauthenticated extends AuthState {}
 
 class AuthAuthenticated extends AuthState {
   final User user;
-  const AuthAuthenticated(this.user);
+  final String token;
+
+  const AuthAuthenticated({required this.user, required this.token});
+
   @override
-  List<Object?> get props => [user];
+  List<Object?> get props => [user, token];
 }
 
 class AuthFailure extends AuthState {
@@ -35,4 +38,11 @@ class AuthPasswordChangeFailure extends AuthState {
   final String error;
   final User? user; // Add user data (nullable)
   const AuthPasswordChangeFailure(this.error, this.user);
+}
+
+class AuthResetPasswordSimpleSuccess extends AuthState {}
+
+class AuthResetPasswordSimpleFailure extends AuthState {
+  final String error;
+  AuthResetPasswordSimpleFailure(this.error);
 }

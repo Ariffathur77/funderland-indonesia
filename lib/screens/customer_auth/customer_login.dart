@@ -23,15 +23,20 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  final FocusNode _phoneFocus = FocusNode();
+  final FocusNode _passwordFocus = FocusNode();
+
   bool _obscurePassword = true;
   bool _navigated = false;
   DateTime? _lastPressedAt;
 
+  // warna customer (tetap biru)
+  Color get _primary => Colors.blue.shade600;
+  Color get _primaryDark => Colors.blue.shade700;
+
   @override
   void initState() {
     super.initState();
-
-    // Auto-login check when page loads
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<CustomerAuthBloc>().add(CustomerAuthAppStarted());
@@ -42,10 +47,13 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
   void dispose() {
     _phoneController.dispose();
     _passwordController.dispose();
+    _phoneFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
   void _submitLogin() {
+    FocusScope.of(context).unfocus();
     if (_formKey.currentState?.validate() ?? false) {
       context.read<CustomerAuthBloc>().add(
         CustomerAuthLoginRequested(
@@ -59,7 +67,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
   void _goDashboard() {
     if (!mounted || _navigated) return;
     _navigated = true;
-
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => const CustomerDashboard()),
@@ -79,7 +86,35 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
       );
       return false;
     }
-    return true; // exit app
+    return true;
+  }
+
+  InputDecoration _inputDecoration({
+    required String labelText,
+    required String hintText,
+    required IconData prefixIcon,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      hintText: hintText,
+      prefixIcon: Icon(prefixIcon, color: _primary),
+      suffixIcon: suffixIcon,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: _primary, width: 2),
+      ),
+      filled: true,
+      fillColor: Colors.grey.shade50,
+    );
   }
 
   @override
@@ -88,10 +123,11 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     final isDesktop = size.width > 900;
     final isTablet = size.width > 600 && size.width <= 900;
 
+    final double sidePadding = isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0);
+
     return WillPopScope(
       onWillPop: _handleBack,
       child: BlocConsumer<CustomerAuthBloc, CustomerAuthState>(
-        // LISTENER: snack + redirect
         listenWhen: (prev, curr) =>
             curr is CustomerAuthFailure || curr is CustomerAuthAuthenticated,
         listener: (context, state) {
@@ -111,8 +147,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
           }
 
           if (state is CustomerAuthAuthenticated) {
-            // Kalau login manual, boleh tampilkan snackbar sukses
-            // Kalau auto-check juga aman tampil, kalau gak mau bisa dibedakan via prev state
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 elevation: 0,
@@ -125,12 +159,9 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                 ),
               ),
             );
-
             _goDashboard();
           }
         },
-
-        // BUILDER: UI + overlay
         builder: (context, state) {
           final bool overlayLoading = state is CustomerAuthChecking;
           final String overlayMessage = state is CustomerAuthChecking
@@ -141,18 +172,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
             isLoading: overlayLoading,
             message: overlayMessage,
             child: Scaffold(
-              appBar: AppBar(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                leading: IconButton(
-                  icon: Icon(Icons.arrow_back, color: Colors.blue.shade600),
-                  onPressed: () => Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(builder: (_) => const LandingPage()),
-                  ),
-                  tooltip: 'Kembali ke Landing Page',
-                ),
-              ),
               body: Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -165,17 +184,74 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                     ],
                   ),
                 ),
-                child: Center(
-                  child: SingleChildScrollView(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0),
-                        vertical: 24.0,
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      // ===== Custom AppBar (PILL) - SAMA KAYAK GAMBAR 1
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: sidePadding,
+                          vertical: 16.0,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(20),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withOpacity(0.05),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: IconButton(
+                                icon: Icon(
+                                  Icons.arrow_back_rounded,
+                                  color: _primary,
+                                ),
+                                onPressed: () {
+                                  Navigator.pushReplacement(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => const LandingPage(),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            const Text(
+                              'Kembali',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.black87,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      child: isDesktop
-                          ? _buildDesktopLayout()
-                          : _buildMobileLayout(),
-                    ),
+
+                      // ===== Content
+                      Expanded(
+                        child: Center(
+                          child: SingleChildScrollView(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: sidePadding,
+                                vertical: 24.0,
+                              ),
+                              child: isDesktop
+                                  ? _buildDesktopLayout()
+                                  : _buildMobileLayout(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -187,25 +263,42 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
   }
 
   // =========================
-  // UI BUILDERS
+  // DESKTOP LAYOUT (SAMA KAYAK GAMBAR 1)
   // =========================
-
   Widget _buildDesktopLayout() {
     return Container(
       constraints: const BoxConstraints(maxWidth: 1000),
       child: Card(
+        color: Colors.blue.shade50.withOpacity(
+          0.85,
+        ), // ✅ container tengah biru soft
         elevation: 8,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(
+            color: Colors.blue.shade100.withOpacity(
+              0.9,
+            ), // ✅ outline tipis biar rapi
+            width: 1,
+          ),
+        ),
         child: Row(
           children: [
-            // Left side - Branding
+            // Left side (branding)
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(40),
+                padding: const EdgeInsets.symmetric(vertical: 48),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    CachedNetworkImage(imageUrl: Gambar.logo, height: 80),
+                    CachedNetworkImage(
+                      imageUrl: Gambar.logo,
+                      height: 80,
+                      placeholder: (context, url) =>
+                          const CircularProgressIndicator(),
+                      errorWidget: (context, url, error) =>
+                          const Icon(Icons.error),
+                    ),
                     const SizedBox(height: 32),
                     const Text(
                       'Funderland Indonesia',
@@ -240,17 +333,35 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     );
   }
 
+  // =========================
+  // MOBILE LAYOUT (SAMA KAYAK GAMBAR 1)
+  // =========================
   Widget _buildMobileLayout() {
     return Container(
       constraints: const BoxConstraints(maxWidth: 450),
       child: Card(
+        color: Colors.blue.shade50.withOpacity(
+          0.90,
+        ), // ✅ container tengah biru soft
         elevation: 8,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(
+            color: Colors.blue.shade100.withOpacity(0.9),
+            width: 1,
+          ),
+        ),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
           child: Column(
             children: [
-              CachedNetworkImage(imageUrl: Gambar.logo, height: 80),
+              CachedNetworkImage(
+                imageUrl: Gambar.logo,
+                height: 80,
+                placeholder: (context, url) =>
+                    const CircularProgressIndicator(),
+                errorWidget: (context, url, error) => const Icon(Icons.error),
+              ),
               const SizedBox(height: 24),
               _buildLoginForm(),
             ],
@@ -260,6 +371,9 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     );
   }
 
+  // =========================
+  // LOGIN FORM (warna biru)
+  // =========================
   Widget _buildLoginForm() {
     return Form(
       key: _formKey,
@@ -283,59 +397,35 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
           ),
           const SizedBox(height: 32),
 
-          // Phone Input
+          // Nomor Telepon
           TextFormField(
             controller: _phoneController,
-            decoration: InputDecoration(
+            focusNode: _phoneFocus,
+            textInputAction: TextInputAction.next,
+            decoration: _inputDecoration(
               labelText: 'Nomor Telepon',
               hintText: 'Masukkan nomor telepon Anda',
-              prefixIcon: Icon(
-                Icons.phone_rounded,
-                color: Colors.blue.shade600,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey.shade300),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey.shade300),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.blue.shade600, width: 2),
-              ),
-              filled: true,
-              fillColor: Colors.grey.shade50,
+              prefixIcon: Icons.phone_rounded,
             ),
-            keyboardType: TextInputType.phone,
             validator: (v) =>
                 (v?.isEmpty ?? true) ? 'Nomor telepon wajib diisi' : null,
+            onFieldSubmitted: (_) {
+              FocusScope.of(context).requestFocus(_passwordFocus);
+            },
+            keyboardType: TextInputType.phone,
           ),
           const SizedBox(height: 20),
 
-          // Password Input
+          // Password
           TextFormField(
             controller: _passwordController,
+            focusNode: _passwordFocus,
             obscureText: _obscurePassword,
-            decoration: InputDecoration(
+            textInputAction: TextInputAction.done,
+            decoration: _inputDecoration(
               labelText: 'Password',
               hintText: 'Masukkan password Anda',
-              prefixIcon: Icon(Icons.lock_rounded, color: Colors.blue.shade600),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey.shade300),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.grey.shade300),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.blue.shade600, width: 2),
-              ),
-              filled: true,
-              fillColor: Colors.grey.shade50,
+              prefixIcon: Icons.lock_rounded,
               suffixIcon: IconButton(
                 icon: Icon(
                   _obscurePassword
@@ -349,82 +439,62 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
             ),
             validator: (v) =>
                 (v?.isEmpty ?? true) ? 'Password wajib diisi' : null,
+            onFieldSubmitted: (_) => _submitLogin(),
           ),
+
           const SizedBox(height: 12),
 
-          // Forgot Password
           Align(
-            alignment: Alignment.centerRight,
+            alignment: Alignment.topRight,
             child: TextButton(
               onPressed: () {
-                // TODO: forgot password
+                // nanti sambungkan ke halaman reset customer kalau ada
               },
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.blue.shade600,
-              ),
+              style: TextButton.styleFrom(foregroundColor: _primary),
               child: const Text('Lupa Password?'),
             ),
           ),
           const SizedBox(height: 12),
 
-          // Login Button
-          BlocBuilder<CustomerAuthBloc, CustomerAuthState>(
-            buildWhen: (prev, curr) =>
-                curr is CustomerAuthLoading ||
-                prev is CustomerAuthLoading ||
-                curr is CustomerAuthChecking ||
-                prev is CustomerAuthChecking,
-            builder: (context, state) {
-              final isLoading = state is CustomerAuthLoading;
-              return Container(
-                height: 56,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.blue.shade400, Colors.blue.shade600],
-                  ),
+          // Login button (gradient biru)
+          Container(
+            height: 56,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Colors.blue.shade400, Colors.blue.shade600],
+              ),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.blue.shade300.withOpacity(0.45),
+                  blurRadius: 8,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: ElevatedButton(
+              onPressed: _submitLogin,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                shadowColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.blue.shade300.withOpacity(0.5),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
-                child: ElevatedButton(
-                  onPressed: isLoading ? null : _submitLogin,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    foregroundColor: Colors.white,
-                    shadowColor: Colors.transparent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: isLoading
-                      ? const SizedBox(
-                          height: 24,
-                          width: 24,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2.5,
-                          ),
-                        )
-                      : const Text(
-                          'Masuk',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
+              ),
+              child: const Text(
+                'Masuk',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
                 ),
-              );
-            },
+              ),
+            ),
           ),
+
           const SizedBox(height: 24),
 
-          // Divider
           Row(
             children: [
               Expanded(child: Divider(color: Colors.grey.shade300)),
@@ -438,9 +508,8 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
               Expanded(child: Divider(color: Colors.grey.shade300)),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
 
-          // Register Link
           Wrap(
             alignment: WrapAlignment.center,
             children: [
@@ -458,7 +527,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                   );
                 },
                 style: TextButton.styleFrom(
-                  foregroundColor: Colors.blue.shade600,
+                  foregroundColor: _primaryDark,
                   padding: EdgeInsets.zero,
                   minimumSize: const Size(0, 0),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,

@@ -76,6 +76,9 @@ class CustomerAuthRepository {
   // PARSING HELPERS
   // ===========================================================================
   bool _isSuccess(Map<String, dynamic> root) {
+    final ok = root['ok'];
+    if (ok == true) return true;
+
     final success = root['success'];
     final status = root['status'];
 
@@ -86,6 +89,11 @@ class CustomerAuthRepository {
     // fallback: kalau ada data/token/user biasanya success
     if (_extractToken(root) != null) return true;
     if (_extractUserJson(root) != null) return true;
+
+    // tambahan: kalau ada "data" list / map juga anggap sukses
+    final data = root['data'];
+    if (data is List) return true;
+    if (data is Map && data.isNotEmpty) return true;
 
     return false;
   }
@@ -202,7 +210,13 @@ class CustomerAuthRepository {
     // 4) coba ambil /me, tapi kalau gagal, pakai userJson
     try {
       final me = await tryAutoLogin();
-      if (me != null) return me;
+      if (me != null) {
+        // ✅ FIX: Simpan user data dari /me ke SharedPreferences
+        // Ini memastikan user data tersedia untuk penggunaan selanjutnya
+        await _saveUserJson(me.toJson());
+        _d('LOGIN: user data from /me saved');
+        return me;
+      }
     } catch (e) {
       _d('LOGIN: /me failed, using userJson from login response: $e');
     }
@@ -210,6 +224,19 @@ class CustomerAuthRepository {
     // fallback: pakai userJson kalau ada
     if (userJson != null && userJson.isNotEmpty) {
       return User.fromJson(userJson);
+    }
+
+    // ✅ FIX: Jika userJson kosong tapi token sudah disimpan,
+    // coba ambil user data yang sudah tersimpan di SharedPreferences
+    // Ini menangani kasus di mana /me gagal tapi login response tidak lengkap
+    try {
+      final savedUser = await getCurrentUser();
+      if (savedUser != null) {
+        _d('LOGIN: using saved user data from SharedPreferences');
+        return savedUser;
+      }
+    } catch (e) {
+      _d('LOGIN: getCurrentUser failed: $e');
     }
 
     throw Exception('User tidak ditemukan setelah login');
@@ -270,10 +297,28 @@ class CustomerAuthRepository {
 
     // selalu fetch /me
     final me = await tryAutoLogin();
-    if (me != null) return me;
+    if (me != null) {
+      // ✅ FIX: Simpan user data dari /me ke SharedPreferences
+      // Ini memastikan user data tersedia untuk penggunaan selanjutnya
+      await _saveUserJson(me.toJson());
+      _d('REGISTER: user data from /me saved');
+      return me;
+    }
 
     if (userJson != null && userJson.isNotEmpty) {
       return User.fromJson(userJson);
+    }
+
+    // ✅ FIX: Jika userJson kosong tapi token sudah disimpan,
+    // coba ambil user data yang sudah tersimpan di SharedPreferences
+    try {
+      final savedUser = await getCurrentUser();
+      if (savedUser != null) {
+        _d('REGISTER: using saved user data from SharedPreferences');
+        return savedUser;
+      }
+    } catch (e) {
+      _d('REGISTER: getCurrentUser failed: $e');
     }
 
     throw Exception('User tidak ditemukan setelah register');
@@ -454,84 +499,143 @@ class CustomerAuthRepository {
     return root;
   }
 
-  // ===========================================================================
-  // CUSTOMER TRANSACTIONS
-  // ===========================================================================
+  //! ===========================================================================
+  //! CUSTOMER TRANSACTIONS
+  //! ===========================================================================
   Future<List<Map<String, dynamic>>> getCustomerTransactions({
     String? searchQuery,
     DateTime? startDate,
     DateTime? endDate,
   }) async {
-    final response = await _apiClient.get(
-      '/customer/transactions',
-      useCustomerToken: true,
-      queryParameters: {
-        if (searchQuery != null && searchQuery.trim().isNotEmpty)
-          'search': searchQuery.trim(),
-        if (startDate != null)
-          'start_date': startDate.toIso8601String().split('T')[0],
-        if (endDate != null)
-          'end_date': endDate.toIso8601String().split('T')[0],
-      },
-    );
+    // ✅ FIX: Tambahkan retry logic untuk 500 error
+    int maxRetries = 3;
+    int retryCount = 0;
 
-    final out = <Map<String, dynamic>>[];
+    while (retryCount < maxRetries) {
+      try {
+        final response = await _apiClient.get(
+          '/customer/transactions',
+          useCustomerToken: true,
+          queryParameters: {
+            if (searchQuery != null && searchQuery.trim().isNotEmpty)
+              'search': searchQuery.trim(),
+            if (startDate != null)
+              'start_date': startDate.toIso8601String().split('T')[0],
+            if (endDate != null)
+              'end_date': endDate.toIso8601String().split('T')[0],
+          },
+        );
 
-    // 1) response map: {data:[...]} atau {data:{transactions:[...]}}
-    final root = _asMap(response);
-    if (root != null) {
-      if (!_isSuccess(root)) {
-        throw Exception(_extractMessage(root, fallback: 'API Error'));
-      }
+        final out = <Map<String, dynamic>>[];
 
-      final data = root['data'];
+        // 1) response map: {data:[...]} atau {data:{transactions:[...]}}
+        final root = _asMap(response);
+        if (root != null) {
+          if (!_isSuccess(root)) {
+            throw Exception(_extractMessage(root, fallback: 'API Error'));
+          }
 
-      final listA = _asList(data);
-      if (listA != null) {
-        for (final item in listA) {
-          final m = _asMap(item);
-          if (m != null) out.add(m);
+          final data = root['data'];
+
+          final listA = _asList(data);
+          if (listA != null) {
+            for (final item in listA) {
+              final m = _asMap(item);
+              if (m != null) out.add(m);
+            }
+            _d('CustomerTransactions: ${out.length} items (data list)');
+            return out;
+          }
+
+          final dataMap = _asMap(data);
+          if (dataMap != null) {
+            final nested = _asList(dataMap['transactions']);
+            if (nested != null) {
+              for (final item in nested) {
+                final m = _asMap(item);
+                if (m != null) out.add(m);
+              }
+              _d(
+                'CustomerTransactions: ${out.length} items (data.transactions)',
+              );
+              return out;
+            }
+          }
+
+          // kalau tidak ada list di data, bisa jadi backend return list langsung tapi dibungkus aneh
+          _d('CustomerTransactions: no list found in map response');
+          return out;
         }
-        _d('CustomerTransactions: ${out.length} items (data list)');
-        return out;
-      }
 
-      final dataMap = _asMap(data);
-      if (dataMap != null) {
-        final nested = _asList(dataMap['transactions']);
-        if (nested != null) {
-          for (final item in nested) {
+        // 2) response list langsung
+        final listRoot = _asList(response);
+        if (listRoot != null) {
+          for (final item in listRoot) {
             final m = _asMap(item);
             if (m != null) out.add(m);
           }
-          _d('CustomerTransactions: ${out.length} items (data.transactions)');
+          _d('CustomerTransactions: ${out.length} items (root list)');
           return out;
         }
-      }
 
-      // kalau tidak ada list di data, bisa jadi backend return list langsung tapi dibungkus aneh
-      _d('CustomerTransactions: no list found in map response');
-      return out;
+        throw Exception('Invalid response format for customer transactions');
+      } on ApiException catch (e) {
+        _d(
+          'getCustomerTransactions ApiException: ${e.statusCode} ${e.message}',
+        );
+        // ✅ FIX: Retry untuk 500 error
+        if (e.statusCode == 500) {
+          retryCount++;
+          if (retryCount < maxRetries) {
+            _d(
+              'getCustomerTransactions: 500 error, retrying ($retryCount/$maxRetries)',
+            );
+            await Future.delayed(Duration(seconds: 1));
+            continue;
+          } else {
+            throw Exception(
+              'Terjadi kesalahan pada server saat mengambil data transaksi. (${e.message})',
+            );
+          }
+        }
+        rethrow;
+      }
     }
 
-    // 2) response list langsung
-    final listRoot = _asList(response);
-    if (listRoot != null) {
-      for (final item in listRoot) {
-        final m = _asMap(item);
-        if (m != null) out.add(m);
-      }
-      _d('CustomerTransactions: ${out.length} items (root list)');
-      return out;
-    }
-
-    throw Exception('Invalid response format for customer transactions');
+    throw Exception(
+      'Gagal mengambil data transaksi setelah $maxRetries percobaan',
+    );
   }
 
   Future<Map<String, dynamic>> getCustomerTransactionById(
     String transactionId,
   ) async {
-    // 1) coba endpoint detail
+    // ✅ Use the new unified endpoint for both POS and Booking transactions
+    try {
+      final response = await _apiClient.get(
+        '/transactions/detail/$transactionId',
+        useCustomerToken: true,
+      );
+
+      final root = _asMap(response);
+      if (root != null) {
+        // Check for success status
+        final success = root['success'];
+        final status = root['status'];
+        if (success == true || (status is String && status.toLowerCase() == 'success')) {
+          // common: {data:{...}}
+          final data = _asMap(root['data']);
+          if (data != null && data.isNotEmpty) return data;
+
+          // sometimes return object directly
+          if (root.containsKey('id')) return root;
+        }
+      }
+    } catch (e) {
+      _d('New detail endpoint failed, trying old endpoint. err=$e');
+    }
+
+    // Fallback to old endpoint
     try {
       final response = await _apiClient.get(
         '/customer/transactions/$transactionId',
@@ -552,10 +656,10 @@ class CustomerAuthRepository {
         if (root.containsKey('id')) return root;
       }
     } catch (e) {
-      _d('Detail endpoint failed, fallback list. err=$e');
+      _d('Old detail endpoint failed too, fallback list. err=$e');
     }
 
-    // 2) fallback: cari dari list (sering list berisi nested tickets)
+    // 3) fallback: cari dari list (sering list berisi nested tickets)
     final list = await getCustomerTransactions();
     for (final item in list) {
       final id = item['id']?.toString();

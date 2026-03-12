@@ -49,6 +49,12 @@ class PenggunaTile extends StatelessWidget {
                   isSelected: selectedMenu == "Hak Akses",
                   onTap: () => onSelect("Hak Akses"),
                 ),
+                _buildSubTile(
+                  icon: Icons.lock,
+                  title: "Ganti password",
+                  isSelected: selectedMenu == "Ganti password",
+                  onTap: () => onSelect("Ganti password"),
+                ),
               ],
             ),
           ),

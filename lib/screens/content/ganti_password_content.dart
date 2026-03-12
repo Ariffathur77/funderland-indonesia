@@ -25,6 +25,11 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
+  // ✅ Focus nodes untuk enter navigation
+  final _currentFocus = FocusNode();
+  final _newFocus = FocusNode();
+  final _confirmFocus = FocusNode();
+
   bool _isCurrentPasswordVisible = false;
   bool _isNewPasswordVisible = false;
   bool _isConfirmPasswordVisible = false;
@@ -44,11 +49,20 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
     _currentPasswordController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
+
+    // ✅ dispose focus nodes
+    _currentFocus.dispose();
+    _newFocus.dispose();
+    _confirmFocus.dispose();
+
     super.dispose();
   }
 
   void _changePassword() {
     if (_redirecting) return;
+
+    // close keyboard biar enak di web/mobile
+    FocusManager.instance.primaryFocus?.unfocus();
 
     if (_formKey.currentState?.validate() == true) {
       context.read<AuthBloc>().add(
@@ -521,6 +535,9 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
 
           _PasswordField(
             controller: _currentPasswordController,
+            focusNode: _currentFocus,
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => _newFocus.requestFocus(),
             label: 'Password Saat Ini',
             hint: 'Masukkan password lama',
             icon: Icons.lock_outline_rounded,
@@ -529,8 +546,9 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
               _isCurrentPasswordVisible = !_isCurrentPasswordVisible;
             }),
             validator: (v) {
-              if (v == null || v.isEmpty)
+              if (v == null || v.isEmpty) {
                 return 'Password saat ini tidak boleh kosong';
+              }
               return null;
             },
           ),
@@ -538,6 +556,9 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
 
           _PasswordField(
             controller: _newPasswordController,
+            focusNode: _newFocus,
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => _confirmFocus.requestFocus(),
             label: 'Password Baru',
             hint: 'Minimal 6 karakter',
             icon: Icons.lock_reset_rounded,
@@ -546,8 +567,9 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
               _isNewPasswordVisible = !_isNewPasswordVisible;
             }),
             validator: (v) {
-              if (v == null || v.isEmpty)
+              if (v == null || v.isEmpty) {
                 return 'Password baru tidak boleh kosong';
+              }
               if (v.length < 6) return 'Password minimal 6 karakter';
               return null;
             },
@@ -598,6 +620,10 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
 
           _PasswordField(
             controller: _confirmPasswordController,
+            focusNode: _confirmFocus,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) =>
+                _changePassword(), // ✅ Enter di field terakhir submit
             label: 'Konfirmasi Password Baru',
             hint: 'Ulangi password baru',
             icon: Icons.verified_rounded,
@@ -606,10 +632,12 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
               _isConfirmPasswordVisible = !_isConfirmPasswordVisible;
             }),
             validator: (v) {
-              if (v == null || v.isEmpty)
+              if (v == null || v.isEmpty) {
                 return 'Konfirmasi password tidak boleh kosong';
-              if (v != _newPasswordController.text)
+              }
+              if (v != _newPasswordController.text) {
                 return 'Konfirmasi password tidak cocok';
+              }
               return null;
             },
           ),
@@ -708,12 +736,18 @@ class _GantiPasswordContentState extends State<GantiPasswordContent> {
 
 class _PasswordField extends StatelessWidget {
   final TextEditingController controller;
+  final FocusNode? focusNode;
+
   final String label;
   final String hint;
   final IconData icon;
   final bool visible;
   final VoidCallback onToggle;
   final String? Function(String?)? validator;
+
+  // ✅ Enter behavior
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onSubmitted;
 
   const _PasswordField({
     required this.controller,
@@ -723,6 +757,9 @@ class _PasswordField extends StatelessWidget {
     required this.visible,
     required this.onToggle,
     this.validator,
+    this.focusNode,
+    this.textInputAction,
+    this.onSubmitted,
   });
 
   @override
@@ -731,10 +768,13 @@ class _PasswordField extends StatelessWidget {
 
     return TextFormField(
       controller: controller,
+      focusNode: focusNode,
       obscureText: !visible,
       validator: validator,
       autovalidateMode: AutovalidateMode.onUserInteraction,
       style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+      textInputAction: textInputAction,
+      onFieldSubmitted: onSubmitted,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,

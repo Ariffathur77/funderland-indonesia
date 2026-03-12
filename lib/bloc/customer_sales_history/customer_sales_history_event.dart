@@ -57,3 +57,11 @@ class SendCustomerTicketViaWhatsApp extends CustomerSalesHistoryEvent {
   @override
   List<Object?> get props => [salesId, customerPhone, barcodeMessage];
 }
+
+/// Safety Fix #3: Reset bloc state on logout/login to prevent data leakage
+class ResetCustomerSalesHistory extends CustomerSalesHistoryEvent {
+  const ResetCustomerSalesHistory();
+
+  @override
+  List<Object?> get props => [];
+}

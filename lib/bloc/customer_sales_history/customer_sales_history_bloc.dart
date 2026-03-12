@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_state.dart';
@@ -19,6 +20,7 @@ class CustomerSalesHistoryBloc
     on<LoadCustomerSalesDetail>(_onLoadCustomerSalesDetail);
     on<DownloadCustomerTickets>(_onDownloadCustomerTickets);
     on<SendCustomerTicketViaWhatsApp>(_onSendCustomerTicketViaWhatsApp);
+    on<ResetCustomerSalesHistory>(_onResetCustomerSalesHistory);
   }
 
   // =========================
@@ -149,14 +151,20 @@ class CustomerSalesHistoryBloc
           }
 
           out.add(CustomerTransaction.fromJson(m));
-        } catch (_) {
-          // skip item rusak
+        } catch (e) {
+          print('SKIP TX ITEM: $e');
         }
       }
 
       emit(CustomerSalesHistoryLoaded(transactions: out));
     } catch (e) {
-      emit(CustomerSalesHistoryError(message: e.toString()));
+      String msg = 'Terjadi kesalahan. Coba lagi.';
+      if (e is ApiException) {
+        msg = e.message; // biasanya sudah dari server
+      } else {
+        msg = e.toString().replaceFirst('Exception: ', '');
+      }
+      emit(CustomerSalesHistoryError(message: msg));
     }
   }
 
@@ -209,7 +217,13 @@ class CustomerSalesHistoryBloc
       final transaction = CustomerTransaction.fromJson(m);
       emit(CustomerSalesDetailLoaded(transaction: transaction));
     } catch (e) {
-      emit(CustomerSalesHistoryError(message: e.toString()));
+      String msg = 'Terjadi kesalahan. Coba lagi.';
+      if (e is ApiException) {
+        msg = e.message; // biasanya sudah dari server
+      } else {
+        msg = e.toString().replaceFirst('Exception: ', '');
+      }
+      emit(CustomerSalesHistoryError(message: msg));
     }
   }
 
@@ -260,5 +274,15 @@ class CustomerSalesHistoryBloc
     } catch (_) {
       rethrow;
     }
+  }
+
+  // ===================================================================
+  // RESET (Safety Fix #3)
+  // ===================================================================
+  Future<void> _onResetCustomerSalesHistory(
+    ResetCustomerSalesHistory event,
+    Emitter<CustomerSalesHistoryState> emit,
+  ) async {
+    emit(CustomerSalesHistoryInitial());
   }
 }

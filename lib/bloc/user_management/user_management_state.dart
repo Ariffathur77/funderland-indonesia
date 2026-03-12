@@ -8,9 +8,14 @@ abstract class UserManagementState extends Equatable {
   List<Object?> get props => [];
 }
 
-class UserManagementInitial extends UserManagementState {}
+class UserManagementInitial extends UserManagementState {
+  const UserManagementInitial();
+}
 
-class UserManagementLoading extends UserManagementState {}
+/// Loading untuk LOAD LIST (page-level)
+class UserManagementLoading extends UserManagementState {
+  const UserManagementLoading();
+}
 
 class UserManagementLoaded extends UserManagementState {
   final List<User> users;
@@ -30,6 +35,22 @@ class UserManagementActionSuccess extends UserManagementState {
   List<Object?> get props => [message];
 }
 
+/// ✅ Loading khusus ACTION (create/update/delete) supaya list screen tidak ikut blank
+class UserManagementActionLoading extends UserManagementState {
+  const UserManagementActionLoading();
+}
+
+/// ✅ Failure khusus ACTION (create/update/delete) supaya list screen tidak ikut blank
+class UserManagementActionFailure extends UserManagementState {
+  final String error;
+
+  const UserManagementActionFailure(this.error);
+
+  @override
+  List<Object?> get props => [error];
+}
+
+/// Failure page-level (kalau LoadUsers gagal dan memang tidak ada cache)
 class UserManagementFailure extends UserManagementState {
   final String error;
 

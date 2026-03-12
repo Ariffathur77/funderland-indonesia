@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/bloc/booking/booking_bloc.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
@@ -12,6 +16,83 @@ import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:shimmer/shimmer.dart';
+
+/// ✅ Enum untuk pilihan metode pembayaran
+enum PaymentChoice { cash, nonCash }
+
+/// ✅ Dialog helper untuk memilih metode pembayaran - dinamis sesuai event setting
+Future<PaymentChoice?> showPaymentChoiceDialog(
+  BuildContext context, {
+  required bool allowCash,
+  required bool allowNonCash,
+}) {
+  // ✅ kalau cuma 1 opsi -> auto return tanpa dialog
+  if (allowCash && !allowNonCash) return Future.value(PaymentChoice.cash);
+  if (!allowCash && allowNonCash) return Future.value(PaymentChoice.nonCash);
+  if (!allowCash && !allowNonCash) return Future.value(null);
+
+  return showDialog<PaymentChoice>(
+    context: context,
+    useRootNavigator: true,
+    barrierDismissible: true,
+    builder: (ctx) {
+      return AlertDialog(
+        title: const Text('Pilih Metode Pembayaran'),
+        content: const Text('Silakan pilih metode pembayaran sebelum lanjut.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          if (allowCash)
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pop(ctx, PaymentChoice.cash),
+              icon: const Icon(Icons.payments),
+              label: const Text('Tunai'),
+            ),
+          if (allowNonCash)
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pop(ctx, PaymentChoice.nonCash),
+              icon: const Icon(Icons.qr_code_2),
+              label: const Text('Non Tunai'),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// ✅ Check if current user is kasir
+bool _isKasir(AuthState authState) {
+  if (authState is! AuthAuthenticated) return false;
+  final roleLower = authState.user.role.name.toLowerCase().trim();
+  return roleLower == 'kasir' ||
+      roleLower.contains('kasir') ||
+      roleLower == 'cashier';
+}
+
+bool _canUseCash(AuthState authState) {
+  if (authState is! AuthAuthenticated) return false;
+
+  final role = authState.user.role.name.toLowerCase().trim();
+
+  // ✅ cash hanya untuk staff
+  return role == 'kasir' ||
+      role.contains('kasir') ||
+      role == 'cashier' ||
+      role == 'admin' ||
+      role.contains('admin') ||
+      role == 'superadmin' ||
+      role.contains('super');
+}
+
+bool _isCustomer(AuthState authState) {
+  if (authState is! AuthAuthenticated) return false;
+  final roleLower = authState.user.role.name.toLowerCase().trim();
+  return roleLower == 'customer' ||
+      roleLower.contains('customer') ||
+      roleLower == 'pelanggan';
+}
 
 class PenjualanTiketContent extends StatefulWidget {
   const PenjualanTiketContent({super.key});
@@ -56,6 +137,75 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     super.dispose();
   }
 
+  // ============================================================
+  // ✅ FIX: Normalisasi banner URL
+  // ============================================================
+  String? _normalizeBannerUrl(String? url) {
+    if (url == null) return null;
+    var u = url.trim();
+    if (u.isEmpty) return null;
+
+    // 🚫 jangan pakai blob untuk list card
+    if (u.startsWith('blob:')) return null;
+
+    if (u.startsWith('//')) u = 'https:$u';
+    if (u.startsWith('http://')) u = 'https://${u.substring(7)}';
+
+    // fix /uploads/uploads/...
+    u = u.replaceFirst('/uploads/uploads/', '/uploads/');
+
+    // kalau backend kirim path saja
+    if (u.startsWith('/uploads/')) {
+      u = 'https://itmsmartsafety.biz.id$u';
+    }
+
+    return u;
+  }
+
+  // ============================================================
+  // ✅ FIX: Cache bust STABIL pakai updatedAt (WEB only)
+  // - URL cuma berubah kalau updatedAt berubah
+  // - Tidak boros request seperti DateTime.now()
+  // ============================================================
+  String _bustWithUpdatedAt(String url, DateTime updatedAt) {
+    if (!kIsWeb) return url;
+    final base = url.split('?').first;
+    final ts = updatedAt.millisecondsSinceEpoch;
+    return '$base?v=$ts';
+  }
+
+  EventManagement _fixEventBanner(EventManagement e) {
+    final fixed = _normalizeBannerUrl(e.bannerImage);
+    if (fixed == null) return e;
+
+    final finalUrl = _bustWithUpdatedAt(fixed, e.updatedAt);
+
+    // kalau sama, balikin object asli
+    if (finalUrl == e.bannerImage) return e;
+
+    return e.copyWith(bannerImage: finalUrl);
+  }
+
+  // ============================================================
+  // ✅ FILTER: buang event yang sudah berakhir
+  // ✅ LABEL: event yang akan datang ditandai "Akan Datang"
+  // ============================================================
+  DateTime _toLocal(DateTime d) => d.toLocal();
+
+  bool _isEnded(EventManagement e, DateTime now) {
+    // GANTI field ini kalau di model kamu beda nama:
+    // contoh: e.endAt / e.endDate / e.endTime
+    final end = _toLocal(e.endDate);
+    return end.isBefore(now);
+  }
+
+  bool _isUpcoming(EventManagement e, DateTime now) {
+    // GANTI field ini kalau di model kamu beda nama:
+    // contoh: e.startAt / e.startDate / e.startTime
+    final start = _toLocal(e.startDate);
+    return start.isAfter(now);
+  }
+
   void _onSearchChanged() {
     setState(() {
       _searchQuery = _searchController.text.toLowerCase();
@@ -83,8 +233,78 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     });
 
     try {
-      final eventRepo = context.read<EventManagementRepository>();
-      final events = await eventRepo.getActiveEvents(useCustomerToken: true);
+      final repo = context.read<EventManagementRepository>();
+
+      // ✅ Kasir: filter by current_location_id dari user
+      // ✅ Super Admin: semua event (locationId = null)
+      int? locationId;
+      final authState = context.read<AuthBloc>().state;
+
+      if (authState is AuthAuthenticated) {
+        print("[PenjualanTiket] user role: ${authState.user.role.name}");
+        print(
+          "[PenjualanTiket] accessibleLocations: ${authState.user.accessibleLocations}",
+        );
+        print(
+          "[PenjualanTiket] currentLocation: ${authState.user.currentLocation}",
+        );
+        print("[PenjualanTiket] locationIds: ${authState.user.locationIds}");
+
+        if (_isKasir(authState)) {
+          // Kasir: gunakan current_location_id
+          locationId = authState.user.currentLocationId;
+          print(
+            "[PenjualanTiket] Kasir - using currentLocationId: $locationId",
+          );
+        } else {
+          print("[PenjualanTiket] Non-kasir - showing all events");
+        }
+      } else {
+        print("[PenjualanTiket] Not authenticated or unknown state");
+      }
+      // Super Admin dan other roles: locationId tetap null (semua event)
+
+      final res = await repo.getEvents(
+        page: 1,
+        perPage: 100,
+        locationId: locationId,
+      );
+
+      final now = DateTime.now();
+
+      // ✅ Debug: print first event data to see what's returned
+      if (res['events'] is List && (res['events'] as List).isNotEmpty) {
+        final firstEvent = (res['events'] as List).first;
+        print("[PenjualanTiket] Event name: ${firstEvent.name}");
+        print("[PenjualanTiket] ticketPrice: ${firstEvent.ticketPrice}");
+        print("[PenjualanTiket] weekendPrice: ${firstEvent.weekendPrice}");
+        print(
+          "[PenjualanTiket] saleEvents count: ${firstEvent.saleEvents.length}",
+        );
+        if (firstEvent.saleEvents.isNotEmpty) {
+          print(
+            "[PenjualanTiket] First saleEvent: ticketType=${firstEvent.saleEvents.first.ticketType}, dayType=${firstEvent.saleEvents.first.dayType}, price=${firstEvent.saleEvents.first.price}",
+          );
+        }
+      }
+
+      final events = (res['events'] as List<EventManagement>)
+          .map(_fixEventBanner)
+          // ✅ buang yang sudah berakhir
+          .where((e) => !_isEnded(e, now))
+          .toList();
+
+      // Optional: rapihin urutan -> upcoming dulu, lalu ongoing
+      events.sort((a, b) {
+        final aUpcoming = _isUpcoming(a, now);
+        final bUpcoming = _isUpcoming(b, now);
+        if (aUpcoming != bUpcoming) return aUpcoming ? -1 : 1;
+
+        // kalau mau sort by startDate terdekat
+        final as = a.startDate.toLocal();
+        final bs = b.startDate.toLocal();
+        return as.compareTo(bs);
+      });
 
       if (!mounted) return;
 
@@ -106,12 +326,10 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     }
   }
 
-  // ✅ FIX: mobile jangan 1 kolom + ukuran pakai app_responsive
   SliverGridDelegate _gridDelegate(BuildContext context) {
     final sizes = AppSizes.of(context);
     final device = ResponsiveHelper.deviceSize(context);
 
-    // ✅ paksa 2 kolom untuk mobileSmall & mobile (sesuai request kamu)
     final int columns = switch (device) {
       DeviceSize.mobileSmall => 2,
       DeviceSize.mobile => 2,
@@ -119,10 +337,9 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
       DeviceSize.desktop => 4,
     };
 
-    // ✅ card dibuat lebih pendek biar nggak "segede gaban"
     final double aspect = switch (device) {
-      DeviceSize.mobileSmall => 0.84,
-      DeviceSize.mobile => 0.78,
+      DeviceSize.mobileSmall => 0.75,
+      DeviceSize.mobile => 0.70,
       DeviceSize.tablet => 0.82,
       DeviceSize.desktop => 0.90,
     };
@@ -547,48 +764,208 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
   }
 }
 
-class _EventSaleCard extends StatelessWidget {
+class _EventSaleCard extends StatefulWidget {
   final EventManagement event;
 
   const _EventSaleCard({required this.event});
 
-  void _openBookingForm(BuildContext context) {
+  @override
+  State<_EventSaleCard> createState() => _EventSaleCardState();
+}
+
+class _EventSaleCardState extends State<_EventSaleCard> {
+  DateTime _selectedDate = DateTime.now();
+
+  bool _isUpcoming(EventManagement e) {
+    final now = DateTime.now();
+    return e.startDate.toLocal().isAfter(now); // ganti field kalau beda
+  }
+
+  bool _isWeekend(DateTime date) {
+    return date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+  }
+
+  Future<void> _selectDate(BuildContext context) async {
+    final now = DateTime.now();
+    final event = widget.event;
+
+    // Boleh pilih hari ini atau setelah hari ini
+    final firstDate = now;
+    // Batas akhir: tanggal event berakhir
+    final lastDate = event.endDate.toLocal();
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate.isBefore(firstDate)
+          ? firstDate
+          : _selectedDate,
+      firstDate: firstDate,
+      lastDate: lastDate.isBefore(firstDate) ? firstDate : lastDate,
+      helpText: 'Pilih tanggal kunjungan',
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: Colors.orange,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: Colors.black,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+
+    if (picked != null && picked != _selectedDate) {
+      setState(() {
+        _selectedDate = picked;
+      });
+    }
+  }
+
+  /// ✅ Check if promo is active for the given date
+  bool _promoActive(EventManagement e, DateTime date) {
+    if (!e.promoEnabled) return false;
+    if (e.promoStartDate == null || e.promoEndDate == null) return false;
+    // inclusive biar gak "mati" di jam pas batas
+    return !date.isBefore(e.promoStartDate!) && !date.isAfter(e.promoEndDate!);
+  }
+
+  /// ✅ Get base price (saleEvents → fallback fields)
+  int _regularBasePrice(EventManagement e, DateTime date) {
+    final isWeekend = _isWeekend(date);
+    final dayType = isWeekend ? 'weekend' : 'weekday';
+
+    // 1) saleEvents
+    if (e.saleEvents.isNotEmpty) {
+      for (final se in e.saleEvents) {
+        final t = se.ticketType.toUpperCase();
+        final d = se.dayType.toLowerCase();
+        if (t.contains('REGULAR') && d.contains(dayType) && se.price > 0) {
+          return se.price;
+        }
+      }
+    }
+
+    // 2) fallback field
+    final weekday = e.ticketPrice ?? 0;
+    final weekend = e.weekendPrice ?? 0;
+    return isWeekend
+        ? (weekend > 0 ? weekend : weekday)
+        : (weekday > 0 ? weekday : weekend);
+  }
+
+  /// ✅ Get effective price (promo = harga jadi/override)
+  int _regularEffectivePrice(EventManagement e, DateTime date) {
+    final base = _regularBasePrice(e, date);
+
+    if (_promoActive(e, date)) {
+      final pNormal = e.promoPrice ?? 0;
+      final pWeekend = e.promoWeekendPrice ?? 0;
+      // ✅ Promo adalah HARGA JADI (override), bukan potongan
+      final promoFinal = _isWeekend(date)
+          ? (pWeekend > 0 ? pWeekend : pNormal)
+          : pNormal;
+
+      // Langsung kembalikan harga promo
+      if (promoFinal > 0) return promoFinal;
+    }
+
+    return base;
+  }
+
+  /// Calculate effective price - uses selected date to determine weekday/weekend
+  /// ✅ Sekarang pakai promo = harga pengganti (bukan diskon)
+  int _effectivePrice(EventManagement e) {
+    return _regularEffectivePrice(e, _selectedDate);
+  }
+
+  String _getDisplayPrice(EventManagement event) {
+    final fmt = NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp ',
+      decimalDigits: 0,
+    );
+
+    // ✅ Pakai helper yang sama dengan _effectivePrice
+    final price = _regularEffectivePrice(event, _selectedDate);
+    return fmt.format(price < 0 ? 0 : price);
+  }
+
+  Future<void> _openBookingForm(BuildContext context) async {
+    final authState = context.read<AuthBloc>().state;
+    final event = widget.event;
+
+    // staff boleh cash? (role-based)
+    final staffAllowCash = _canUseCash(authState);
+
+    // event allow?
+    final eventAllowCash = event.cashEnabled == true;
+    final eventAllowMidtrans = event.midtransEnabled == true;
+
+    // ✅ gabungan final permission
+    final allowCash = staffAllowCash && eventAllowCash;
+    final allowNonCash = eventAllowMidtrans;
+
+    // ✅ kalau bukan staff -> paksa noncash, tapi tetap harus allowed di event
+    PaymentChoice? choice;
+    if (!staffAllowCash) {
+      if (!allowNonCash) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              '❌ Event ini tidak mengizinkan pembayaran non tunai.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+      choice = PaymentChoice.nonCash;
+    } else {
+      choice = await showPaymentChoiceDialog(
+        context,
+        allowCash: allowCash,
+        allowNonCash: allowNonCash,
+      );
+    }
+
+    if (choice == null) return;
+
+    // ✅ Ubah ke format API baru:
+    // - TUNAI: status PAID, redirect_url null
+    // - NON-TUNAI: status PAID, redirect_url null (jika ingin langsung lunas)
+    // - MIDTRANS: status PENDING, redirect_url provided
+    final method = (choice == PaymentChoice.cash) ? 'TUNAI' : 'MIDTRANS';
+
+    if (!context.mounted) return;
     showDialog(
       context: context,
+      useRootNavigator: true,
+      barrierDismissible: false,
       builder: (_) => BlocProvider(
         create: (context) =>
             BookingBloc(bookingRepository: context.read<BookingRepository>()),
-        child: BookingForm(event: event),
+        child: BookingForm(event: widget.event, paymentMethod: method),
       ),
     );
   }
 
-  int _effectivePrice(EventManagement e) {
-    final now = DateTime.now();
-    final isWeekend =
-        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
-
-    final ticket = e.ticketPrice ?? 0;
-    final weekend = e.weekendPrice ?? ticket;
-    return isWeekend ? weekend : ticket;
-  }
-
-  String _getDisplayPrice(EventManagement e) {
-    final priceToShow = _effectivePrice(e);
-    return NumberFormat.currency(
-      locale: 'id_ID',
-      symbol: 'Rp ',
-      decimalDigits: 0,
-    ).format(priceToShow);
-  }
-
   @override
   Widget build(BuildContext context) {
+    final event = widget.event;
     final sizes = AppSizes.of(context);
     final device = ResponsiveHelper.deviceSize(context);
 
+    // Determine day type label
+    final isWeekendSelected = _isWeekend(_selectedDate);
+    final dayTypeLabel = isWeekendSelected ? 'Weekend' : 'Weekday';
+    final dayTypeColor = isWeekendSelected ? Colors.redAccent : Colors.blue;
+
     final titleSize = switch (device) {
-      DeviceSize.mobileSmall => sizes.body + 1,
+      DeviceSize.mobileSmall => sizes.body,
       DeviceSize.mobile => sizes.body + 1,
       DeviceSize.tablet => sizes.h3 - 4,
       DeviceSize.desktop => sizes.h3 - 2,
@@ -601,20 +978,26 @@ class _EventSaleCard extends StatelessWidget {
       DeviceSize.desktop => sizes.body,
     };
 
-    // ✅ dibuat lebih pendek di mobile biar chip/title gak kepotong
     final gradientHeight = switch (device) {
-      DeviceSize.mobileSmall => 76.0,
-      DeviceSize.mobile => 84.0,
+      DeviceSize.mobileSmall => 110.0,
+      DeviceSize.mobile => 120.0,
       DeviceSize.tablet => 115.0,
       DeviceSize.desktop => 125.0,
     };
 
     final padding = switch (device) {
-      DeviceSize.mobileSmall => 10.0,
+      DeviceSize.mobileSmall => 8.0,
       DeviceSize.mobile => 12.0,
       DeviceSize.tablet => 14.0,
       DeviceSize.desktop => 16.0,
     };
+
+    final bannerUrl =
+        (event.bannerImage != null && event.bannerImage!.trim().isNotEmpty)
+        ? event.bannerImage!.trim()
+        : 'https://via.placeholder.com/800x450.png?text=Event';
+
+    final isUpcoming = _isUpcoming(event);
 
     return InkWell(
       onTap: () => _openBookingForm(context),
@@ -627,10 +1010,12 @@ class _EventSaleCard extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             Image.network(
-              (event.bannerImage != null && event.bannerImage!.isNotEmpty)
-                  ? event.bannerImage!
-                  : 'https://via.placeholder.com/800x450.png?text=Event',
+              bannerUrl,
+              key: ValueKey(
+                bannerUrl,
+              ), // ✅ cukup, karena URL berubah saat updatedAt berubah
               fit: BoxFit.cover,
+              gaplessPlayback: true,
               errorBuilder: (ctx, err, stack) =>
                   Container(color: Colors.grey.shade300),
             ),
@@ -652,110 +1037,146 @@ class _EventSaleCard extends StatelessWidget {
                 ),
               ),
             ),
+            Positioned(
+              top: padding,
+              left: padding,
+              right: padding,
+              child: LayoutBuilder(
+                builder: (context, c) {
+                  final maxW = c.maxWidth;
+                  final leftMax = maxW * 0.52;
+                  final rightMax = maxW * 0.44;
 
-            Positioned.fill(
-              child: Padding(
-                padding: EdgeInsets.all(padding),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // ✅ CHIP ATAS: saling menjauh (spaceBetween) + aman dari overflow
-                    LayoutBuilder(
-                      builder: (context, c) {
-                        final maxW = c.maxWidth;
+                  final priceChip = _InfoChip(text: _getDisplayPrice(event));
 
-                        // budget width supaya gak saling tabrak
-                        final leftMax = maxW * 0.52;
-                        final rightMax = maxW * 0.44;
-
-                        // fallback kalo super sempit
-                        if (maxW < 210) {
-                          return Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            alignment: WrapAlignment.spaceBetween,
-                            children: [
-                              ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: leftMax),
-                                child: const _InfoChip(
-                                  text: "4.8",
-                                  icon: Icons.star,
-                                  iconColor: Colors.amber,
-                                ),
-                              ),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: rightMax),
-                                child: _InfoChip(text: _getDisplayPrice(event)),
-                              ),
-                            ],
-                          );
-                        }
-
-                        return Row(
-                          children: [
-                            Flexible(
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(maxWidth: leftMax),
-                                child: const _InfoChip(
-                                  text: "4.8",
-                                  icon: Icons.star,
-                                  iconColor: Colors.amber,
-                                ),
-                              ),
-                            ),
-                            const Spacer(), // ✅ bikin jauh kiri-kanan
-                            ConstrainedBox(
-                              constraints: BoxConstraints(maxWidth: rightMax),
-                              child: _InfoChip(text: _getDisplayPrice(event)),
-                            ),
-                          ],
-                        );
-                      },
+                  // ✅ Date selector chip
+                  final dateChip = GestureDetector(
+                    onTap: () => _selectDate(context),
+                    child: _InfoChip(
+                      text:
+                          '${DateFormat('dd MMM', 'id_ID').format(_selectedDate)} ($dayTypeLabel)',
+                      icon: Icons.calendar_today,
+                      iconColor: dayTypeColor,
                     ),
+                  );
 
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  final upcomingChip = _InfoChip(
+                    text: "Akan Datang",
+                    icon: Icons.schedule,
+                    iconColor: Colors.lightBlueAccent,
+                  );
+
+                  if (maxW < 210) {
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
                       children: [
-                        Text(
-                          event.name,
-                          style: GoogleFonts.poppins(
-                            fontSize: titleSize,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                            shadows: const [
-                              Shadow(blurRadius: 2, color: Colors.black54),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: leftMax),
+                          child: const _InfoChip(
+                            text: "4.8",
+                            icon: Icons.star,
+                            iconColor: Colors.amber,
+                          ),
+                        ),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: rightMax),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              priceChip,
+                              const SizedBox(height: 4),
+                              dateChip,
+                              if (isUpcoming) ...[
+                                const SizedBox(height: 4),
+                                upcomingChip,
+                              ],
                             ],
                           ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.location_on,
-                              color: Colors.white70,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                event.location.name,
-                                style: GoogleFonts.poppins(
-                                  fontSize: locationSize,
-                                  color: Colors.white70,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
                         ),
                       ],
+                    );
+                  }
+
+                  return Row(
+                    children: [
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: leftMax),
+                          child: const _InfoChip(
+                            text: "4.8",
+                            icon: Icons.star,
+                            iconColor: Colors.amber,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: rightMax),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            priceChip,
+                            const SizedBox(height: 4),
+                            dateChip,
+                            if (isUpcoming) ...[
+                              const SizedBox(height: 4),
+                              upcomingChip,
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            Positioned(
+              bottom: padding,
+              left: padding,
+              right: padding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    event.name,
+                    style: GoogleFonts.poppins(
+                      fontSize: titleSize,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      shadows: const [
+                        Shadow(blurRadius: 2, color: Colors.black54),
+                      ],
                     ),
-                  ],
-                ),
+                    maxLines: device == DeviceSize.mobileSmall ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.location_on,
+                        color: Colors.white70,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          event.location.name,
+                          style: GoogleFonts.poppins(
+                            fontSize: locationSize,
+                            color: Colors.white70,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],

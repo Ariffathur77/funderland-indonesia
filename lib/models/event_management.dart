@@ -1,20 +1,19 @@
+import 'dart:typed_data';
 import 'package:equatable/equatable.dart';
 import 'package:funderland_indonesia/models/device.dart';
 import 'package:funderland_indonesia/models/event_category.dart';
 import 'package:funderland_indonesia/models/event_location.dart';
+import 'package:funderland_indonesia/models/sale_event.dart';
 import 'package:json_annotation/json_annotation.dart';
 
 part 'event_management.g.dart';
 
-@JsonSerializable(
-  explicitToJson: true,
-) // `explicitToJson` penting untuk nested list/object
+@JsonSerializable(explicitToJson: true)
 class EventManagement extends Equatable {
   final int id;
   final String name;
   final String? description;
 
-  // Mapping snake_case dari JSON ke camelCase di Dart
   @JsonKey(name: 'ticket_price')
   final int? ticketPrice;
 
@@ -29,6 +28,30 @@ class EventManagement extends Equatable {
 
   @JsonKey(name: 'free_companion')
   final bool freeCompanion;
+
+  // ✅ NEW: allowed payment methods
+  // backend: cash_enabled, midtrans_enabled
+  @JsonKey(name: 'cash_enabled')
+  final bool cashEnabled;
+
+  @JsonKey(name: 'midtrans_enabled')
+  final bool midtransEnabled;
+
+  @JsonKey(name: 'promo_enabled')
+  final bool promoEnabled;
+
+  @JsonKey(name: 'promo_price')
+  final int? promoPrice;
+
+  @JsonKey(name: 'promo_weekend_price')
+  final int? promoWeekendPrice;
+
+  // ✅ NEW: promo period
+  @JsonKey(name: 'promo_start_date')
+  final DateTime? promoStartDate;
+
+  @JsonKey(name: 'promo_end_date')
+  final DateTime? promoEndDate;
 
   @JsonKey(name: 'start_date')
   final DateTime startDate;
@@ -45,10 +68,20 @@ class EventManagement extends Equatable {
   @JsonKey(name: 'updated_at')
   final DateTime updatedAt;
 
-  // Nested Objects
   final EventCategory category;
   final EventLocation location;
   final List<Device> devices;
+
+  /// ✅ Sale events untuk CASH transaction (pakai sale_event_id yang valid)
+  @JsonKey(name: 'sale_events')
+  final List<SaleEvent> saleEvents;
+
+  // ✅ WEB UPLOAD SUPPORT (tidak ikut json)
+  @JsonKey(ignore: true)
+  final Uint8List? bannerBytes;
+
+  @JsonKey(ignore: true)
+  final String? bannerFileName;
 
   const EventManagement({
     required this.id,
@@ -59,6 +92,16 @@ class EventManagement extends Equatable {
     required this.companionTicketPrice,
     this.companionWeekendPrice,
     required this.freeCompanion,
+
+    // ✅ NEW (default aman)
+    this.cashEnabled = true,
+    this.midtransEnabled = true,
+
+    required this.promoEnabled,
+    this.promoPrice,
+    this.promoWeekendPrice,
+    this.promoStartDate,
+    this.promoEndDate,
     required this.startDate,
     required this.endDate,
     this.bannerImage,
@@ -67,13 +110,238 @@ class EventManagement extends Equatable {
     required this.category,
     required this.location,
     required this.devices,
+    this.saleEvents = const [],
+    this.bannerBytes,
+    this.bannerFileName,
   });
 
-  // Boilerplate dari JsonSerializable
-  factory EventManagement.fromJson(Map<String, dynamic> json) =>
-      _$EventManagementFromJson(json);
+  factory EventManagement.fromJson(Map<String, dynamic> json) {
+    // Parse saleEvents manually - support both snake_case and camelCase
+    List<SaleEvent> saleEventsList = const [];
+    final saleEventsData = json['sale_events'] ?? json['saleEvents'];
+    if (saleEventsData != null && saleEventsData is List) {
+      try {
+        saleEventsList = (saleEventsData as List)
+            .map((item) => SaleEvent.fromJson(item as Map<String, dynamic>))
+            .toList();
+      } catch (_) {
+        saleEventsList = const [];
+      }
+    }
 
-  Map<String, dynamic> toJson() => _$EventManagementToJson(this);
+    // ✅ payment methods (support snake_case + camelCase)
+    final cashEnabled =
+        _parseBool(json['cash_enabled'] ?? json['cashEnabled']) ?? true;
+    final midtransEnabled =
+        _parseBool(json['midtrans_enabled'] ?? json['midtransEnabled']) ?? true;
+
+    // ✅ safety: minimal 1 harus true
+    final fixedCash = (!cashEnabled && !midtransEnabled) ? true : cashEnabled;
+    final fixedMidtrans = (!cashEnabled && !midtransEnabled)
+        ? true
+        : midtransEnabled;
+
+    return EventManagement(
+      id: json['id'] is int
+          ? json['id'] as int
+          : int.tryParse('${json['id']}') ?? 0,
+      name: json['name']?.toString() ?? '',
+      description: json['description']?.toString(),
+
+      ticketPrice:
+          _parsePrice(json['ticket_price']) ??
+          _parsePrice(json['ticketPrice']) ??
+          _parsePrice(json['price']),
+
+      weekendPrice:
+          _parsePrice(json['weekend_price']) ??
+          _parsePrice(json['weekendPrice']) ??
+          _parsePrice(json['price_weekend']),
+
+      companionTicketPrice: json['companion_ticket_price'] is int
+          ? json['companion_ticket_price'] as int
+          : int.tryParse('${json['companion_ticket_price']}'),
+
+      companionWeekendPrice: json['companion_weekend_price'] is int
+          ? json['companion_weekend_price'] as int
+          : int.tryParse('${json['companion_weekend_price']}'),
+
+      freeCompanion: _parseBool(json['free_companion']) ?? false,
+
+      // ✅ NEW
+      cashEnabled: fixedCash,
+      midtransEnabled: fixedMidtrans,
+
+      promoEnabled:
+          _parseBool(json['promo_enabled'] ?? json['promoEnabled']) ?? false,
+
+      promoPrice:
+          _parsePrice(json['promo_price']) ?? _parsePrice(json['promoPrice']),
+      promoWeekendPrice:
+          _parsePrice(json['promo_weekend_price']) ??
+          _parsePrice(json['promoWeekendPrice']),
+
+      promoStartDate: json['promo_start_date'] != null
+          ? DateTime.tryParse(json['promo_start_date'].toString())
+          : null,
+      promoEndDate: json['promo_end_date'] != null
+          ? DateTime.tryParse(json['promo_end_date'].toString())
+          : null,
+
+      startDate: json['start_date'] != null
+          ? DateTime.tryParse(json['start_date'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      endDate: json['end_date'] != null
+          ? DateTime.tryParse(json['end_date'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+
+      bannerImage: json['banner_image']?.toString(),
+
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      updatedAt: json['updated_at'] != null
+          ? DateTime.tryParse(json['updated_at'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+
+      category: json['category'] != null
+          ? EventCategory.fromJson(json['category'] as Map<String, dynamic>)
+          : const EventCategory(id: 0, code: '', name: ''),
+
+      location: json['location'] != null
+          ? EventLocation.fromJson(json['location'] as Map<String, dynamic>)
+          : const EventLocation(id: 0, name: '', address: ''),
+
+      devices: json['devices'] is List
+          ? (json['devices'] as List)
+                .map((d) => Device.fromJson(d as Map<String, dynamic>))
+                .toList()
+          : [],
+
+      saleEvents: saleEventsList,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'description': description,
+    'ticket_price': ticketPrice,
+    'weekend_price': weekendPrice,
+    'companion_ticket_price': companionTicketPrice,
+    'companion_weekend_price': companionWeekendPrice,
+    'free_companion': freeCompanion,
+
+    // ✅ NEW
+    'cash_enabled': cashEnabled,
+    'midtrans_enabled': midtransEnabled,
+
+    'promo_enabled': promoEnabled,
+    'promo_price': promoPrice,
+    'promo_weekend_price': promoWeekendPrice,
+    'promo_start_date': promoStartDate?.toIso8601String(),
+    'promo_end_date': promoEndDate?.toIso8601String(),
+    'start_date': startDate.toIso8601String(),
+    'end_date': endDate.toIso8601String(),
+    'banner_image': bannerImage,
+    'created_at': createdAt.toIso8601String(),
+    'updated_at': updatedAt.toIso8601String(),
+    'category': category.toJson(),
+    'location': location.toJson(),
+    'devices': devices.map((d) => d.toJson()).toList(),
+    'sale_events': saleEvents.map((s) => s.toJson()).toList(),
+  };
+
+  /// ✅ Helper to parse price from various JSON key formats
+  static int? _parsePrice(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is double) return value.toInt();
+    return int.tryParse('$value');
+  }
+
+  /// ✅ Helper parse bool (true/false/1/0/"true")
+  static bool? _parseBool(dynamic v) {
+    if (v == null) return null;
+    if (v is bool) return v;
+    if (v is num) return v != 0;
+    final s = v.toString().trim().toLowerCase();
+    if (s == 'true' || s == '1' || s == 'yes') return true;
+    if (s == 'false' || s == '0' || s == 'no') return false;
+    return null;
+  }
+
+  EventManagement copyWith({
+    int? id,
+    String? name,
+    String? description,
+    int? ticketPrice,
+    int? weekendPrice,
+    int? companionTicketPrice,
+    int? companionWeekendPrice,
+    bool? freeCompanion,
+
+    // ✅ NEW
+    bool? cashEnabled,
+    bool? midtransEnabled,
+
+    bool? promoEnabled,
+    int? promoPrice,
+    int? promoWeekendPrice,
+    DateTime? promoStartDate,
+    DateTime? promoEndDate,
+    DateTime? startDate,
+    DateTime? endDate,
+    String? bannerImage,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    EventCategory? category,
+    EventLocation? location,
+    List<Device>? devices,
+    List<SaleEvent>? saleEvents,
+    Uint8List? bannerBytes,
+    String? bannerFileName,
+    bool clearBannerBytes = false,
+  }) {
+    // ✅ safety: minimal 1 metode pembayaran true
+    final nextCash = cashEnabled ?? this.cashEnabled;
+    final nextMid = midtransEnabled ?? this.midtransEnabled;
+    final fixedCash = (!nextCash && !nextMid) ? true : nextCash;
+    final fixedMid = (!nextCash && !nextMid) ? true : nextMid;
+
+    return EventManagement(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      ticketPrice: ticketPrice ?? this.ticketPrice,
+      weekendPrice: weekendPrice ?? this.weekendPrice,
+      companionTicketPrice: companionTicketPrice ?? this.companionTicketPrice,
+      companionWeekendPrice:
+          companionWeekendPrice ?? this.companionWeekendPrice,
+      freeCompanion: freeCompanion ?? this.freeCompanion,
+
+      // ✅ NEW
+      cashEnabled: fixedCash,
+      midtransEnabled: fixedMid,
+
+      promoEnabled: promoEnabled ?? this.promoEnabled,
+      promoPrice: promoPrice ?? this.promoPrice,
+      promoWeekendPrice: promoWeekendPrice ?? this.promoWeekendPrice,
+      promoStartDate: promoStartDate ?? this.promoStartDate,
+      promoEndDate: promoEndDate ?? this.promoEndDate,
+      startDate: startDate ?? this.startDate,
+      endDate: endDate ?? this.endDate,
+      bannerImage: bannerImage ?? this.bannerImage,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      category: category ?? this.category,
+      location: location ?? this.location,
+      devices: devices ?? this.devices,
+      saleEvents: saleEvents ?? this.saleEvents,
+      bannerBytes: clearBannerBytes ? null : (bannerBytes ?? this.bannerBytes),
+      bannerFileName: bannerFileName ?? this.bannerFileName,
+    );
+  }
 
   @override
   List<Object?> get props => [
@@ -85,6 +353,16 @@ class EventManagement extends Equatable {
     companionTicketPrice,
     companionWeekendPrice,
     freeCompanion,
+
+    // ✅ NEW
+    cashEnabled,
+    midtransEnabled,
+
+    promoEnabled,
+    promoPrice,
+    promoWeekendPrice,
+    promoStartDate,
+    promoEndDate,
     startDate,
     endDate,
     bannerImage,
@@ -93,5 +371,8 @@ class EventManagement extends Equatable {
     category,
     location,
     devices,
+    saleEvents,
+    bannerBytes,
+    bannerFileName,
   ];
 }

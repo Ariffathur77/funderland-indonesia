@@ -35,20 +35,10 @@ class _DashboardContentState extends State<DashboardContent> {
     final device = ResponsiveHelper.deviceSize(context);
     final bool isMobileSmall = device == DeviceSize.mobileSmall;
     final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
-    final bool isTablet = device == DeviceSize.tablet;
-    final bool isDesktop = device == DeviceSize.desktop;
 
-    // Dashboard padding (lebih ketat di layar kecil)
-    final double padX = isDesktop
-        ? 32.0
-        : isTablet
-        ? 24.0
-        : isMobileSmall
-        ? 12.0
-        : 16.0;
-
-    final double padTop = isMobileSmall ? 12.0 : (isMobile ? 14.0 : 20.0);
-    final double padBottom = isMobileSmall ? 18.0 : (isMobile ? 20.0 : 40.0);
+    final double padX = sizes.cardPadding;
+    final double padTop = sizes.gapMd;
+    final double padBottom = sizes.gapLg;
 
     return WillPopScope(
       onWillPop: () async {
@@ -86,10 +76,10 @@ class _DashboardContentState extends State<DashboardContent> {
                       children: [
                         ShimmerWidgets.dashboardWelcomeHeaderShimmer(isMobile),
                         SizedBox(height: sizes.gapMd),
-
-                        _summaryGrid(
+                        _summarySection(
                           context,
                           sizes: sizes,
+                          isMobileSmall: isMobileSmall,
                           children: List.generate(4, (index) {
                             final colors = [
                               [Colors.orange.shade400, Colors.orange.shade600],
@@ -100,7 +90,6 @@ class _DashboardContentState extends State<DashboardContent> {
                             return ShimmerWidgets.dashboardCardShimmer(colors);
                           }),
                         ),
-
                         SizedBox(height: sizes.gapLg),
                         ShimmerWidgets.chartSectionShimmer(isMobile),
                         SizedBox(height: sizes.gapLg),
@@ -179,7 +168,14 @@ class _DashboardContentState extends State<DashboardContent> {
                         _buildWelcomeHeader(context, sizes: sizes),
                         SizedBox(height: sizes.gapMd),
 
-                        _summaryGrid(context, sizes: sizes, children: cards),
+                        // ✅ summary anti overflow semua ukuran
+                        _summarySection(
+                          context,
+                          sizes: sizes,
+                          isMobileSmall: isMobileSmall,
+                          children: cards,
+                        ),
+
                         SizedBox(height: sizes.gapLg),
 
                         // ===== Chart Section
@@ -345,7 +341,34 @@ class _DashboardContentState extends State<DashboardContent> {
   }
 
   // =============================================================
-  // GRID
+  // ✅ SUMMARY SECTION (GRID DI MOBILE, LIST DI MOBILE SMALL)
+  // =============================================================
+  Widget _summarySection(
+    BuildContext context, {
+    required AppSizes sizes,
+    required bool isMobileSmall,
+    required List<Widget> children,
+  }) {
+    if (isMobileSmall) {
+      // ✅ NO GRID -> NO OVERFLOW
+      return Column(
+        children: children
+            .map(
+              (w) => Padding(
+                padding: EdgeInsets.only(bottom: sizes.gapMd),
+                child: w,
+              ),
+            )
+            .toList(),
+      );
+    }
+
+    // mobile normal/tablet/desktop tetap grid
+    return _summaryGrid(context, sizes: sizes, children: children);
+  }
+
+  // =============================================================
+  // GRID (untuk non mobileSmall)
   // =============================================================
   Widget _summaryGrid(
     BuildContext context, {
@@ -354,35 +377,27 @@ class _DashboardContentState extends State<DashboardContent> {
   }) {
     final device = ResponsiveHelper.deviceSize(context);
 
-    int crossAxisCount;
+    int crossAxisCount = sizes.gridColumn;
+
     double childAspectRatio;
-    double crossSpacing;
-    double mainSpacing;
+    final double crossSpacing = sizes.gapSm;
+    final double mainSpacing = sizes.gapMd;
 
     switch (device) {
       case DeviceSize.mobileSmall:
-        crossAxisCount = 2;
-        childAspectRatio = 1.08;
-        crossSpacing = 10.0;
-        mainSpacing = 10.0;
+        // ga kepakai (udah di-handle _summarySection)
+        childAspectRatio = 2.0;
+        crossAxisCount = 1;
         break;
       case DeviceSize.mobile:
-        crossAxisCount = 2;
-        childAspectRatio = 1.12;
-        crossSpacing = 12.0;
-        mainSpacing = 12.0;
+        // ✅ bikin lebih tinggi biar title/value gak nabrak
+        childAspectRatio = 1.00;
         break;
       case DeviceSize.tablet:
-        crossAxisCount = 3;
         childAspectRatio = 1.25;
-        crossSpacing = 16.0;
-        mainSpacing = 16.0;
         break;
       case DeviceSize.desktop:
-        crossAxisCount = 4;
         childAspectRatio = 1.40;
-        crossSpacing = 16.0;
-        mainSpacing = 16.0;
         break;
     }
 
@@ -433,48 +448,69 @@ class _DashboardContentState extends State<DashboardContent> {
     final bool isMobileSmall = device == DeviceSize.mobileSmall;
     final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
 
-    return Row(
-      children: [
-        Container(
-          padding: EdgeInsets.all(isMobileSmall ? 6.0 : 8.0),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: colors),
-            borderRadius: BorderRadius.circular(sizes.radius),
-          ),
-          child: Icon(
-            icon,
-            color: Colors.white,
-            size: isMobileSmall ? 16.0 : 20.0,
-          ),
-        ),
-        SizedBox(width: sizes.gapSm),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: GoogleFonts.poppins(
-                  fontSize: isMobile
-                      ? (sizes.h3 - (isMobileSmall ? 2 : 0))
-                      : sizes.h3 + 2,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey.shade800,
-                  height: 1.15,
-                ),
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = c.maxWidth;
+
+        final double iconSize = (w * 0.030).clamp(16.0, 24.0).toDouble();
+        final double padIcon = (w * 0.018).clamp(6.0, 10.0).toDouble();
+        final double radiusIcon = (w * 0.018).clamp(10.0, 14.0).toDouble();
+
+        final double titleFont = isMobile
+            ? (isMobileSmall ? (sizes.h3 - 2) : sizes.h3)
+            : (sizes.h3 + 3);
+
+        final double subtitleFont = isMobileSmall
+            ? (sizes.caption - 1)
+            : sizes.caption;
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              padding: EdgeInsets.all(padIcon),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: colors),
+                borderRadius: BorderRadius.circular(radiusIcon),
               ),
-              if (subtitle != null)
-                Text(
-                  subtitle,
-                  style: GoogleFonts.poppins(
-                    fontSize: sizes.caption,
-                    color: Colors.grey.shade600,
+              child: Icon(icon, color: Colors.white, size: iconSize),
+            ),
+            SizedBox(width: sizes.gapSm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: GoogleFonts.poppins(
+                      fontSize: titleFont,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey.shade800,
+                      height: 1.15,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-            ],
-          ),
-        ),
-      ],
+                  if (subtitle != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        subtitle,
+                        style: GoogleFonts.poppins(
+                          fontSize: subtitleFont,
+                          color: Colors.grey.shade600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -563,7 +599,7 @@ class _DashboardContentState extends State<DashboardContent> {
   }
 
   // =============================================================
-  // SUMMARY CARD
+  // ✅ SUMMARY CARD (AMAN DI GRID DAN LIST)
   // =============================================================
   Widget _dashboardCard(
     BuildContext context, {
@@ -573,94 +609,109 @@ class _DashboardContentState extends State<DashboardContent> {
     required IconData icon,
     required List<Color> colors,
   }) {
-    final device = ResponsiveHelper.deviceSize(context);
-    final bool isMobileSmall = device == DeviceSize.mobileSmall;
-    final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double w = constraints.maxWidth;
 
-    final double pad = isMobile ? (isMobileSmall ? 10.0 : 12.0) : 16.0;
-    final double titleSize = isMobile ? (isMobileSmall ? 10.0 : 11.0) : 12.0;
-    final double valueSize = isMobile ? (isMobileSmall ? 13.0 : 14.0) : 16.0;
+        double _fs(double base, double min, double max) =>
+            (w * base).clamp(min, max).toDouble();
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(sizes.radius + 6),
-        boxShadow: [
-          BoxShadow(
-            color: colors.first.withOpacity(0.10),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -18,
-            top: -18,
-            child: Container(
-              width: isMobile ? 82.0 : 100.0,
-              height: isMobile ? 82.0 : 100.0,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: colors.map((c) => c.withOpacity(0.10)).toList(),
-                ),
-                shape: BoxShape.circle,
+        final double pad = _fs(0.055, 10.0, 16.0);
+
+        final double titleSize = _fs(0.055, 10.0, 12.5);
+        final double valueSize = _fs(0.070, 13.0, 17.5);
+
+        final double iconSize = _fs(0.15, 16.0, 26.0);
+        final double padIcon = _fs(0.060, 7.0, 11.0);
+        final double iconRadius = _fs(0.055, 10.0, 16.0);
+
+        final double orb = _fs(0.38, 72.0, 110.0);
+
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(sizes.radius + 6),
+            boxShadow: [
+              BoxShadow(
+                color: colors.first.withOpacity(0.10),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
               ),
-            ),
+            ],
           ),
-          Padding(
-            padding: EdgeInsets.all(pad),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: EdgeInsets.all(isMobileSmall ? 7.0 : 8.0),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -orb * 0.18,
+                top: -orb * 0.18,
+                child: Container(
+                  width: orb,
+                  height: orb,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(colors: colors),
-                    borderRadius: BorderRadius.circular(sizes.radius),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.first.withOpacity(0.30),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
+                    gradient: LinearGradient(
+                      colors: colors.map((c) => c.withOpacity(0.10)).toList(),
+                    ),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.all(pad),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment:
+                      MainAxisAlignment.spaceBetween, // ✅ no spacer
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(padIcon),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(colors: colors),
+                        borderRadius: BorderRadius.circular(iconRadius),
+                        boxShadow: [
+                          BoxShadow(
+                            color: colors.first.withOpacity(0.30),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: Icon(
-                    icon,
-                    color: Colors.white,
-                    size: isMobileSmall ? 16.0 : 18.0,
-                  ),
+                      child: Icon(icon, color: Colors.white, size: iconSize),
+                    ),
+                    Text(
+                      title,
+                      style: GoogleFonts.poppins(
+                        fontSize: titleSize,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.grey.shade600,
+                        height: 1.10,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Align(
+                      alignment: Alignment.bottomLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          value,
+                          style: GoogleFonts.poppins(
+                            fontSize: valueSize,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.grey.shade800,
+                            height: 1.05,
+                          ),
+                          maxLines: 1,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: titleSize,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.grey.shade600,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  value,
-                  style: GoogleFonts.poppins(
-                    fontSize: valueSize,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey.shade800,
-                    height: 1.1,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -673,7 +724,7 @@ class _DashboardContentState extends State<DashboardContent> {
     final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
 
     return SizedBox(
-      height: isMobileSmall ? 210.0 : (isMobile ? 230.0 : 300.0),
+      height: sizes.sectionImageHeight,
       child: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -709,15 +760,13 @@ class _DashboardContentState extends State<DashboardContent> {
     final bool isMobileSmall = device == DeviceSize.mobileSmall;
     final bool isMobile = device == DeviceSize.mobile || isMobileSmall;
 
-    // ✅ Pastikan double (hindari error num->double)
-    final double chartH = isMobileSmall ? 240.0 : (isMobile ? 270.0 : 320.0);
+    final double chartH = sizes.sectionImageHeight;
 
     return SizedBox(
       height: chartH,
       child: LayoutBuilder(
         builder: (_, constraints) {
           try {
-            // ✅ force double
             final double maxValue = grafikMingguan.isNotEmpty
                 ? grafikMingguan
                       .map((e) => (e.value ?? 0.0).toDouble())
@@ -736,9 +785,8 @@ class _DashboardContentState extends State<DashboardContent> {
                 ? 1.0
                 : (displayMax * 1.2);
 
-            // label kiri biar ga kepotong
             final double reservedLeft = isMobileSmall
-                ? 42.0
+                ? 44.0
                 : (isMobile ? 54.0 : 70.0);
 
             final int n = math.max(1, grafikMingguan.length);
@@ -748,7 +796,6 @@ class _DashboardContentState extends State<DashboardContent> {
             );
             final double perBar = availableW / n;
 
-            // bar width dinamis
             final double barWidth = (perBar * (isMobileSmall ? 0.55 : 0.45))
                 .clamp(isMobileSmall ? 9.0 : 12.0, isMobileSmall ? 16.0 : 26.0)
                 .toDouble();
@@ -825,13 +872,10 @@ class _DashboardContentState extends State<DashboardContent> {
                         if (i < 0 || i >= grafikMingguan.length) {
                           return const SizedBox.shrink();
                         }
-
                         String label = (grafikMingguan[i].day ?? '').toString();
-                        // ✅ pendekin label di mobileSmall biar ga tabrakan
                         if (isMobileSmall && label.length > 3) {
                           label = label.substring(0, 3);
                         }
-
                         return Padding(
                           padding: const EdgeInsets.only(top: 6.0),
                           child: Text(
@@ -899,7 +943,7 @@ class _DashboardContentState extends State<DashboardContent> {
   }
 
   // =============================================================
-  // TRANSACTIONS
+  // TRANSACTIONS (ANTI OVERFLOW)
   // =============================================================
   List<Widget> _buildLatestTransactions(
     List<RecentTransaction> transactions,
@@ -965,6 +1009,19 @@ class _DashboardContentState extends State<DashboardContent> {
           statusIcon = Icons.info_outline_rounded;
       }
 
+      final String orderId = transaction.orderId ?? 'Order ID tidak tersedia';
+
+      final String eventName = (transaction.event?.name ?? '').trim();
+      final String location = (transaction.location ?? '').trim();
+
+      final String ticketText =
+          '${transaction.ticketQuantity ?? 0} Tiket'
+          '${(transaction.companionQuantity ?? 0) > 0 ? ' +${transaction.companionQuantity} Pendamping' : ''}';
+
+      final String totalText = transaction.totalAmount != null
+          ? currencyFormatter.format(transaction.totalAmount)
+          : 'Total tidak tersedia';
+
       return Container(
         margin: EdgeInsets.only(bottom: sizes.gapSm),
         decoration: BoxDecoration(
@@ -978,11 +1035,10 @@ class _DashboardContentState extends State<DashboardContent> {
             borderRadius: BorderRadius.circular(sizes.radius + 2),
             onTap: () {},
             child: Padding(
-              padding: EdgeInsets.all(isMobileSmall ? 10.0 : 12.0),
+              padding: EdgeInsets.all(sizes.cardPadding),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // header row
                   Row(
                     children: [
                       Container(
@@ -1003,7 +1059,7 @@ class _DashboardContentState extends State<DashboardContent> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              transaction.orderId ?? 'Order ID tidak tersedia',
+                              orderId,
                               style: GoogleFonts.poppins(
                                 fontWeight: FontWeight.w600,
                                 fontSize: isMobileSmall ? 12.0 : 13.0,
@@ -1023,11 +1079,14 @@ class _DashboardContentState extends State<DashboardContent> {
                                   fontSize: isMobileSmall ? 9.5 : 10.5,
                                   color: Colors.grey.shade600,
                                 ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: EdgeInsets.symmetric(
                           horizontal: isMobileSmall ? 8.0 : 10.0,
@@ -1049,9 +1108,7 @@ class _DashboardContentState extends State<DashboardContent> {
                     ],
                   ),
 
-                  // event/location
-                  if (transaction.event?.name != null ||
-                      transaction.location != null) ...[
+                  if (eventName.isNotEmpty || location.isNotEmpty) ...[
                     SizedBox(height: sizes.gapSm),
                     Container(
                       padding: EdgeInsets.all(isMobileSmall ? 8.0 : 10.0),
@@ -1061,7 +1118,7 @@ class _DashboardContentState extends State<DashboardContent> {
                       ),
                       child: Column(
                         children: [
-                          if (transaction.event?.name != null)
+                          if (eventName.isNotEmpty)
                             Row(
                               children: [
                                 Icon(
@@ -1072,9 +1129,7 @@ class _DashboardContentState extends State<DashboardContent> {
                                 SizedBox(width: sizes.gapSm),
                                 Expanded(
                                   child: Text(
-                                    (transaction.event!.name ?? '').isNotEmpty
-                                        ? transaction.event!.name!
-                                        : 'Event tidak ditemukan',
+                                    eventName,
                                     style: GoogleFonts.poppins(
                                       fontSize: isMobileSmall ? 10.5 : 11.5,
                                       color: Colors.grey.shade700,
@@ -1085,8 +1140,9 @@ class _DashboardContentState extends State<DashboardContent> {
                                 ),
                               ],
                             ),
-                          if (transaction.location != null) ...[
-                            SizedBox(height: sizes.gapSm),
+                          if (location.isNotEmpty) ...[
+                            if (eventName.isNotEmpty)
+                              SizedBox(height: sizes.gapSm),
                             Row(
                               children: [
                                 Icon(
@@ -1097,9 +1153,7 @@ class _DashboardContentState extends State<DashboardContent> {
                                 SizedBox(width: sizes.gapSm),
                                 Expanded(
                                   child: Text(
-                                    (transaction.location ?? '').isNotEmpty
-                                        ? transaction.location!
-                                        : 'Lokasi tidak ditemukan',
+                                    location,
                                     style: GoogleFonts.poppins(
                                       fontSize: isMobileSmall ? 10.5 : 11.5,
                                       color: Colors.grey.shade700,
@@ -1118,61 +1172,112 @@ class _DashboardContentState extends State<DashboardContent> {
 
                   SizedBox(height: sizes.gapSm),
 
-                  // footer row
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10.0,
-                            vertical: 6.0,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(sizes.radius),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.confirmation_number_rounded,
-                                size: 16,
-                                color: Colors.blue.shade700,
+                  LayoutBuilder(
+                    builder: (context, c) {
+                      final bool narrow = c.maxWidth < 360;
+
+                      final ticketBox = Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10.0,
+                          vertical: 6.0,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(sizes.radius),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.confirmation_number_rounded,
+                              size: 16,
+                              color: Colors.blue.shade700,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                ticketText,
+                                style: GoogleFonts.poppins(
+                                  fontSize: isMobileSmall ? 10.5 : 11.5,
+                                  color: Colors.blue.shade700,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  '${transaction.ticketQuantity ?? 0} Tiket'
-                                  '${(transaction.companionQuantity ?? 0) > 0 ? ' +${transaction.companionQuantity} Pendamping' : ''}',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: isMobileSmall ? 10.5 : 11.5,
-                                    color: Colors.blue.shade700,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      );
+
+                      final price = Text(
+                        totalText,
+                        style: GoogleFonts.poppins(
+                          fontWeight: FontWeight.bold,
+                          fontSize: isMobileSmall ? 13.0 : 14.0,
+                          color: Colors.green.shade700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                      );
+
+                      if (narrow) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ticketBox,
+                            SizedBox(height: sizes.gapSm),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 220,
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: price,
                                 ),
                               ),
-                            ],
+                            ),
+                          ],
+                        );
+                      }
+
+                      return Row(
+                        children: [
+                          // kiri: ticket box, boleh memanjang tapi tetap ada limit biar rapi
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  // biar ticketBox gak ngambil 100% kalau desktop lebar
+                                  maxWidth: math.min(520.0, c.maxWidth * 0.68),
+                                ),
+                                child: ticketBox,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      SizedBox(width: sizes.gapSm),
-                      Flexible(
-                        child: Text(
-                          transaction.totalAmount != null
-                              ? currencyFormatter.format(
-                                  transaction.totalAmount,
-                                )
-                              : 'Total tidak tersedia',
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.bold,
-                            fontSize: isMobileSmall ? 13.0 : 14.0,
-                            color: Colors.green.shade700,
+
+                          const SizedBox(width: 12),
+
+                          // kanan: harga HARUS nempel kanan
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 260),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: price,
+                              ),
+                            ),
                           ),
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                        ),
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),

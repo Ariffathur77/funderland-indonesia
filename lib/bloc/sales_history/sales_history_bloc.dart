@@ -1,17 +1,31 @@
-import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show print;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
   final BookingRepository bookingRepository;
+
+  // ✅ cache per-mode
+  final Map<SalesHistoryMode, List<Transaction>> _cacheMap = {};
+  final Map<SalesHistoryMode, bool> _loadedMap = {};
+
+  List<Transaction> _cacheOf(SalesHistoryMode m) => _cacheMap[m] ?? const [];
+  bool _loadedOf(SalesHistoryMode m) => _loadedMap[m] ?? false;
+
+  void _setCache(SalesHistoryMode m, List<Transaction> v) {
+    _cacheMap[m] = v;
+    _loadedMap[m] = true;
+  }
 
   SalesHistoryBloc({required this.bookingRepository})
     : super(SalesHistoryInitial()) {
@@ -20,25 +34,215 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     on<PrintTickets>(_onPrintTickets);
     on<ShareTicketsViaWhatsApp>(_onShareTicketsViaWhatsApp);
     on<ExportSalesReportToPdf>(_onExportSalesReportToPdf);
+    on<ClearSalesHistoryCache>(_onClearCache);
   }
 
+  // =========================
+  // LOAD SALES HISTORY
+  // =========================
   Future<void> _onLoadSalesHistory(
     LoadSalesHistory event,
     Emitter<SalesHistoryState> emit,
   ) async {
-    emit(SalesHistoryLoading());
+    // kalau navigasi page biasa => jangan shimmer full
+    if (state is SalesHistoryLoaded && !event.fetchAll) {
+      emit((state as SalesHistoryLoaded).copyWith(isLoadingMore: true));
+    } else {
+      emit(SalesHistoryLoading());
+    }
+
     try {
-      final transactions = await bookingRepository.getTransactions(
+      final mode = event.mode;
+
+      // ✅ fetch sekali per mode (atau forced)
+      final bool needFetch =
+          !_loadedOf(mode) || event.forceRefresh || _cacheOf(mode).isEmpty;
+
+      if (needFetch) {
+        // ✅ batas aman supaya gak nabrak 100k
+        // (kalau butuh > 10k, solusi terbaik: server-side export atau server paging)
+        const int kMaxFetchLimit = 10000;
+
+        // kalau fetchAll (export) => ambil sebanyak pageSize (dibatasi max)
+        // kalau bukan => ambil "lebih banyak" biar paging client-side enak
+        final int requested = (event.pageSize <= 0 ? 20 : event.pageSize);
+        final int bigLimit = event.fetchAll
+            ? requested.clamp(1, kMaxFetchLimit)
+            : (requested * 20).clamp(100, kMaxFetchLimit);
+
+        late final List<Transaction> raw;
+
+        // DEBUG: Log which method is being called
+        print('🔍 BLOC DEBUG - Loading transactions for mode: $mode');
+
+        if (mode == SalesHistoryMode.checkin) {
+          raw = await bookingRepository.getCheckinTransactions(
+            searchQuery: null,
+            locationId: event.locationId,
+            limit: bigLimit,
+          );
+        } else if (mode == SalesHistoryMode.paid) {
+          raw = await bookingRepository.getPaidTransactions(
+            searchQuery: null,
+            locationId: event.locationId,
+            limit: bigLimit,
+          );
+        } else {
+          raw = await bookingRepository.getAllTransactions(
+            searchQuery: null,
+            locationId: event.locationId,
+            limit: bigLimit,
+          );
+        }
+
+        _setCache(mode, List.of(raw));
+      }
+
+      // ✅ apply filters client-side
+      final filtered = _applyClientFilters(
+        _cacheOf(mode),
+        mode: mode,
         searchQuery: event.searchQuery,
-        startDate: event.startDate,
-        endDate: event.endDate,
+        start: event.startDate,
+        end: event.endDate,
+        currentUserName: event.currentUserName,
+        currentUserPhone: event.currentUserPhone,
       );
-      emit(SalesHistoryLoaded(transactions: transactions));
+
+      // ✅ sort
+      filtered.sort((a, b) {
+        final DateTime da = (mode == SalesHistoryMode.checkin)
+            ? (a.checkinAt ?? a.transactionDate)
+            : a.transactionDate;
+        final DateTime db = (mode == SalesHistoryMode.checkin)
+            ? (b.checkinAt ?? b.transactionDate)
+            : b.transactionDate;
+        return db.compareTo(da);
+      });
+
+      final totalCount = filtered.length;
+
+      // ✅ NEW: kalau fetchAll (export) => return semua data filtered, tanpa paging
+      if (event.fetchAll) {
+        emit(
+          SalesHistoryLoaded(
+            transactions: List<Transaction>.of(filtered),
+            currentPage: 1,
+            totalPages: 1,
+            totalCount: totalCount,
+            pageSize: totalCount <= 0 ? 1 : totalCount,
+            hasMore: false,
+            isLoadingMore: false,
+          ),
+        );
+        return;
+      }
+
+      // pagination normal
+      final pageSize = event.pageSize <= 0 ? 20 : event.pageSize;
+      final totalPages = (totalCount / pageSize).ceil().clamp(1, 999999);
+      final currentPage = event.page.clamp(1, totalPages);
+
+      final startIndex = (currentPage - 1) * pageSize;
+      final endIndex = (startIndex + pageSize).clamp(0, totalCount);
+
+      final pageItems = (startIndex >= 0 && startIndex < totalCount)
+          ? filtered.sublist(startIndex, endIndex)
+          : <Transaction>[];
+
+      emit(
+        SalesHistoryLoaded(
+          transactions: pageItems,
+          currentPage: currentPage,
+          totalPages: totalPages,
+          totalCount: totalCount,
+          pageSize: pageSize,
+          hasMore: currentPage < totalPages,
+          isLoadingMore: false,
+        ),
+      );
     } catch (e) {
       emit(SalesHistoryError(message: e.toString()));
     }
   }
 
+  List<Transaction> _applyClientFilters(
+    List<Transaction> txs, {
+    required SalesHistoryMode mode,
+    String? searchQuery,
+    DateTime? start,
+    DateTime? end,
+    String? currentUserName,
+    String? currentUserPhone,
+  }) {
+    final q = (searchQuery ?? '').trim().toLowerCase();
+
+    DateTime toWib(DateTime dt) {
+      final utc = dt.isUtc ? dt : dt.toUtc();
+      return utc.add(const Duration(hours: 7));
+    }
+
+    bool matchDate(Transaction t) {
+      if (start == null && end == null) return true;
+
+      final base = (mode == SalesHistoryMode.checkin)
+          ? (t.checkinAt ?? t.transactionDate)
+          : t.transactionDate;
+      final dt = toWib(base);
+
+      if (start != null) {
+        final s = DateTime(start.year, start.month, start.day);
+        if (dt.isBefore(s)) return false;
+      }
+
+      if (end != null) {
+        final e = DateTime(end.year, end.month, end.day, 23, 59, 59, 999);
+        if (dt.isAfter(e)) return false;
+      }
+
+      return true;
+    }
+
+    bool matchSearch(Transaction t) {
+      if (q.isEmpty) return true;
+
+      final cashier = (t.cashierName ?? '').toLowerCase();
+      final customer = (t.customerName ?? '').toLowerCase();
+      final phone = (t.customerPhone ?? '').toLowerCase();
+      final orderId = (t.orderId ?? '').toLowerCase();
+      final id = t.id.toLowerCase();
+      final status = t.paymentStatus.toLowerCase();
+      final method = (t.paymentMethod ?? '').toLowerCase();
+
+      final eventName = t.eventName.toLowerCase();
+      final locationName = t.lokasiName.toLowerCase();
+
+      return cashier.contains(q) ||
+          customer.contains(q) ||
+          phone.contains(q) ||
+          orderId.contains(q) ||
+          id.contains(q) ||
+          status.contains(q) ||
+          method.contains(q) ||
+          eventName.contains(q) ||
+          locationName.contains(q);
+    }
+
+    return txs.where((t) => matchDate(t) && matchSearch(t)).toList();
+  }
+
+  Future<void> _onClearCache(
+    ClearSalesHistoryCache event,
+    Emitter<SalesHistoryState> emit,
+  ) async {
+    _cacheMap.clear();
+    _loadedMap.clear();
+    emit(SalesHistoryInitial());
+  }
+
+  // =========================
+  // LOAD SALES DETAIL
+  // =========================
   Future<void> _onLoadSalesDetail(
     LoadSalesDetail event,
     Emitter<SalesHistoryState> emit,
@@ -54,6 +258,9 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     }
   }
 
+  // =========================
+  // PRINT TICKETS
+  // =========================
   Future<void> _onPrintTickets(
     PrintTickets event,
     Emitter<SalesHistoryState> emit,
@@ -62,7 +269,6 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
       final transaction = await bookingRepository.getTransactionById(
         event.salesId,
       );
-
       final ticketText = _generateReceiptText(transaction);
 
       await Share.share(
@@ -76,6 +282,9 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     }
   }
 
+  // =========================
+  // SHARE VIA WHATSAPP
+  // =========================
   Future<void> _onShareTicketsViaWhatsApp(
     ShareTicketsViaWhatsApp event,
     Emitter<SalesHistoryState> emit,
@@ -90,19 +299,22 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
 
       final whatsappUrl =
           'https://wa.me/${event.phoneNumber}?text=$encodedMessage';
-
       final uri = Uri.parse(whatsappUrl);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
+
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (ok) {
         emit(ShareSuccess(message: 'Berhasil dibuka ke WhatsApp'));
       } else {
-        emit(SalesHistoryError(message: 'WhatsApp tidak terinstall'));
+        emit(SalesHistoryError(message: 'Gagal membuka WhatsApp'));
       }
     } catch (e) {
       emit(SalesHistoryError(message: 'Gagal kirim WhatsApp: ${e.toString()}'));
     }
   }
 
+  // =========================
+  // EXPORT PDF (legacy event)
+  // =========================
   Future<void> _onExportSalesReportToPdf(
     ExportSalesReportToPdf event,
     Emitter<SalesHistoryState> emit,
@@ -123,7 +335,6 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
               ),
             ),
             pw.SizedBox(height: 16),
-            // ignore: deprecated_member_use
             pw.Table.fromTextArray(
               headers: const [
                 'No',
@@ -138,10 +349,11 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
                   [
                     '${i + 1}',
                     event.transactions[i].transactionDate.toString(),
-                    (event.transactions[i].orderId ?? event.transactions[i].id),
-                    (event.transactions[i].cashierName ?? '-'),
+                    (event.transactions[i].orderId ?? event.transactions[i].id)
+                        .toString(),
+                    (event.transactions[i].cashierName ?? '-').toString(),
                     (event.transactions[i].grandTotal?.toString() ?? '-'),
-                    event.transactions[i].paymentStatus,
+                    event.transactions[i].paymentStatus.toString(),
                   ],
               ],
             ),
@@ -149,21 +361,30 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
         ),
       );
 
-      final output = await getTemporaryDirectory();
-      final file = File('${output.path}/laporan_penjualan.pdf');
-      await file.writeAsBytes(await pdf.save());
+      final Uint8List bytes = Uint8List.fromList(await pdf.save());
+      const fileName = 'laporan_penjualan.pdf';
 
-      await Share.shareXFiles([XFile(file.path)]);
-      emit(PdfExportSuccess(filePath: file.path));
+      final xfile = XFile.fromData(
+        bytes,
+        mimeType: 'application/pdf',
+        name: fileName,
+      );
+
+      await Share.shareXFiles(
+        [xfile],
+        subject: 'Laporan Penjualan',
+        text: kIsWeb ? 'Laporan penjualan (PDF)' : null,
+      );
+
+      emit(const PdfExportSuccess(filePath: fileName));
     } catch (e) {
       emit(PdfExportError(message: 'Gagal membuat PDF: ${e.toString()}'));
     }
   }
 
   // =========================
-  // HELPERS (sesuai model baru)
+  // HELPERS
   // =========================
-
   String _generateReceiptText(Transaction tx) {
     final b = StringBuffer();
     b.writeln('STRUK TRANSAKSI');
@@ -182,8 +403,6 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
   }
 
   String _generateWhatsAppMessage(Transaction tx) {
-    // karena model baru tidak punya QR Codes,
-    // kita kirim ringkasan transaksi
     return [
       'STRUK TRANSAKSI',
       'Order ID: ${tx.orderId ?? tx.id}',

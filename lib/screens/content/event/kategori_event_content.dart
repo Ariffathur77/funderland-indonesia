@@ -17,6 +17,8 @@ class KategoriEventContent extends StatefulWidget {
 class _KategoriEventContentState extends State<KategoriEventContent> {
   final ScrollController _tableScroll = ScrollController();
 
+  ScaffoldMessengerState? _messenger;
+
   List<EventCategory> _categories = [];
   bool _isLoading = true;
   String? _error;
@@ -29,6 +31,9 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
     super.didChangeDependencies();
     _repository = context.read<EventCategoryRepository>();
 
+    // ✅ simpan reference messenger sekali (aman)
+    _messenger ??= ScaffoldMessenger.maybeOf(context);
+
     if (!_initialized) {
       _initialized = true;
       _loadCategories();
@@ -37,6 +42,9 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
 
   @override
   void dispose() {
+    // ✅ tambahan aman: lepas fokus global dulu
+    FocusManager.instance.primaryFocus?.unfocus();
+
     _tableScroll.dispose();
     super.dispose();
   }
@@ -104,23 +112,35 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
   }
 
   void _showSuccessSnackBar(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Colors.green,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    if (!mounted) return;
+    final m = _messenger;
+    if (m == null) return;
+
+    m
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   void _showErrorSnackBar(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Colors.red,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    if (!mounted) return;
+    final m = _messenger;
+    if (m == null) return;
+
+    m
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   @override
@@ -1172,243 +1192,35 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
   }
 
   // ============================================================
-  // DIALOG ADD/EDIT
+  // ✅ FIX: DIALOG ADD/EDIT (pakai StatefulWidget agar FocusNode aman)
   // ============================================================
-  void _showAddOrEditCategoryDialog(
+  Future<void> _showAddOrEditCategoryDialog(
     BuildContext context, {
     EventCategory? category,
-  }) {
-    final bool isEditing = category != null;
-    final codeController = TextEditingController(text: category?.code ?? '');
-    final nameController = TextEditingController(text: category?.name ?? '');
+  }) async {
+    final isEditing = category != null;
 
-    showDialog(
+    final result = await showDialog<Map<String, String>?>(
       context: context,
       barrierDismissible: true,
-      builder: (dialogContext) {
-        final sizes = AppSizes.of(dialogContext);
-        final isMobileSmall = ResponsiveHelper.isMobileSmall(dialogContext);
-        final isMobile =
-            ResponsiveHelper.isMobile(dialogContext) || isMobileSmall;
-
-        final maxW = 560.0;
-
-        return Dialog(
-          insetPadding: EdgeInsets.symmetric(
-            horizontal: isMobile ? 16 : 24,
-            vertical: isMobile ? 18 : 24,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(sizes.radius + 6),
-          ),
-          elevation: 10,
-          backgroundColor: Colors.white,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxW),
-            child: SingleChildScrollView(
-              padding: EdgeInsets.all(sizes.cardPadding),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: isEditing
-                                ? [
-                                    Colors.orange.shade400,
-                                    Colors.orange.shade600,
-                                  ]
-                                : [
-                                    Colors.green.shade400,
-                                    Colors.green.shade600,
-                                  ],
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          isEditing ? Icons.edit : Icons.add,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                      ),
-                      SizedBox(width: sizes.gapMd),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              isEditing
-                                  ? 'Edit Kategori'
-                                  : 'Tambah Kategori Baru',
-                              style: GoogleFonts.poppins(
-                                fontWeight: FontWeight.w700,
-                                fontSize: sizes.h3,
-                                color: Colors.black87,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              isEditing
-                                  ? 'Perbarui informasi kategori event'
-                                  : 'Buat kategori event baru',
-                              style: GoogleFonts.poppins(
-                                fontSize: sizes.caption,
-                                color: Colors.grey.shade600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: sizes.gapMd),
-                  Container(
-                    padding: EdgeInsets.all(sizes.cardPadding),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade50,
-                      borderRadius: BorderRadius.circular(sizes.radius),
-                      border: Border.all(color: Colors.grey.shade200),
-                    ),
-                    child: Column(
-                      children: [
-                        TextField(
-                          controller: codeController,
-                          textInputAction: TextInputAction.next,
-                          decoration: InputDecoration(
-                            labelText: 'Kode Kategori',
-                            hintText: 'Masukkan kode unik',
-                            prefixIcon: Icon(
-                              Icons.book_online_outlined,
-                              color: Colors.blue.shade600,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            filled: true,
-                            fillColor: Colors.white,
-                          ),
-                          style: GoogleFonts.poppins(fontSize: sizes.body),
-                        ),
-                        SizedBox(height: sizes.gapMd),
-                        TextField(
-                          controller: nameController,
-                          textInputAction: TextInputAction.done,
-                          decoration: InputDecoration(
-                            labelText: 'Nama Kategori',
-                            hintText: 'Masukkan nama kategori',
-                            prefixIcon: Icon(
-                              Icons.label_outline_rounded,
-                              color: Colors.orange.shade600,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            filled: true,
-                            fillColor: Colors.white,
-                          ),
-                          style: GoogleFonts.poppins(fontSize: sizes.body),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(height: sizes.gapMd),
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: sizes.gapSm,
-                    runSpacing: sizes.gapSm,
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 12,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: Text(
-                          'Batal',
-                          style: GoogleFonts.poppins(
-                            color: Colors.grey.shade600,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: isEditing
-                                ? [
-                                    Colors.orange.shade400,
-                                    Colors.orange.shade600,
-                                  ]
-                                : [
-                                    Colors.green.shade400,
-                                    Colors.green.shade600,
-                                  ],
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: (isEditing ? Colors.orange : Colors.green)
-                                  // ignore: deprecated_member_use
-                                  .withOpacity(0.25),
-                              blurRadius: 8,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: ElevatedButton(
-                          onPressed: () {
-                            final code = codeController.text.trim();
-                            final name = nameController.text.trim();
-
-                            if (code.isEmpty || name.isEmpty) {
-                              _showErrorSnackBar('Kode dan nama wajib diisi.');
-                              return;
-                            }
-
-                            if (isEditing) {
-                              _updateCategory(category!.id, code, name);
-                            } else {
-                              _addCategory(code, name);
-                            }
-
-                            Navigator.of(dialogContext).pop();
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.transparent,
-                            foregroundColor: Colors.white,
-                            shadowColor: Colors.transparent,
-                            padding: sizes.buttonPadding,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: Text(
-                            'Simpan',
-                            style: GoogleFonts.poppins(
-                              fontWeight: FontWeight.w600,
-                              fontSize: sizes.buttonFontSize,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      builder: (_) => _CategoryDialog(category: category),
     );
+
+    if (!mounted || result == null) return;
+
+    final code = (result['code'] ?? '').trim();
+    final name = (result['name'] ?? '').trim();
+
+    if (code.isEmpty || name.isEmpty) {
+      _showErrorSnackBar('Kode dan nama wajib diisi.');
+      return;
+    }
+
+    if (isEditing) {
+      await _updateCategory(category!.id, code, name);
+    } else {
+      await _addCategory(code, name);
+    }
   }
 
   // ============================================================
@@ -1594,6 +1406,185 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
           ),
         );
       },
+    );
+  }
+}
+
+// ============================================================
+// ✅ Dialog Stateful: FocusNode aman (FIX utama error dispose)
+// ============================================================
+class _CategoryDialog extends StatefulWidget {
+  final EventCategory? category;
+  const _CategoryDialog({this.category});
+
+  @override
+  State<_CategoryDialog> createState() => _CategoryDialogState();
+}
+
+class _CategoryDialogState extends State<_CategoryDialog> {
+  late final TextEditingController _codeController;
+  late final TextEditingController _nameController;
+  final FocusNode _codeFocus = FocusNode();
+  final FocusNode _nameFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _codeController = TextEditingController(text: widget.category?.code ?? '');
+    _nameController = TextEditingController(text: widget.category?.name ?? '');
+  }
+
+  @override
+  void dispose() {
+    // ✅ lepas fokus dulu
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    _codeController.dispose();
+    _nameController.dispose();
+    _codeFocus.dispose();
+    _nameFocus.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final code = _codeController.text.trim();
+    final name = _nameController.text.trim();
+
+    if (code.isEmpty || name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kode dan nama wajib diisi.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop({'code': code, 'name': name});
+  }
+
+  void _cancel() {
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop(null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
+    final isMobile = ResponsiveHelper.isMobile(context) || isMobileSmall;
+
+    return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 16 : 24,
+        vertical: isMobile ? 18 : 24,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(sizes.radius + 6),
+      ),
+      elevation: 10,
+      backgroundColor: Colors.white,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(sizes.cardPadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.category == null ? 'Tambah Kategori' : 'Edit Kategori',
+                style: GoogleFonts.poppins(
+                  fontWeight: FontWeight.w700,
+                  fontSize: sizes.h3,
+                  color: Colors.black87,
+                ),
+              ),
+              SizedBox(height: sizes.gapMd),
+              Container(
+                padding: EdgeInsets.all(sizes.cardPadding),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  borderRadius: BorderRadius.circular(sizes.radius),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: _codeController,
+                      focusNode: _codeFocus,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: 'Kode Kategori',
+                        hintText: 'Masukkan kode unik',
+                        prefixIcon: Icon(
+                          Icons.book_online_outlined,
+                          color: Colors.blue.shade600,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        filled: true,
+                        fillColor: Colors.white,
+                      ),
+                      style: GoogleFonts.poppins(fontSize: sizes.body),
+                      onSubmitted: (_) =>
+                          FocusScope.of(context).requestFocus(_nameFocus),
+                    ),
+                    SizedBox(height: sizes.gapMd),
+                    TextField(
+                      controller: _nameController,
+                      focusNode: _nameFocus,
+                      textInputAction: TextInputAction.done,
+                      decoration: InputDecoration(
+                        labelText: 'Nama Kategori',
+                        hintText: 'Masukkan nama kategori',
+                        prefixIcon: Icon(
+                          Icons.label_outline_rounded,
+                          color: Colors.orange.shade600,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        filled: true,
+                        fillColor: Colors.white,
+                      ),
+                      style: GoogleFonts.poppins(fontSize: sizes.body),
+                      onSubmitted: (_) => _submit(),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: sizes.gapMd),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: sizes.gapSm,
+                runSpacing: sizes.gapSm,
+                children: [
+                  TextButton(
+                    onPressed: _cancel,
+                    child: Text(
+                      'Batal',
+                      style: GoogleFonts.poppins(
+                        color: Colors.grey.shade600,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  ElevatedButton(
+                    onPressed: _submit,
+                    child: Text(
+                      'Simpan',
+                      style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

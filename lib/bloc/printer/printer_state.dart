@@ -1,151 +1,94 @@
-// lib/bloc/printer/printer_state.dart
-part of 'printer_bloc.dart';
+import 'package:collection/collection.dart';
+import 'package:equatable/equatable.dart';
+import 'package:funderland_indonesia/models/agent_printer.dart';
+import 'package:funderland_indonesia/models/agents.dart';
 
-abstract class PrinterState extends Equatable {
-  const PrinterState();
+class PrinterState extends Equatable {
+  final bool loadingAgents;
+  final bool loadingPrinters;
 
-  @override
-  List<Object?> get props => [];
-}
+  final List<AgentItem> agents;
+  final List<AgentPrinter> printers;
 
-class PrinterInitial extends PrinterState {
-  const PrinterInitial();
-}
+  final String? selectedAgentId;
+  final String? selectedAgentName;
 
-enum PrinterBusyAction {
-  loadingConfig,
-  scanningUsb,
-  scanningBackend,
-  scanningBluetooth,
-  connectingBluetooth,
-  registering,
-  fetchingStatus,
-  testing,
-  resolvingDevice,
-}
+  final int? selectedPrinterId; // ✅ FIX: int?
+  final String? selectedPrinterName;
 
-class PrinterBusy extends PrinterState {
-  final PrinterBusyAction action;
-  const PrinterBusy({required this.action});
+  final String? error;
 
-  @override
-  List<Object?> get props => [action];
-}
+  const PrinterState({
+    required this.loadingAgents,
+    required this.loadingPrinters,
+    required this.agents,
+    required this.printers,
+    required this.selectedAgentId,
+    required this.selectedAgentName,
+    required this.selectedPrinterId,
+    required this.selectedPrinterName,
+    required this.error,
+  });
 
-class PrinterLoading extends PrinterState {
-  const PrinterLoading();
-}
+  factory PrinterState.initial() => const PrinterState(
+    loadingAgents: false,
+    loadingPrinters: false,
+    agents: [],
+    printers: [],
+    selectedAgentId: null,
+    selectedAgentName: null,
+    selectedPrinterId: null,
+    selectedPrinterName: null,
+    error: null,
+  );
 
-class PrinterConfigLoaded extends PrinterState {
-  final Map<String, dynamic> config;
-  const PrinterConfigLoaded({required this.config});
+  PrinterState copyWith({
+    bool? loadingAgents,
+    bool? loadingPrinters,
+    List<AgentItem>? agents,
+    List<AgentPrinter>? printers,
+    String? selectedAgentId,
+    String? selectedAgentName,
+    int? selectedPrinterId, // ✅ FIX: int?
+    String? selectedPrinterName,
+    String? error,
+    bool clearError = false,
+  }) {
+    return PrinterState(
+      loadingAgents: loadingAgents ?? this.loadingAgents,
+      loadingPrinters: loadingPrinters ?? this.loadingPrinters,
+      agents: agents ?? this.agents,
+      printers: printers ?? this.printers,
+      selectedAgentId: selectedAgentId ?? this.selectedAgentId,
+      selectedAgentName: selectedAgentName ?? this.selectedAgentName,
+      selectedPrinterId: selectedPrinterId ?? this.selectedPrinterId,
+      selectedPrinterName: selectedPrinterName ?? this.selectedPrinterName,
+      error: clearError ? null : (error ?? this.error),
+    );
+  }
 
-  @override
-  List<Object?> get props => [config];
-}
+  AgentItem? get selectedAgent {
+    final id = (selectedAgentId ?? '').trim();
+    if (id.isEmpty) return null;
+    return agents.firstWhereOrNull((a) => a.agentId.trim() == id);
+  }
 
-class PrinterConfigSaved extends PrinterState {
-  const PrinterConfigSaved();
-}
-
-class USBPrintersScanned extends PrinterState {
-  final List<Map<String, dynamic>> printers;
-  const USBPrintersScanned({required this.printers});
-
-  @override
-  List<Object?> get props => [printers];
-}
-
-class BackendPrintersScanned extends PrinterState {
-  final List<Map<String, dynamic>> printers;
-  const BackendPrintersScanned({required this.printers});
-
-  @override
-  List<Object?> get props => [printers];
-}
-
-class PrinterSelected extends PrinterState {
-  final Map<String, dynamic> printer;
-  const PrinterSelected({required this.printer});
-
-  @override
-  List<Object?> get props => [printer];
-}
-
-class PrinterRegistered extends PrinterState {
-  final Map<String, dynamic> device;
-  const PrinterRegistered({required this.device});
-
-  @override
-  List<Object?> get props => [device];
-}
-
-class PrinterDeviceResolved extends PrinterState {
-  final Map<String, dynamic> device;
-  const PrinterDeviceResolved({required this.device});
+  AgentPrinter? get selectedPrinter {
+    final name = (selectedPrinterName ?? '').trim();
+    if (name.isEmpty) return null;
+    return printers.firstWhereOrNull((p) => p.name.trim() == name);
+  }
 
   @override
-  List<Object?> get props => [device];
-}
-
-class PrinterStatusLoaded extends PrinterState {
-  final Map<String, dynamic> status;
-  const PrinterStatusLoaded({required this.status});
-
-  @override
-  List<Object?> get props => [status];
-}
-
-class PrinterTested extends PrinterState {
-  final Map<String, dynamic> result;
-  const PrinterTested({required this.result});
-
-  @override
-  List<Object?> get props => [result];
-}
-
-class BluetoothDevicesScanned extends PrinterState {
-  final List<dynamic> devices;
-  const BluetoothDevicesScanned({required this.devices});
-
-  @override
-  List<Object?> get props => [devices];
-}
-
-class BluetoothDeviceConnected extends PrinterState {
-  final dynamic device;
-  const BluetoothDeviceConnected({required this.device});
-
-  @override
-  List<Object?> get props => [device];
-}
-
-class BluetoothDeviceDisconnected extends PrinterState {
-  const BluetoothDeviceDisconnected();
-}
-
-class LocationSelected extends PrinterState {
-  final String? locationId;
-  final String? locationName;
-
-  const LocationSelected({this.locationId, this.locationName});
-
-  @override
-  List<Object?> get props => [locationId, locationName];
-}
-
-class PrinterError extends PrinterState {
-  final String error;
-  const PrinterError({required this.error});
-
-  @override
-  List<Object?> get props => [error];
-}
-
-class PrinterConnectionChecked extends PrinterState {
-  final bool isConnected;
-  const PrinterConnectionChecked({required this.isConnected});
-
-  @override
-  List<Object?> get props => [isConnected];
+  List<Object?> get props => [
+    loadingAgents,
+    loadingPrinters,
+    agents,
+    printers,
+    selectedAgentId,
+    selectedAgentName,
+    selectedPrinterId,
+    selectedPrinterName,
+    error,
+  ];
 }

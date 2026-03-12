@@ -246,6 +246,18 @@ class CustomerAccountPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     _buildActionButton(
+                      icon: Icons.lock_outline,
+                      title: 'Ganti Password',
+                      onTap: () {
+                        showDialog(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => const _ChangePasswordDialog(),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    _buildActionButton(
                       icon: Icons.logout,
                       title: 'Keluar',
                       onTap: () {
@@ -337,6 +349,193 @@ class CustomerAccountPage extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ChangePasswordDialog extends StatefulWidget {
+  const _ChangePasswordDialog();
+
+  @override
+  State<_ChangePasswordDialog> createState() => _ChangePasswordDialogState();
+}
+
+class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _oldController = TextEditingController();
+  final _newController = TextEditingController();
+  final _confirmController = TextEditingController();
+
+  bool _showOld = false;
+  bool _showNew = false;
+  bool _showConfirm = false;
+
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _oldController.dispose();
+    _newController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_submitting) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    setState(() => _submitting = true);
+
+    context.read<CustomerAuthBloc>().add(
+      CustomerAuthChangePasswordRequested(
+        oldPassword: _oldController.text.trim(),
+        newPassword: _newController.text.trim(),
+        confirmNewPassword: _confirmController.text.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return WillPopScope(
+      onWillPop: () async {
+        if (mounted) setState(() => _submitting = false);
+        return true;
+      },
+      child: AlertDialog(
+        title: const Text('Ganti Password'),
+        content: BlocListener<CustomerAuthBloc, CustomerAuthState>(
+          listener: (context, state) {
+            if (state is CustomerAuthPasswordChangeSuccess) {
+              Navigator.pop(context);
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(state.message)));
+            }
+
+            if (state is CustomerAuthPasswordChangeFailure) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(state.error)));
+            }
+          },
+
+          child: Form(
+            key: _formKey,
+            child: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: _oldController,
+                    obscureText: !_showOld,
+                    enabled: !_submitting,
+                    decoration: InputDecoration(
+                      labelText: 'Password Lama',
+                      prefixIcon: const Icon(Icons.lock),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _showOld ? Icons.visibility_off : Icons.visibility,
+                        ),
+                        onPressed: _submitting
+                            ? null
+                            : () => setState(() => _showOld = !_showOld),
+                      ),
+                    ),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) {
+                        return 'Password lama wajib diisi';
+                      }
+                      if (v.trim().length < 6) {
+                        return 'Minimal 6 karakter';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _newController,
+                    obscureText: !_showNew,
+                    enabled: !_submitting,
+                    decoration: InputDecoration(
+                      labelText: 'Password Baru',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _showNew ? Icons.visibility_off : Icons.visibility,
+                        ),
+                        onPressed: _submitting
+                            ? null
+                            : () => setState(() => _showNew = !_showNew),
+                      ),
+                    ),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) {
+                        return 'Password baru wajib diisi';
+                      }
+                      if (v.trim().length < 6) {
+                        return 'Minimal 6 karakter';
+                      }
+                      if (v.trim() == _oldController.text.trim()) {
+                        return 'Password baru tidak boleh sama dengan password lama';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _confirmController,
+                    obscureText: !_showConfirm,
+                    enabled: !_submitting,
+                    decoration: InputDecoration(
+                      labelText: 'Konfirmasi Password Baru',
+                      prefixIcon: const Icon(Icons.verified_user_outlined),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _showConfirm
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: _submitting
+                            ? null
+                            : () =>
+                                  setState(() => _showConfirm = !_showConfirm),
+                      ),
+                    ),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) {
+                        return 'Konfirmasi password wajib diisi';
+                      }
+                      if (v.trim() != _newController.text.trim()) {
+                        return 'Konfirmasi tidak sama';
+                      }
+                      return null;
+                    },
+                    onFieldSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_submitting) const LinearProgressIndicator(minHeight: 3),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              if (mounted) setState(() => _submitting = false);
+              Navigator.pop(context);
+            },
+            child: const Text('Batal'),
+          ),
+          FilledButton.icon(
+            onPressed: _submitting ? null : _submit,
+            icon: const Icon(Icons.save),
+            label: Text(_submitting ? 'Menyimpan...' : 'Simpan'),
+          ),
+        ],
       ),
     );
   }

@@ -1,43 +1,116 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/repositories/auth_repository.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
+
 import 'auth_event.dart';
 import 'auth_state.dart';
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final AuthRepository authRepository;
 
+  // ✅ supaya AuthAppStarted aman dipanggil berkali-kali
+  bool _bootstrapped = false;
+
   AuthBloc({required this.authRepository}) : super(AuthInitial()) {
     on<AuthAppStarted>(_onAuthAppStarted);
+    on<AuthRestoreRequested>(_onAuthRestoreRequested); // ✅ baru
     on<AuthLoginRequested>(_onLoginRequested);
     on<AuthRegisterRequested>(_onRegisterRequested);
     on<LogoutRequested>(_onLogoutRequested);
     on<AuthChangePasswordRequested>(_onChangePasswordRequested);
+    on<RefreshCurrentUserRequested>(_onRefreshCurrentUserRequested);
+    on<AuthResetPasswordSimpleRequested>(_onResetPasswordSimpleRequested);
   }
 
   String _cleanErr(Object e) {
     final s = e.toString();
     return s.startsWith('Exception: ') ? s.replaceFirst('Exception: ', '') : s;
+    // Kalau pakai ApiException yang toString() sudah message, ini aman juga.
   }
 
   Future<void> _onAuthAppStarted(
     AuthAppStarted event,
     Emitter<AuthState> emit,
   ) async {
-    // Startup check harus silent (jangan bikin snackbar "Login gagal")
+    // ✅ kalau sudah authenticated, jangan di-override jadi unauthenticated
+    if (state is AuthAuthenticated) return;
+
+    // ✅ kalau bootstrap pernah selesai dan sekarang sudah unauthenticated/failure,
+    // biarkan (jangan spam network lagi)
+    if (_bootstrapped &&
+        (state is AuthUnauthenticated || state is AuthFailure)) {
+      return;
+    }
+
+    // ✅ tandai bootstrapping dimulai (biar tidak dobel request)
+    _bootstrapped = true;
+
     try {
-      final user = await authRepository.tryAutoLogin().timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => null,
+      final LoginResponse? res = await authRepository.tryAutoLogin().timeout(
+        const Duration(seconds: 15),
+        onTimeout: () {
+          return null;
+        },
       );
 
-      if (user != null) {
-        emit(AuthAuthenticated(user));
+      if (res != null) {
+        emit(AuthAuthenticated(user: res.user, token: res.token));
       } else {
         emit(AuthUnauthenticated());
       }
-    } catch (_) {
-      // Silent fallback
+    } catch (e) {
+      emit(AuthUnauthenticated());
+    }
+  }
+
+  /// ✅ Handler untuk AuthRestoreRequested - selalu reset _bootstrapped dan retry
+  Future<void> _onAuthRestoreRequested(
+    AuthRestoreRequested event,
+    Emitter<AuthState> emit,
+  ) async {
+    // ✅ kalau sudah authenticated, jangan di-override
+    if (state is AuthAuthenticated) return;
+
+    // ✅ selalu reset bootstrapped untuk force retry
+    _bootstrapped = false;
+
+    // ✅ tandai bootstrapping dimulai
+    _bootstrapped = true;
+
+    try {
+      // ignore: avoid_print
+      print('[AuthBloc] AuthRestoreRequested - starting auto login...');
+
+      final LoginResponse? res = await authRepository.tryAutoLogin().timeout(
+        const Duration(seconds: 15),
+        onTimeout: () {
+          // ignore: avoid_print
+          print('[AuthBloc] tryAutoLogin timeout');
+          return null;
+        },
+      );
+
+      // ignore: avoid_print
+      print(
+        '[AuthBloc] tryAutoLogin result: ${res != null ? "SUCCESS" : "NULL"}',
+      );
+
+      if (res != null) {
+        // ignore: avoid_print
+        print(
+          '[AuthBloc] Emitting AuthAuthenticated for user: ${res.user.name}',
+        );
+        emit(AuthAuthenticated(user: res.user, token: res.token));
+      } else {
+        // ignore: avoid_print
+        print('[AuthBloc] Emitting AuthUnauthenticated - auto login failed');
+        emit(AuthUnauthenticated());
+      }
+    } catch (e) {
+      // ignore: avoid_print
+      print('[AuthBloc] AuthRestoreRequested error: $e');
       emit(AuthUnauthenticated());
     }
   }
@@ -48,11 +121,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     emit(AuthLoading());
     try {
-      final User user = await authRepository.login(
+      final LoginResponse res = await authRepository.login(
         username: event.username,
         password: event.password,
       );
-      emit(AuthAuthenticated(user));
+
+      // ✅ setelah login manual berhasil, bootstrap dianggap sudah “beres”
+      _bootstrapped = true;
+
+      emit(AuthAuthenticated(user: res.user, token: res.token));
     } catch (e) {
       emit(AuthFailure(_cleanErr(e)));
     }
@@ -64,7 +141,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     emit(AuthLoading());
     try {
-      final user = await authRepository.register(
+      final LoginResponse res = await authRepository.register(
         name: event.name,
         username: event.username,
         email: event.email,
@@ -72,7 +149,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         password: event.password,
         roleId: event.roleId,
       );
-      emit(AuthAuthenticated(user));
+
+      _bootstrapped = true;
+
+      emit(AuthAuthenticated(user: res.user, token: res.token));
     } catch (e) {
       emit(AuthFailure(_cleanErr(e)));
     }
@@ -82,7 +162,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     LogoutRequested event,
     Emitter<AuthState> emit,
   ) async {
-    await authRepository.logout();
+    try {
+      await authRepository.logout();
+    } catch (_) {
+      // ignore
+    }
+
+    // ✅ setelah logout, anggap bootstrap sudah selesai (status jelas)
+    _bootstrapped = true;
+
     emit(AuthUnauthenticated());
   }
 
@@ -104,16 +192,53 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         newPassword: event.newPassword,
       );
 
-      // ✅ PENTING: setelah password berubah, paksa logout lokal
       await authRepository.forceLogoutLocal();
 
-      // Kamu bisa emit sukses dulu (buat snackbar), lalu unauthenticated.
-      emit(AuthPasswordChangeSuccess('Password berhasil diubah', currentUser));
+      _bootstrapped = true;
 
-      // ✅ lalu lempar ke state unauth supaya app balik ke Login
+      emit(AuthPasswordChangeSuccess('Password berhasil diubah', currentUser));
       emit(AuthUnauthenticated());
     } catch (e) {
       emit(AuthPasswordChangeFailure(_cleanErr(e), currentUser));
+    }
+  }
+
+  /// ✅ Handler untuk RefreshCurrentUserRequested - refresh user data dari backend
+  Future<void> _onRefreshCurrentUserRequested(
+    RefreshCurrentUserRequested event,
+    Emitter<AuthState> emit,
+  ) async {
+    // ✅ Hanya bisa refresh kalau sudah authenticated
+    if (state is! AuthAuthenticated) return;
+
+    final currentState = state as AuthAuthenticated;
+
+    try {
+      // Panggil /auth/me untuk get data terbaru
+      final updatedUser = await authRepository.refreshCurrentUser();
+
+      // Emit state baru dengan user data terbaru
+      emit(AuthAuthenticated(user: updatedUser, token: currentState.token));
+    } catch (e) {
+      //Kalau gagal, tetap pertahankan state yang lama
+      //Tidak perlu emit error karena tidak critical
+    }
+  }
+
+  Future<void> _onResetPasswordSimpleRequested(
+    AuthResetPasswordSimpleRequested event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(AuthLoading());
+    try {
+      await authRepository.resetPasswordSimple(
+        username: event.username,
+        newPassword: event.newPassword,
+      );
+
+      emit(AuthResetPasswordSimpleSuccess());
+    } catch (e) {
+      emit(AuthResetPasswordSimpleFailure(_cleanErr(e)));
     }
   }
 }

@@ -1,5 +1,6 @@
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/device.dart';
+import 'package:funderland_indonesia/models/cashier_option.dart';
 
 class DeviceRepository {
   final ApiClient _apiClient;
@@ -36,11 +37,16 @@ class DeviceRepository {
   // -----------------------
   // CRUD Devices
   // -----------------------
-  Future<List<Device>> getDevices({int? locationId, String? type}) async {
+  Future<List<Device>> getDevices({
+    int? locationId,
+    String? type,
+    int? kasirId,
+  }) async {
     final queryParams = <String, String>{};
     if (locationId != null) queryParams['location_id'] = locationId.toString();
     if (type != null && type.trim().isNotEmpty)
       queryParams['type'] = type.trim();
+    if (kasirId != null) queryParams['kasir_id'] = kasirId.toString();
 
     final response = await _apiClient.get(
       _path(), // "devices"
@@ -84,6 +90,7 @@ class DeviceRepository {
     bool? isActive,
     String? apiKey,
     Map<String, dynamic>? connectionDetails,
+    List<int>? kasirIds,
   }) async {
     final body = <String, dynamic>{
       'name': name,
@@ -93,6 +100,7 @@ class DeviceRepository {
       if (isActive != null) 'is_active': isActive,
       if (apiKey != null) 'api_key': apiKey,
       if (connectionDetails != null) 'connection_details': connectionDetails,
+      if (kasirIds != null && kasirIds.isNotEmpty) 'kasir_ids': kasirIds,
     };
 
     final response = await _apiClient.post(
@@ -120,6 +128,7 @@ class DeviceRepository {
     bool? isActive,
     String? apiKey,
     Map<String, dynamic>? connectionDetails,
+    List<int>? kasirIds,
   }) async {
     final body = <String, dynamic>{
       if (name != null) 'name': name,
@@ -129,6 +138,7 @@ class DeviceRepository {
       if (isActive != null) 'is_active': isActive,
       if (apiKey != null) 'api_key': apiKey,
       if (connectionDetails != null) 'connection_details': connectionDetails,
+      if (kasirIds != null) 'kasir_ids': kasirIds,
     };
 
     final response = await _apiClient.patch(
@@ -195,5 +205,66 @@ class DeviceRepository {
       },
     );
     return created;
+  }
+
+  // -----------------------
+  // Cashier-specific (Device Kasir)
+  // -----------------------
+
+  /// GET /users/cashiers - Get all cashiers
+  Future<List<CashierOption>> getCashiers() async {
+    final response = await _apiClient.get('/users/cashiers');
+
+    try {
+      final data = _unwrap<dynamic>(response);
+
+      if (data is List) {
+        return data
+            .whereType<Map<String, dynamic>>()
+            .map((e) => CashierOption.fromJson(e))
+            .toList();
+      }
+
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// GET /devices/{deviceId}/printer-status - Get printer status
+  Future<Map<String, dynamic>> getPrinterStatus(int deviceId) async {
+    final response = await _apiClient.get(_path('$deviceId/printer-status'));
+
+    try {
+      final data = _unwrap<dynamic>(response);
+
+      if (data is Map<String, dynamic>) {
+        return data;
+      }
+
+      return {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// POST /devices/{deviceId}/print-test - Test print
+  Future<Map<String, dynamic>> testPrint(int deviceId) async {
+    final response = await _apiClient.post(
+      _path('$deviceId/print-test'),
+      body: {},
+    );
+
+    try {
+      final data = _unwrap<dynamic>(response);
+
+      if (data is Map<String, dynamic>) {
+        return data;
+      }
+
+      return {};
+    } catch (_) {
+      return {};
+    }
   }
 }

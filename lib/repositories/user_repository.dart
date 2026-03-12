@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:funderland_indonesia/api/api_client.dart';
+import 'package:funderland_indonesia/models/cashier_option.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
 
 class UserRepository {
@@ -6,101 +8,87 @@ class UserRepository {
 
   UserRepository({required ApiClient apiClient}) : _apiClient = apiClient;
 
-  /// Mengambil semua user
+  /// ⚠️ Endpoint ini biasanya ADMIN/SUPERADMIN saja
   Future<List<User>> getUsers() async {
     try {
       final data = await _apiClient.get('/users/');
+      if (data == null || data is! Map<String, dynamic>) return <User>[];
 
-      // Check if response is null
-      if (data == null) {
-        return <User>[];
-      }
-
-      // Check if response is a Map
-      if (data is! Map<String, dynamic>) {
-        return <User>[];
-      }
-
-      // Parsing data yang diterima dari ApiClient
-      // Response structure: {status, message, data: [user1, user2, ...]}
       final usersList = data['data'] as List?;
-      if (usersList == null) {
-        return <User>[];
-      }
+      if (usersList == null) return <User>[];
 
-      final users = usersList
+      return usersList
           .map((json) {
             try {
               return User.fromJson(json as Map<String, dynamic>);
-            } catch (e) {
+            } catch (_) {
               return null;
             }
           })
-          .where((user) => user != null)
-          .cast<User>()
+          .whereType<User>()
           .toList();
-
-      return users;
-    } catch (e) {
+    } catch (_) {
       return <User>[];
     }
   }
 
-  /// Mengambil user dengan role kasir saja
-  Future<List<User>> getCashiers() async {
+  /// ✅ Untuk dropdown laporan: ambil semua user dari /users/ dan filter berdasarkan role
+  Future<List<CashierOption>> getStaffOptionsForReport() async {
     try {
-      // Try to get cashiers directly from API first
-      try {
-        final data = await _apiClient.get('/users/cashiers');
+      // Langsung ambil dari /users/ untuk dapat semua role
+      final data = await _apiClient.get('/users/');
 
-        if (data != null && data is Map<String, dynamic>) {
-          final cashiersList = data['data'] as List?;
-          if (cashiersList != null) {
-            final cashiers = cashiersList
-                .map((json) {
-                  try {
-                    return User.fromJson(json as Map<String, dynamic>);
-                  } catch (e) {
-                    return null;
-                  }
-                })
-                .where((user) => user != null)
-                .cast<User>()
-                .toList();
+      if (kDebugMode) {
+        print('getStaffOptionsForReport response: $data');
+      }
 
-            return cashiers;
-          }
-        }
-        // ignore: empty_catches
-      } catch (apiError) {}
+      List<Map<String, dynamic>> list = [];
 
-      // Fallback: get all users and filter
-      final allUsers = await getUsers();
+      if (data is Map<String, dynamic>) {
+        final items = (data['data'] as List?) ?? const [];
+        list = items
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
 
-      // Filter hanya user dengan role kasir (role.id untuk kasir)
-      final cashiers = allUsers.where((user) {
-        // Filter berdasarkan role name atau id
-        // Asumsikan role dengan nama mengandung 'kasir' atau role.id = 3
-        return user.role.name.toLowerCase().contains('kasir') ||
-            user.role.id == 3;
-      }).toList();
-
-      return cashiers;
+      // Filter role: 1=superadmin, 2=admin, 3=staff, 4=kasir
+      // Exclude: 5=customer dan null/0 (tidak ada role)
+      return list
+          .map((e) => CashierOption.fromJson(e))
+          .where(
+            (c) =>
+                c.roleId != null &&
+                c.roleId != 0 &&
+                c.roleId != 5, // exclude customer
+          )
+          .toList();
     } catch (e) {
-      return <User>[];
+      if (kDebugMode) print('getStaffOptionsForReport error: $e');
+      return <CashierOption>[];
     }
   }
 
-  /// Mengambil user berdasarkan ID
+  /// ✅ Untuk dropdown laporan: kasir, admin, dan superadmin
+  Future<List<CashierOption>> getCashiers() async {
+    // Panggil method baru yang mengambil dari /users/
+    return getStaffOptionsForReport();
+  }
+
+  /// ✅ Untuk halaman laporan: jangan pernah call /users/ untuk kasir
+  Future<List<CashierOption>> getCashierOptionsForReport() async {
+    return getCashiers();
+  }
+
+  /// Mengambil user berdasarkan ID (biasanya admin/superadmin)
   Future<User> getUserById(int userId) async {
     final data = await _apiClient.get('/users/$userId');
+    final responseData = (data is Map<String, dynamic>) ? data['data'] : null;
 
-    try {
-      final responseData = data['data'] as Map<String, dynamic>?;
-      return User.fromJson(responseData as Map<String, dynamic>);
-    } catch (e) {
-      rethrow;
+    if (responseData is Map<String, dynamic>) {
+      return User.fromJson(responseData);
     }
+    throw Exception('Invalid response for getUserById');
   }
 
   /// Membuat user baru
@@ -111,27 +99,22 @@ class UserRepository {
     required String phone,
     required String password,
     required int roleId,
-    String? shift, // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
+    List<int>? locationIds,
   }) async {
-    try {
-      final body = <String, dynamic>{
-        'name': name,
-        'username': username,
-        'email': email,
-        'phone': phone,
-        'password': password,
-        'role_id': roleId,
-      };
+    final body = <String, dynamic>{
+      'name': name,
+      'username': username,
+      'email': email,
+      'phone': phone,
+      'password': password,
+      'role_id': roleId,
+    };
 
-      // Tambahkan shift jika disediakan (khusus untuk kasir)
-      if (shift != null && shift.isNotEmpty) {
-        body['shift'] = shift;
-      }
-
-      await _apiClient.post('/users/', body: body);
-    } catch (e) {
-      rethrow;
+    if (locationIds != null && locationIds.isNotEmpty) {
+      body['location_ids'] = locationIds;
     }
+
+    await _apiClient.post('/users/', body: body);
   }
 
   /// Mengupdate user yang sudah ada
@@ -142,37 +125,28 @@ class UserRepository {
     required String email,
     required String phone,
     int? roleId,
-    String? shift, // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
+    List<int>? locationIds,
   }) async {
-    try {
-      final body = <String, dynamic>{
-        'name': name,
-        'username': username,
-        'email': email,
-        'phone': phone,
-      };
+    final body = <String, dynamic>{
+      'name': name,
+      'username': username,
+      'email': email,
+      'phone': phone,
+    };
 
-      if (roleId != null) {
-        body['role_id'] = roleId;
-      }
-
-      // Tambahkan shift jika disediakan (khusus untuk kasir)
-      if (shift != null) {
-        body['shift'] = shift;
-      }
-
-      await _apiClient.put('/users/$userId', body: body);
-    } catch (e) {
-      rethrow;
+    if (roleId != null) {
+      body['role_id'] = roleId;
     }
+
+    if (locationIds != null && locationIds.isNotEmpty) {
+      body['location_ids'] = locationIds;
+    }
+
+    await _apiClient.put('/users/$userId', body: body);
   }
 
   /// Menghapus user berdasarkan ID
   Future<void> deleteUser({required int userId}) async {
-    try {
-      await _apiClient.delete('/users/$userId');
-    } catch (e) {
-      rethrow;
-    }
+    await _apiClient.delete('/users/$userId');
   }
 }

@@ -8,6 +8,9 @@ abstract class AuthEvent extends Equatable {
 
 class AuthAppStarted extends AuthEvent {}
 
+/// ✅ Event khusus untuk restore session (reset _bootstrapped flag)
+class AuthRestoreRequested extends AuthEvent {}
+
 class LogoutRequested extends AuthEvent {}
 
 class AuthLoginRequested extends AuthEvent {
@@ -45,4 +48,20 @@ class AuthChangePasswordRequested extends AuthEvent {
 
   @override
   List<Object?> get props => [currentPassword, newPassword];
+}
+
+/// ✅ Event untuk refresh current user data (setelah update user)
+class RefreshCurrentUserRequested extends AuthEvent {}
+
+class AuthResetPasswordSimpleRequested extends AuthEvent {
+  final String username;
+  final String newPassword;
+
+  const AuthResetPasswordSimpleRequested({
+    required this.username,
+    required this.newPassword,
+  });
+
+  @override
+  List<Object?> get props => [username, newPassword];
 }

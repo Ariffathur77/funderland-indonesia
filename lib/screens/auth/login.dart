@@ -7,6 +7,7 @@ import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/screens/auth/register.dart';
+import 'package:funderland_indonesia/screens/auth/reset_password_simple.dart';
 import 'package:funderland_indonesia/screens/home/home_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -21,6 +22,9 @@ class _LoginPageState extends State<LoginPage> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  final _usernameFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+
   bool _obscurePassword = true;
 
   // overlay / anti double navigate
@@ -29,9 +33,26 @@ class _LoginPageState extends State<LoginPage> {
   DateTime? _lastPressedAt;
 
   @override
+  void initState() {
+    super.initState();
+
+    // ✅ kalau page ini kebuka tapi state sudah AuthAuthenticated (auto-login selesai),
+    // listener BlocConsumer gak akan kepanggil. Jadi kita redirect manual.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final s = context.read<AuthBloc>().state;
+      if (s is AuthAuthenticated && !_redirecting) {
+        _goToHome();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _usernameController.dispose();
     _passwordController.dispose();
+    _usernameFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -87,9 +108,10 @@ class _LoginPageState extends State<LoginPage> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      Navigator.of(
-        context,
-      ).pushReplacement(MaterialPageRoute(builder: (_) => const HomePage()));
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const HomePage()),
+        (route) => false,
+      );
     });
   }
 
@@ -142,8 +164,6 @@ class _LoginPageState extends State<LoginPage> {
                 type: ContentType.success,
               );
 
-              await Future.delayed(const Duration(milliseconds: 500));
-              if (!mounted) return;
               _goToHome();
             }
 
@@ -209,7 +229,21 @@ class _LoginPageState extends State<LoginPage> {
                                     Icons.arrow_back_rounded,
                                     color: Colors.orange.shade600,
                                   ),
-                                  onPressed: () => Navigator.pop(context),
+                                  onPressed: () {
+                                    if (Navigator.of(context).canPop()) {
+                                      Navigator.of(context).pop();
+                                    } else {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Sudah di halaman awal',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
                                 ),
                               ),
                               const SizedBox(width: 16),
@@ -427,6 +461,8 @@ class _LoginPageState extends State<LoginPage> {
           // Username
           TextFormField(
             controller: _usernameController,
+            focusNode: _usernameFocus,
+            textInputAction: TextInputAction.next,
             decoration: InputDecoration(
               labelText: 'Username',
               hintText: 'Masukkan username Anda',
@@ -451,13 +487,21 @@ class _LoginPageState extends State<LoginPage> {
             ),
             validator: (v) =>
                 (v?.isEmpty ?? true) ? 'Username wajib diisi' : null,
+
+            // ✅ ENTER -> pindah ke password
+            onFieldSubmitted: (_) {
+              FocusScope.of(context).requestFocus(_passwordFocus);
+            },
           ),
+
           const SizedBox(height: 20),
 
           // Password
           TextFormField(
             controller: _passwordController,
+            focusNode: _passwordFocus, // ✅ penting
             obscureText: _obscurePassword,
+            textInputAction: TextInputAction.done, // ✅ tombol enter jadi DONE
             decoration: InputDecoration(
               labelText: 'Password',
               hintText: 'Masukkan password Anda',
@@ -492,13 +536,23 @@ class _LoginPageState extends State<LoginPage> {
             ),
             validator: (v) =>
                 (v?.isEmpty ?? true) ? 'Password wajib diisi' : null,
+
+            // ✅ ENTER -> submit login
+            onFieldSubmitted: (_) => _submitLogin(),
           ),
+
           const SizedBox(height: 12),
 
           Align(
-            alignment: Alignment.centerRight,
+            alignment: Alignment.topRight,
             child: TextButton(
-              onPressed: () {},
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const ResetPasswordSimplePage(),
+                  ),
+                );
+              },
               style: TextButton.styleFrom(
                 foregroundColor: Colors.orange.shade600,
               ),
@@ -542,50 +596,6 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 24),
-
-          Row(
-            children: [
-              Expanded(child: Divider(color: Colors.grey.shade300)),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  'atau',
-                  style: TextStyle(color: Colors.grey.shade600),
-                ),
-              ),
-              Expanded(child: Divider(color: Colors.grey.shade300)),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          Wrap(
-            alignment: WrapAlignment.center,
-            children: [
-              Text(
-                'Belum punya akun? ',
-                style: TextStyle(color: Colors.grey.shade700),
-              ),
-              TextButton(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const RegisterPage()),
-                  );
-                },
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.orange.shade600,
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(0, 0),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text(
-                  'Daftar sekarang',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
           ),
         ],
       ),

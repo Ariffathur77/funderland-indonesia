@@ -46,3 +46,34 @@ class DevicePrintersScanned extends DeviceState {
   @override
   List<Object?> get props => [printers];
 }
+
+// -----------------------
+// Cashier-specific States
+// -----------------------
+
+class CashiersLoaded extends DeviceState {
+  final List<CashierOption> cashiers;
+
+  const CashiersLoaded({required this.cashiers});
+
+  @override
+  List<Object?> get props => [cashiers];
+}
+
+class PrinterStatusLoaded extends DeviceState {
+  final Map<String, dynamic> printerStatus;
+
+  const PrinterStatusLoaded({required this.printerStatus});
+
+  @override
+  List<Object?> get props => [printerStatus];
+}
+
+class PrintTestResult extends DeviceState {
+  final Map<String, dynamic> result;
+
+  const PrintTestResult({required this.result});
+
+  @override
+  List<Object?> get props => [result];
+}

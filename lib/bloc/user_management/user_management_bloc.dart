@@ -1,14 +1,18 @@
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'user_management_event.dart';
-import 'user_management_state.dart';
-import '../../repositories/user_repository.dart';
+import 'package:bloc/bloc.dart';
+import 'package:funderland_indonesia/bloc/user_management/user_management_event.dart';
+import 'package:funderland_indonesia/bloc/user_management/user_management_state.dart';
+import 'package:funderland_indonesia/models/login_response.dart';
+import 'package:funderland_indonesia/repositories/user_repository.dart';
 
 class UserManagementBloc
     extends Bloc<UserManagementEvent, UserManagementState> {
   final UserRepository userRepository;
 
+  // ✅ cache list terakhir supaya UI tidak blank saat action gagal
+  List<User> _cacheUsers = const [];
+
   UserManagementBloc({required this.userRepository})
-    : super(UserManagementInitial()) {
+    : super(const UserManagementInitial()) {
     on<LoadUsers>(_onLoadUsers);
     on<CreateUserRequested>(_onCreateUser);
     on<UpdateUserRequested>(_onUpdateUser);
@@ -19,12 +23,21 @@ class UserManagementBloc
     LoadUsers event,
     Emitter<UserManagementState> emit,
   ) async {
-    if (state is! UserManagementLoaded) emit(UserManagementLoading());
+    emit(const UserManagementLoading());
     try {
       final users = await userRepository.getUsers();
-      emit(UserManagementLoaded(users: users));
+      _cacheUsers = List<User>.from(users);
+      emit(UserManagementLoaded(users: _cacheUsers));
     } catch (e) {
-      emit(UserManagementFailure(e.toString()));
+      final msg = _friendlyError(e);
+
+      // ✅ kalau ada cache, jangan blank: tampilkan cache + snackbar via ActionFailure
+      if (_cacheUsers.isNotEmpty) {
+        emit(UserManagementActionFailure(msg));
+        emit(UserManagementLoaded(users: _cacheUsers));
+      } else {
+        emit(UserManagementFailure(msg));
+      }
     }
   }
 
@@ -32,7 +45,11 @@ class UserManagementBloc
     CreateUserRequested event,
     Emitter<UserManagementState> emit,
   ) async {
-    emit(UserManagementLoading());
+    final prev = _cacheUsers;
+
+    // ✅ jangan pakai UserManagementLoading (itu bikin screen list blank)
+    emit(const UserManagementActionLoading());
+
     try {
       await userRepository.createUser(
         name: event.name,
@@ -41,17 +58,23 @@ class UserManagementBloc
         phone: event.phone,
         password: event.password,
         roleId: event.roleId,
-        shift: event.shift,
+        locationIds: event.locationIds,
       );
 
-      // Emit success state for snackbar notification first
-      emit(const UserManagementActionSuccess("User berhasil dibuat"));
-
-      // Then reload data
       final users = await userRepository.getUsers();
-      emit(UserManagementLoaded(users: users));
+      _cacheUsers = List<User>.from(users);
+
+      emit(const UserManagementActionSuccess('User berhasil ditambahkan'));
+      emit(UserManagementLoaded(users: _cacheUsers));
     } catch (e) {
-      emit(UserManagementFailure(e.toString()));
+      final msg = _friendlyError(e);
+
+      // ✅ snackbar dialog
+      emit(UserManagementActionFailure(msg));
+
+      // ✅ balikkan list sebelumnya supaya UI tidak blank
+      _cacheUsers = prev;
+      emit(UserManagementLoaded(users: _cacheUsers));
     }
   }
 
@@ -59,7 +82,10 @@ class UserManagementBloc
     UpdateUserRequested event,
     Emitter<UserManagementState> emit,
   ) async {
-    emit(UserManagementLoading());
+    final prev = _cacheUsers;
+
+    emit(const UserManagementActionLoading());
+
     try {
       await userRepository.updateUser(
         userId: event.userId,
@@ -68,17 +94,20 @@ class UserManagementBloc
         email: event.email,
         phone: event.phone,
         roleId: event.roleId,
-        shift: event.shift,
+        locationIds: event.locationIds,
       );
 
-      // Emit success state for snackbar notification first
-      emit(const UserManagementActionSuccess("User berhasil diupdate"));
-
-      // Then reload data
       final users = await userRepository.getUsers();
-      emit(UserManagementLoaded(users: users));
+      _cacheUsers = List<User>.from(users);
+
+      emit(const UserManagementActionSuccess('User berhasil diperbarui'));
+      emit(UserManagementLoaded(users: _cacheUsers));
     } catch (e) {
-      emit(UserManagementFailure(e.toString()));
+      final msg = _friendlyError(e);
+
+      emit(UserManagementActionFailure(msg));
+      _cacheUsers = prev;
+      emit(UserManagementLoaded(users: _cacheUsers));
     }
   }
 
@@ -86,18 +115,38 @@ class UserManagementBloc
     DeleteUserRequested event,
     Emitter<UserManagementState> emit,
   ) async {
-    emit(UserManagementLoading());
+    final prev = _cacheUsers;
+
+    emit(const UserManagementActionLoading());
+
     try {
       await userRepository.deleteUser(userId: event.userId);
 
-      // Emit success state for snackbar notification first
-      emit(const UserManagementActionSuccess("User berhasil dihapus"));
-
-      // Then reload data
       final users = await userRepository.getUsers();
-      emit(UserManagementLoaded(users: users));
+      _cacheUsers = List<User>.from(users);
+
+      emit(const UserManagementActionSuccess('User berhasil dihapus'));
+      emit(UserManagementLoaded(users: _cacheUsers));
     } catch (e) {
-      emit(UserManagementFailure(e.toString()));
+      final msg = _friendlyError(e);
+
+      emit(UserManagementActionFailure(msg));
+      _cacheUsers = prev;
+      emit(UserManagementLoaded(users: _cacheUsers));
     }
+  }
+
+  String _friendlyError(Object e) {
+    final s = e.toString().toLowerCase();
+
+    // mapping error duplicate (sesuaikan dengan API kamu)
+    if (s.contains('duplicate') ||
+        s.contains('already') ||
+        s.contains('sudah digunakan') ||
+        s.contains('used')) {
+      return 'Username, email, atau telepon sudah digunakan.';
+    }
+
+    return e.toString();
   }
 }

@@ -1,7 +1,7 @@
 // bloc/roles/role_management_state.dart
 
 import 'package:equatable/equatable.dart';
-import 'package:funderland_indonesia/models/login_response.dart'; // Impor file model Anda
+import 'package:funderland_indonesia/models/role_models.dart';
 
 abstract class RoleManagementState extends Equatable {
   const RoleManagementState();

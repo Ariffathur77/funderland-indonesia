@@ -1,1117 +1,744 @@
 // lib/screens/content/pengaturan_content.dart
+
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart'
-    show kIsWeb, defaultTargetPlatform, TargetPlatform;
-
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_blue_plus/flutter_blue_plus.dart' as fbp;
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:funderland_indonesia/api/api_client.dart';
-import 'package:funderland_indonesia/bloc/printer/printer_bloc.dart';
-import 'package:funderland_indonesia/repositories/printer_repository.dart';
-import 'package:funderland_indonesia/widgets/printer_status_widget.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
+import 'package:funderland_indonesia/bloc/print/print_bloc.dart' as print_node;
+import 'package:funderland_indonesia/bloc/print/print_event.dart' as print_node;
+import 'package:funderland_indonesia/bloc/print/print_state.dart' as print_node;
+import 'package:funderland_indonesia/models/print_request.dart';
+import 'package:funderland_indonesia/services/print_node_service.dart'
+    hide debugPrint;
+import 'package:funderland_indonesia/widgets/print_node_section.dart';
 
-// ✅ app_responsive (JANGAN DIUBAH)
-import 'package:funderland_indonesia/widgets/app_responsive.dart';
+// New Print API URL
+const String _printApiBase = 'https://print.itmsmartsafety.biz.id';
 
-enum PrinterType { usb, bluetooth }
+// Agent download URL
+const String _agentDownloadUrl = 'https://print.itmsmartsafety.biz.id/download';
 
 class PengaturanContent extends StatefulWidget {
-  const PengaturanContent({super.key});
+  final int? locationId; // optional
+  const PengaturanContent({super.key, this.locationId});
 
   @override
   State<PengaturanContent> createState() => _PengaturanContentState();
 }
 
 class _PengaturanContentState extends State<PengaturanContent> {
-  PrinterType _selectedPrinterType = PrinterType.usb;
+  static const String _adminUserKey = 'user_data';
+  static const String _adminTokenKey = 'auth_token';
 
-  // Tetap dipertahankan (backward compatibility config lama)
-  final _vendorIdController = TextEditingController();
-  final _productIdController = TextEditingController();
-  final _apiKeyController = TextEditingController();
+  // Text editing controller for agent key
+  final TextEditingController _agentKeyController = TextEditingController();
 
-  List<fbp.BluetoothDevice> _bluetoothDevices = [];
-  bool _isScanning = false;
+  // Direct agent info from API
+  Map<String, dynamic>? _agentInfo;
+  bool _loadingAgent = false;
+  String? _agentError;
+  bool _agentNotInstalled = false; // Flag to track if agent is not installed
 
-  String _usbStatus = 'Disconnected';
-
-  List<Map<String, dynamic>> _backendPrinters = [];
-  List<Map<String, dynamic>> _usbPrinters = [];
-
-  Map<String, dynamic>? _selectedPrinter;
-
-  String? _selectedLocationId;
-  String? _selectedLocationName;
-
-  late final PrinterBloc _printerBloc;
-  late final ApiClient _apiClient;
-
-  bool _busyScanUsb = false;
-  bool _busyScanBackend = false;
-  bool _busyRegister = false;
-  bool _busyResolve = false;
-  bool _busyTest = false;
-  bool _busyStatus = false;
-
-  // ✅ FIX: track last busy action supaya status tidak nyangkut "Scanning..."
-  PrinterBusyAction? _lastBusyAction;
+  // cache printer setting per location
+  String _printerCacheKey(int locationId) => 'printer_selected_$locationId';
 
   @override
   void initState() {
     super.initState();
-
-    _apiClient = ApiClient();
-    _printerBloc = PrinterBloc(
-      repository: PrinterRepository(apiClient: _apiClient),
+    // Initialize PrintBloc for new Print API (https://print.itmsmartsafety.biz.id/api/agent/me)
+    // Auto-detect current PC and filter connected printers only
+    context.read<print_node.PrintBloc>().add(
+      const print_node.LoadPrintersFromNewApi(),
     );
 
-    _loadSavedPrinterConfig().then((_) {
-      _printerBloc.add(const LoadPrinterConfig());
+    // Load saved printer from SharedPreferences
+    _loadSavedPrinter();
 
-      final apiKey = _apiKeyController.text.trim();
-      final id = _toIntOrNull(
-        _selectedPrinter?['device_id'] ?? _selectedPrinter?['id'],
-      );
-      if (id == null && apiKey.isNotEmpty) {
-        _printerBloc.add(ResolvePrinterDeviceId(apiKey: apiKey));
-      }
+    // Fetch agent info directly from new API
+    _fetchAgentInfoFromApi();
+  }
+
+  // Fetch agent info directly from new API
+  Future<void> _fetchAgentInfoFromApi() async {
+    setState(() {
+      _loadingAgent = true;
+      _agentError = null;
+      _agentNotInstalled = false;
     });
 
-    _checkBluetoothState();
+    try {
+      // Get agent key from SharedPreferences
+      final prefs = await SharedPreferences.getInstance();
+      final agentKey = prefs.getString('printnode_agent_key') ?? '';
+
+      if (agentKey.isEmpty) {
+        setState(() {
+          _loadingAgent = false;
+          _agentError = 'Agent key belum dikonfigurasi';
+        });
+        return;
+      }
+
+      // Call the API directly
+      final response = await http
+          .get(
+            Uri.parse('$_printApiBase/api/agent/me'),
+            headers: {'X-Agent-Key': agentKey, 'Accept': 'application/json'},
+          )
+          .timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        setState(() {
+          _agentInfo = data;
+          _loadingAgent = false;
+          _agentNotInstalled = false;
+        });
+        debugPrint('[API] Agent info: $data');
+      } else {
+        setState(() {
+          _loadingAgent = false;
+          _agentError = 'Failed to fetch agent: ${response.statusCode}';
+        });
+      }
+    } catch (e) {
+      // Check if it's a connection error (agent not installed)
+      final errorStr = e.toString();
+      if (errorStr.contains('SocketException') ||
+          errorStr.contains('Connection refused') ||
+          errorStr.contains('HandshakeException')) {
+        setState(() {
+          _loadingAgent = false;
+          _agentError = 'Agent belum terinstall di komputer ini';
+          _agentNotInstalled = true;
+        });
+        // Show install dialog
+        if (mounted) {
+          _showInstallAgentDialog();
+        }
+      } else {
+        setState(() {
+          _loadingAgent = false;
+          _agentError = 'Error: $e';
+        });
+      }
+      debugPrint('[API] Error fetching agent info: $e');
+    }
+  }
+
+  // Show dialog to install agent
+  void _showInstallAgentDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.download_for_offline, color: Colors.orange, size: 28),
+            SizedBox(width: 8),
+            Text('Install Agent'),
+          ],
+        ),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Agent printer belum terinstall di komputer ini.',
+              style: TextStyle(fontSize: 14),
+            ),
+            SizedBox(height: 12),
+            Text(
+              'Silakan download dan install agent terlebih dahulu untuk dapat menggunakan fitur printer.',
+              style: TextStyle(fontSize: 14),
+            ),
+            SizedBox(height: 12),
+            Text(
+              'Setelah install, pastikan agent sudah running (terlihat di system tray).',
+              style: TextStyle(fontSize: 14, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              // Refresh to try again
+              _fetchAgentInfoFromApi();
+            },
+            child: const Text('Coba Lagi'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              // Open download URL
+              _openAgentDownloadUrl();
+            },
+            icon: const Icon(Icons.download),
+            label: const Text('Download Agent'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Open agent download URL
+  Future<void> _openAgentDownloadUrl() async {
+    try {
+      await Clipboard.setData(ClipboardData(text: _agentDownloadUrl));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Link download agent disalin ke clipboard'),
+            backgroundColor: Colors.blue,
+          ),
+        );
+      }
+      // Note: Can't open URL directly in Flutter Web, copy to clipboard instead
+      debugPrint('[Agent] Download URL: $_agentDownloadUrl');
+    } catch (e) {
+      debugPrint('[Agent] Error opening URL: $e');
+    }
+  }
+
+  // Load saved printer from SharedPreferences
+  Future<void> _loadSavedPrinter() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('selected_printer');
+      if (saved != null && saved.isNotEmpty) {
+        final data = jsonDecode(saved);
+        final agentId = data['agent_id'] as String?;
+        final printerKey = data['printer_key'] as String?;
+        final printerName = data['printer_name'] as String?;
+
+        if (agentId != null && printerKey != null && printerName != null) {
+          debugPrint('[LOAD] Saved printer: $printerName');
+          // Select the saved printer in PrintBloc
+          if (mounted) {
+            context.read<print_node.PrintBloc>().add(
+              print_node.SelectPrinterEvent(
+                printerKey: printerKey,
+                printerName: printerName,
+              ),
+            );
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[LOAD] Error loading saved printer: $e');
+    }
+  }
+
+  // ============================================================
+  // ✅ Helper path API: pastikan tepat 1x "/api/v1"
+  // ============================================================
+  String _api(String path) {
+    final dio = context.read<Dio>();
+    final base = (dio.options.baseUrl).trim();
+
+    String p = path.trim();
+    if (!p.startsWith('/')) p = '/$p';
+
+    final hasV1InBase = base.contains('/api/v1');
+    final hasV1InPath = p.startsWith('/api/v1/');
+
+    if (hasV1InBase && hasV1InPath) {
+      return p.substring('/api/v1'.length);
+    }
+    if (!hasV1InBase && !hasV1InPath) {
+      return '/api/v1$p';
+    }
+    return p;
+  }
+
+  int? _asInt(dynamic v) {
+    if (v == null) return null;
+    if (v is int) return v > 0 ? v : null;
+    if (v is num) return v.toInt() > 0 ? v.toInt() : null;
+    final n = int.tryParse(v.toString().trim());
+    return (n != null && n > 0) ? n : null;
+  }
+
+  Future<void> _ensureAuthHeader() async {
+    final dio = context.read<Dio>();
+
+    final st = context.read<AuthBloc>().state;
+    if (st is AuthAuthenticated) {
+      final t = st.token.trim();
+      if (t.isNotEmpty) {
+        final normalized = t.toLowerCase().startsWith('bearer ')
+            ? t.substring(7).trim()
+            : t;
+        dio.options.headers['Authorization'] = 'Bearer $normalized';
+        return;
+      }
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final savedToken = prefs.getString(_adminTokenKey)?.trim();
+    if (savedToken != null && savedToken.isNotEmpty) {
+      final normalized = savedToken.toLowerCase().startsWith('bearer ')
+          ? savedToken.substring(7).trim()
+          : savedToken;
+      dio.options.headers['Authorization'] = 'Bearer $normalized';
+    }
+  }
+
+  Future<void> _saveLocationToPrefs(int locId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('selected_location_id', locId);
+    await prefs.setInt('current_location_id', locId);
+    await prefs.setInt('location_id', locId);
+    debugPrint('[LOC] saved prefs int = $locId');
+  }
+
+  // ============================================================
+  // ✅ (A) Resolver cepat: prefs int
+  // ============================================================
+  Future<int?> _readLocationFromPrefsInt() async {
+    final prefs = await SharedPreferences.getInstance();
+    final keys = <String>[
+      'selected_location_id',
+      'current_location_id',
+      'location_id',
+    ];
+
+    for (final k in keys) {
+      final v = prefs.getInt(k);
+      if (v != null && v > 0) {
+        debugPrint('[LOC] from prefs int $k = $v');
+        return v;
+      }
+    }
+    return null;
+  }
+
+  // ============================================================
+  // ✅ (B) Resolver: prefs user_data JSON
+  // ============================================================
+  Future<int?> _readLocationFromPrefsUserData() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_adminUserKey);
+    if (raw == null || raw.trim().isEmpty) return null;
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+
+      final id1 = _asInt(decoded['current_location_id']);
+      if (id1 != null) return id1;
+
+      final id2 = _asInt(decoded['location_id']);
+      if (id2 != null) return id2;
+
+      final curLoc = decoded['current_location'];
+      if (curLoc is Map) {
+        final id3 = _asInt(curLoc['id']);
+        if (id3 != null) return id3;
+      }
+
+      final acc = decoded['accessible_locations'];
+      if (acc is List && acc.isNotEmpty && acc.first is Map) {
+        final id4 = _asInt((acc.first as Map)['id']);
+        if (id4 != null) return id4;
+      }
+    } catch (_) {
+      // ignore
+    }
+    return null;
+  }
+
+  // ============================================================
+  // ✅ (C) Resolver: /auth/me (kadang tidak ada lokasi)
+  // ============================================================
+  Future<int?> _fetchLocationIdFromMe() async {
+    final dio = context.read<Dio>();
+    await _ensureAuthHeader();
+
+    try {
+      final res = await dio.get(_api('/auth/me'));
+      debugPrint(
+        '[ME] status=${res.statusCode} dataType=${res.data.runtimeType}',
+      );
+
+      final data = res.data;
+      Map<String, dynamic>? u;
+
+      if (data is Map && data['data'] is Map) {
+        u = Map<String, dynamic>.from(data['data']);
+      } else if (data is Map) {
+        u = Map<String, dynamic>.from(data);
+      }
+      if (u == null) return null;
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_adminUserKey, jsonEncode(u));
+
+      // coba ambil dari response /me
+      final id1 = _asInt(u['current_location_id']) ?? _asInt(u['location_id']);
+      if (id1 != null) return id1;
+
+      final curLoc = u['current_location'];
+      if (curLoc is Map) {
+        final id2 = _asInt(curLoc['id']);
+        if (id2 != null) return id2;
+      }
+
+      final acc = u['accessible_locations'];
+      if (acc is List && acc.isNotEmpty && acc.first is Map) {
+        final id3 = _asInt((acc.first as Map)['id']);
+        if (id3 != null) return id3;
+      }
+
+      return null;
+    } on DioException catch (e) {
+      debugPrint('[ME] DioException status=${e.response?.statusCode}');
+      debugPrint('[ME] response=${e.response?.data}');
+      return null;
+    } catch (e) {
+      debugPrint('[ME] error=$e');
+      return null;
+    }
+  }
+
+  // ============================================================
+  // ✅ (D) Resolver FINAL: coba ambil dari endpoint daftar lokasi
+  // Ini yang bikin "DONE" walaupun /me gak punya lokasi.
+  // ============================================================
+  Future<int?> _fetchLocationIdFromFallbackEndpoints() async {
+    final dio = context.read<Dio>();
+    await _ensureAuthHeader();
+
+    // Tambahin endpoint lain kalau di backend kamu beda
+    final candidates = <String>[
+      '/locations',
+      '/locations/accessible',
+      '/event-locations',
+      '/locations/me',
+      '/locations/current',
+      '/auth/locations',
+    ];
+
+    for (final ep in candidates) {
+      try {
+        final res = await dio.get(_api(ep));
+        final data = res.data;
+
+        // Normalisasi jadi list
+        List list = [];
+
+        if (data is List) {
+          list = data;
+        } else if (data is Map) {
+          // pola: { success, data: [...] }
+          if (data['data'] is List) list = data['data'] as List;
+
+          // pola: { locations: [...] }
+          if (list.isEmpty && data['locations'] is List) {
+            list = data['locations'] as List;
+          }
+
+          // pola: { items: [...] }
+          if (list.isEmpty && data['items'] is List) {
+            list = data['items'] as List;
+          }
+        }
+
+        if (list.isEmpty) continue;
+
+        // ambil item pertama yang punya id
+        for (final item in list) {
+          if (item is Map) {
+            final id = _asInt(item['id']) ?? _asInt(item['location_id']);
+            if (id != null && id > 0) {
+              debugPrint('[LOC] from fallback $ep -> $id');
+              return id;
+            }
+          }
+        }
+      } catch (_) {
+        // endpoint tidak ada / forbidden / format beda -> lanjut
+        continue;
+      }
+    }
+
+    return null;
+  }
+
+  // ============================================================
+  // ✅ Resolver UTAMA: urutan paling kuat
+  // ============================================================
+  Future<int?> _resolveLocationIdHardFix() async {
+    // 1) widget
+    if (widget.locationId != null && widget.locationId! > 0) {
+      debugPrint('[LOC] from widget.locationId = ${widget.locationId}');
+      await _saveLocationToPrefs(widget.locationId!);
+      return widget.locationId;
+    }
+
+    // 2) prefs int (yang harusnya tersimpan saat login)
+    final pInt = await _readLocationFromPrefsInt();
+    if (pInt != null) return pInt;
+
+    // 3) prefs user_data
+    final pUser = await _readLocationFromPrefsUserData();
+    if (pUser != null) {
+      await _saveLocationToPrefs(pUser);
+      return pUser;
+    }
+
+    // 4) /auth/me
+    final fromMe = await _fetchLocationIdFromMe();
+    if (fromMe != null && fromMe > 0) {
+      await _saveLocationToPrefs(fromMe);
+      return fromMe;
+    }
+
+    // 5) fallback endpoints (INI yang bikin fix beneran)
+    final fromList = await _fetchLocationIdFromFallbackEndpoints();
+    if (fromList != null && fromList > 0) {
+      await _saveLocationToPrefs(fromList);
+      return fromList;
+    }
+
+    debugPrint('[LOC] NOT FOUND (null)');
+    return null;
+  }
+
+  // ============================================================
+  // UI actions - Menggunakan PrintBloc baru dengan New API
+  // ============================================================
+  Future<void> _refreshAgents(BuildContext context) async {
+    final printState = context.read<print_node.PrintBloc>().state;
+    if (printState.loadingAgents) return;
+    context.read<print_node.PrintBloc>().add(
+      const print_node.LoadPrintersFromNewApi(),
+    );
+  }
+
+  Future<void> _refreshPrinters(BuildContext context) async {
+    final printState = context.read<print_node.PrintBloc>().state;
+    if (printState.loadingPrinters) return;
+
+    final agentId = printState.selectedAgentId;
+    if (agentId == null || agentId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Agent belum terdeteksi. Coba refresh dulu.'),
+        ),
+      );
+      return;
+    }
+
+    // Refresh untuk dapat status terbaru dari new API
+    context.read<print_node.PrintBloc>().add(
+      const print_node.LoadPrintersFromNewApi(),
+    );
+  }
+
+  Future<void> _saveSelectedPrinter() async {
+    final printState = context.read<print_node.PrintBloc>().state;
+
+    final agentId = printState.selectedAgentId ?? '';
+    final printerKey = printState.selectedPrinterKey ?? '';
+    final printerName = printState.selectedPrinterName ?? '';
+
+    debugPrint(
+      '[SAVE] agentId=$agentId printerKey=$printerKey name="$printerName"',
+    );
+
+    if (agentId.isEmpty) throw 'Agent belum terdeteksi';
+    if (printerKey.isEmpty) throw 'Pilih printer dulu';
+
+    // Simpan ke SharedPreferences saja (tidak ke backend)
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'selected_printer',
+      jsonEncode({
+        'agent_id': agentId,
+        'printer_key': printerKey,
+        'printer_name': printerName,
+        'saved_at': DateTime.now().toIso8601String(),
+      }),
+    );
+
+    debugPrint('[SAVE] Printer saved to SharedPreferences');
+  }
+
+  Future<void> _testPrintReceipt() async {
+    final state = context.read<print_node.PrintBloc>().state;
+
+    if (state.selectedAgentId == null || state.selectedAgentId!.isEmpty) {
+      throw 'Agent belum terdeteksi';
+    }
+    if (state.selectedPrinterKey == null || state.selectedPrinterKey!.isEmpty) {
+      throw 'Pilih printer dulu';
+    }
+
+    // Print receipt test
+    final request = ReceiptPrintRequest(
+      outletId: 'TEST',
+      items: [ReceiptItem(name: 'Test Item', qty: 1, price: 10000)],
+      paid: 10000,
+      cashier: 'Admin',
+    );
+
+    context.read<print_node.PrintBloc>().add(print_node.PrintReceipt(request));
+  }
+
+  Future<void> _testPrintQR() async {
+    final state = context.read<print_node.PrintBloc>().state;
+
+    if (state.selectedAgentId == null || state.selectedAgentId!.isEmpty) {
+      throw 'Agent belum terdeteksi';
+    }
+    if (state.selectedPrinterKey == null || state.selectedPrinterKey!.isEmpty) {
+      throw 'Pilih printer dulu';
+    }
+
+    // Direct print tanpa outlet mapping
+    final request = QRPrintRequest(
+      outletId: 'TEST',
+      qrText: 'https://example.com/ticket/123',
+      title: 'Test Event',
+      eventDate: '2024-01-15',
+      eventTime: '19:00',
+      eventLocation: 'Test Location',
+      participantName: 'Test User',
+      ticketCode: 'TEST-001',
+    );
+
+    context.read<print_node.PrintBloc>().add(print_node.PrintQRCode(request));
+  }
+
+  Future<void> _testPrintText() async {
+    final state = context.read<print_node.PrintBloc>().state;
+
+    if (state.selectedAgentId == null || state.selectedAgentId!.isEmpty) {
+      throw 'Agent belum terdeteksi';
+    }
+    if (state.selectedPrinterKey == null || state.selectedPrinterKey!.isEmpty) {
+      throw 'Pilih printer dulu';
+    }
+
+    // Direct print tanpa outlet mapping
+    final request = TextPrintRequest(
+      agentId: state.selectedAgentId,
+      printerKey: state.selectedPrinterKey,
+      title: 'Test Print',
+      lines: ['Hello from PrintNode!', 'Test print successful'],
+    );
+
+    context.read<print_node.PrintBloc>().add(print_node.PrintText(request));
   }
 
   @override
   void dispose() {
-    _vendorIdController.dispose();
-    _productIdController.dispose();
-    _apiKeyController.dispose();
-    _printerBloc.close();
+    _agentKeyController.dispose();
     super.dispose();
   }
 
-  // =========================
-  // Helpers
-  // =========================
-  int? _toIntOrNull(dynamic v) {
-    if (v == null) return null;
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    if (v is String) return int.tryParse(v.trim());
-    return null;
-  }
-
-  bool _isDesktopPlatform() {
-    if (kIsWeb) return false;
-    return defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-  }
-
-  bool _isMobilePlatform() {
-    if (kIsWeb) return false;
-    return defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS;
-  }
-
-  void _showSnack(String title, String message, ContentType type) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        elevation: 0,
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: Colors.transparent,
-        content: AwesomeSnackbarContent(
-          title: title,
-          message: message,
-          contentType: type,
-        ),
-      ),
-    );
-  }
-
-  void _autoSelectByApiKey(List<Map<String, dynamic>> printers) {
-    if (printers.isEmpty) return;
-
-    final registered = printers.where((p) => p['registered'] == true).toList();
-    if (registered.isNotEmpty) {
-      final apiKey = _apiKeyController.text.trim().toUpperCase();
-      String expectedName = apiKey;
-      if (apiKey.contains('-')) expectedName = apiKey.split('-').first.trim();
-
-      final exact = registered.where((p) {
-        final name = (p['name'] ?? '').toString().trim().toUpperCase();
-        return expectedName.isNotEmpty && name == expectedName;
-      }).toList();
-
-      _selectAndFillPrinter(exact.isNotEmpty ? exact.first : registered.first);
-      return;
-    }
-
-    final apiKey = _apiKeyController.text.trim().toUpperCase();
-    if (apiKey.isEmpty) return;
-
-    final expectedName = apiKey.contains('-')
-        ? apiKey.split('-').first.trim()
-        : apiKey;
-
-    final match = printers.where((p) {
-      final name = (p['name'] ?? '').toString().trim().toUpperCase();
-      return name == expectedName;
-    }).toList();
-
-    if (match.isNotEmpty) _selectAndFillPrinter(match.first);
-  }
-
-  void _setBusyFromAction(PrinterBusyAction action, bool v) {
-    setState(() {
-      _lastBusyAction = action; // ✅ track last action
-      switch (action) {
-        case PrinterBusyAction.scanningUsb:
-          _busyScanUsb = v;
-          if (v) _usbStatus = 'Scanning...';
-          break;
-        case PrinterBusyAction.scanningBackend:
-          _busyScanBackend = v;
-          break;
-        case PrinterBusyAction.scanningBluetooth:
-          _isScanning = v;
-          break;
-        case PrinterBusyAction.registering:
-          _busyRegister = v;
-          break;
-        case PrinterBusyAction.resolvingDevice:
-          _busyResolve = v;
-          break;
-        case PrinterBusyAction.testing:
-          _busyTest = v;
-          break;
-        case PrinterBusyAction.fetchingStatus:
-          _busyStatus = v;
-          break;
-        case PrinterBusyAction.loadingConfig:
-        case PrinterBusyAction.connectingBluetooth:
-          break;
-      }
-    });
-  }
-
-  // ✅ FIX: jika backend linux / scan not supported -> treat as "info", bukan error merah
-  bool _isNotSupportedMessage(String msg) {
-    final m = msg.toLowerCase();
-    return m.contains('not supported') ||
-        m.contains('bukan windows') ||
-        m.contains('server ini bukan windows') ||
-        (m.contains('scan printer') && m.contains('tidak tersedia')) ||
-        (m.contains('tidak didukung') && m.contains('platform'));
-  }
-
-  void _resetAllBusy() {
-    setState(() {
-      _busyScanUsb = false;
-      _busyScanBackend = false;
-      _busyRegister = false;
-      _busyResolve = false;
-      _busyTest = false;
-      _busyStatus = false;
-      _isScanning = false;
-    });
-  }
-
-  // =========================
-  // Config
-  // =========================
-  Future<void> _loadSavedPrinterConfig() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final configJson = prefs.getString('saved_printer_config');
-      if (configJson == null) return;
-
-      final config = json.decode(configJson) as Map<String, dynamic>;
-      setState(() {
-        _selectedPrinter = (config['selected_printer'] as Map?)
-            ?.cast<String, dynamic>();
-        _selectedLocationId = config['selected_location_id']?.toString();
-        _selectedLocationName = config['selected_location_name']?.toString();
-
-        final pt = (config['printer_type'] ?? 'usb').toString();
-        _selectedPrinterType = pt == 'bluetooth'
-            ? PrinterType.bluetooth
-            : PrinterType.usb;
-
-        _vendorIdController.text = (config['vendor_id'] ?? '').toString();
-        _productIdController.text = (config['product_id'] ?? '').toString();
-        _apiKeyController.text = (config['api_key'] ?? '').toString();
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _savePrinterConfig() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final config = <String, dynamic>{
-        'selected_printer': _selectedPrinter,
-        'selected_location_id': _selectedLocationId,
-        'selected_location_name': _selectedLocationName,
-        'printer_type': _selectedPrinterType == PrinterType.usb
-            ? 'usb'
-            : 'bluetooth',
-        'vendor_id': _vendorIdController.text.trim(),
-        'product_id': _productIdController.text.trim(),
-        'api_key': _apiKeyController.text.trim().toUpperCase(),
-        'timestamp': DateTime.now().toIso8601String(),
-      };
-      await prefs.setString('saved_printer_config', json.encode(config));
-    } catch (_) {}
-  }
-
-  // =========================
-  // Bluetooth
-  // =========================
-  Future<void> _checkBluetoothState() async {
-    try {
-      if (await fbp.FlutterBluePlus.isSupported == false) {
-        setState(() => _bluetoothDevices = []);
-      }
-    } catch (_) {
-      setState(() => _bluetoothDevices = []);
-    }
-  }
-
-  // =========================
-  // UI actions
-  // =========================
-  void _selectAndFillPrinter(Map<String, dynamic> printer) {
-    setState(() => _selectedPrinter = printer);
-
-    final reg = printer['registered'] == true;
-    final apiKeyFromScan = (printer['api_key'] ?? '').toString().trim();
-    if (reg &&
-        _apiKeyController.text.trim().isEmpty &&
-        apiKeyFromScan.isNotEmpty) {
-      _apiKeyController.text = apiKeyFromScan.toUpperCase();
-    }
-
-    _savePrinterConfig();
-
-    if ((printer['type'] ?? '').toString() == 'usb') {
-      _vendorIdController.text = (printer['vendor_id'] ?? '')
-          .toString()
-          .replaceFirst('0x', '');
-      _productIdController.text = (printer['product_id'] ?? '')
-          .toString()
-          .replaceFirst('0x', '');
-      _savePrinterConfig();
-    }
-
-    final apiKey = _apiKeyController.text.trim();
-    final id = _toIntOrNull(printer['device_id'] ?? printer['id']);
-    if (id == null && apiKey.isNotEmpty) {
-      _printerBloc.add(ResolvePrinterDeviceId(apiKey: apiKey));
-    }
-  }
-
-  // ✅ Dua tombol sama-sama jalan (scan dari backend)
-  void _startScanUsb() {
-    setState(() {
-      _usbPrinters = [];
-      _usbStatus = 'Scanning...';
-    });
-    _printerBloc.add(ScanUSBPrinters(locationId: _selectedLocationId));
-  }
-
-  void _startScanBackend() {
-    setState(() => _backendPrinters = []);
-    _printerBloc.add(ScanBackendPrinters(locationId: _selectedLocationId));
-  }
-
-  // =========================
-  // Build
-  // =========================
   @override
   Widget build(BuildContext context) {
-    final sizes = AppSizes.of(context);
-    final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
-    final isMobile = ResponsiveHelper.isMobile(context) || isMobileSmall;
-    final isTablet = ResponsiveHelper.isTablet(context);
-    final isDesktop = ResponsiveHelper.isDesktop(context);
-
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
-    final double pad = sizes.hPadding;
-    final double gap = sizes.gapMd;
-    final double gapLg = sizes.gapLg;
-
-    final double maxWidth = isDesktop
-        ? 1100
-        : (isTablet ? 900 : double.infinity);
-
-    return BlocProvider.value(
-      value: _printerBloc,
-      child: BlocListener<PrinterBloc, PrinterState>(
-        listener: (context, state) {
-          if (state is PrinterBusy) {
-            _setBusyFromAction(state.action, true);
-            return;
-          }
-
-          // ✅ FIX: HANDLE ERROR DULU SEBELUM reset busy, biar status tidak nyangkut
-          if (state is PrinterError) {
-            final msg = state.error.toString();
-
-            // stop all busy flags
-            _resetAllBusy();
-
-            // kalau error not supported -> jangan merah, jadikan "help" & status normal
-            if (_isNotSupportedMessage(msg)) {
-              setState(() {
-                if (_lastBusyAction == PrinterBusyAction.scanningUsb) {
-                  _usbStatus = 'No device found';
-                  _usbPrinters = [];
-                }
-                if (_lastBusyAction == PrinterBusyAction.scanningBackend) {
-                  _backendPrinters = [];
-                }
-              });
-
-              _showSnack(
-                'Info',
-                'Server ini bukan Windows / platform tidak mendukung scan printer dari SERVER.\n'
-                    'Kalau mau bisa scan & print, jalankan backend/agent di PC Windows kasir.',
-                ContentType.help,
-              );
-              return;
-            }
-
-            // error beneran -> merah
-            setState(() {
-              if (_lastBusyAction == PrinterBusyAction.scanningUsb) {
-                _usbStatus = 'Disconnected';
-              }
-            });
-
-            _showSnack('Error', msg, ContentType.failure);
-            return;
-          }
-
-          // selain error -> aman reset busy
-          _resetAllBusy();
-
-          if (state is PrinterConfigLoaded) {
-            setState(() {
-              _selectedPrinter = (state.config['selected_printer'] as Map?)
-                  ?.cast<String, dynamic>();
-              _selectedLocationId = state.config['selected_location_id']
-                  ?.toString();
-              _selectedLocationName = state.config['selected_location_name']
-                  ?.toString();
-
-              final pt = (state.config['printer_type'] ?? 'usb').toString();
-              _selectedPrinterType = pt == 'bluetooth'
-                  ? PrinterType.bluetooth
-                  : PrinterType.usb;
-
-              _vendorIdController.text = (state.config['vendor_id'] ?? '')
-                  .toString();
-              _productIdController.text = (state.config['product_id'] ?? '')
-                  .toString();
-              _apiKeyController.text = (state.config['api_key'] ?? '')
-                  .toString();
-            });
-          }
-
-          if (state is USBPrintersScanned) {
-            setState(() {
-              _usbPrinters = state.printers;
-              _usbStatus = _usbPrinters.isEmpty
-                  ? 'No device found'
-                  : 'Device found';
-            });
-
-            _autoSelectByApiKey(_usbPrinters);
-
-            _showSnack(
-              'USB Printers',
-              _usbPrinters.isEmpty
-                  ? 'USB printer tidak ditemukan (atau server tidak mendukung scan).'
-                  : 'Ditemukan ${_usbPrinters.length} printer USB',
-              _usbPrinters.isEmpty ? ContentType.help : ContentType.success,
-            );
-          }
-
-          if (state is BackendPrintersScanned) {
-            setState(() => _backendPrinters = state.printers);
-
-            _autoSelectByApiKey(_backendPrinters);
-
-            _showSnack(
-              'Backend Printers',
-              _backendPrinters.isEmpty
-                  ? 'Printer tidak ditemukan (atau server tidak mendukung scan).'
-                  : 'Ditemukan ${_backendPrinters.length} printer',
-              _backendPrinters.isEmpty ? ContentType.help : ContentType.success,
-            );
-          }
-
-          if (state is PrinterRegistered) {
-            final dev = state.device;
-            setState(() {
-              _selectedPrinter = {
-                ...(_selectedPrinter ?? {}),
-                ...dev,
-                'device_id': dev['id'],
-              };
-            });
-            _savePrinterConfig();
-            _showSnack(
-              'Printer Terdaftar',
-              'Berhasil didaftarkan (ID: ${dev['id']})',
-              ContentType.success,
-            );
-          }
-
-          if (state is PrinterDeviceResolved) {
-            final dev = state.device;
-            setState(() {
-              _selectedPrinter = {
-                ...(_selectedPrinter ?? {}),
-                ...dev,
-                'device_id': dev['id'],
-              };
-            });
-            _savePrinterConfig();
-            _showSnack(
-              'Sync Device',
-              'Device ditemukan (ID: ${dev['id']})',
-              ContentType.success,
-            );
-          }
-
-          if (state is PrinterStatusLoaded) {
-            final s = state.status;
-            final paper = (s['paper'] ?? 'UNKNOWN').toString().toUpperCase();
-            final hint = (s['hint'] ?? '').toString();
-
-            String statusMessage;
-            if (paper == 'OK') {
-              statusMessage = 'OK (Printer siap)';
-            } else if (paper == 'OFFLINE') {
-              statusMessage = 'OFFLINE (Printer tidak terhubung)';
-            } else if (paper == 'PAPER_OUT') {
-              statusMessage = 'PAPER_OUT (Kertas habis)';
-            } else if (paper == 'PAUSED') {
-              statusMessage = 'PAUSED (Printer pause)';
-            } else if (paper == 'ERROR') {
-              statusMessage = 'ERROR (Ada masalah printer)';
-            } else {
-              statusMessage = 'Status: $paper';
-            }
-
-            _showSnack(
-              'Status Printer',
-              '$statusMessage${hint.isNotEmpty ? "\n$hint" : ""}',
-              ContentType.help,
-            );
-          }
-
-          if (state is PrinterTested) {
-            _showSnack(
-              'Test Berhasil',
-              (state.result['message'] ?? 'OK').toString(),
-              ContentType.success,
-            );
-          }
-
-          if (state is BluetoothDevicesScanned) {
-            setState(() {
-              _bluetoothDevices = state.devices
-                  .whereType<fbp.BluetoothDevice>()
-                  .toList();
-            });
-          }
-        },
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                pad,
-                isMobile ? 16 : 20,
-                pad,
-                isMobile ? 24 : 28,
+    return BlocBuilder<print_node.PrintBloc, print_node.PrintState>(
+      builder: (context, printState) {
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Printer'),
+            actions: [
+              IconButton(
+                tooltip: 'Refresh agents',
+                onPressed: printState.loadingAgents
+                    ? null
+                    : () => _refreshAgents(context),
+                icon: const Icon(Icons.wifi_tethering),
               ),
+              IconButton(
+                tooltip: 'Refresh printer',
+                onPressed: printState.loadingPrinters
+                    ? null
+                    : () => _refreshPrinters(context),
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: SingleChildScrollView(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Pengaturan',
-                    style: GoogleFonts.poppins(
-                      fontSize: isMobile ? 22 : (isTablet ? 24 : 26),
-                      fontWeight: FontWeight.bold,
+                  // ===== SISTEM BARU: Print API (https://print.itmsmartsafety.biz.id) =====
+                  Card(
+                    color: Colors.blue.shade50,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Printer',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const PrintNodeSection(),
+                          const SizedBox(height: 12),
+                          // ===== Tombol Simpan dan Test Print =====
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              icon: const Icon(Icons.save),
+                              label: const Text('Simpan Printer'),
+                              onPressed: printState.selectedPrinterKey == null
+                                  ? null
+                                  : () async {
+                                      try {
+                                        await _saveSelectedPrinter();
+                                        if (!mounted) return;
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              '✅ Printer berhasil disimpan',
+                                            ),
+                                            backgroundColor: Colors.green,
+                                          ),
+                                        );
+                                      } catch (e) {
+                                        if (!mounted) return;
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text('❌ Gagal simpan: $e'),
+                                            backgroundColor: Colors.red,
+                                          ),
+                                        );
+                                      }
+                                    },
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  SizedBox(height: gap),
-                  Text(
-                    'Pengaturan Printer',
-                    style: GoogleFonts.poppins(
-                      fontSize: isMobile ? 16 : 18,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  SizedBox(height: isMobile ? 10 : 12),
-                  Divider(height: isMobile ? 16 : 22),
-                  SegmentedButton<PrinterType>(
-                    segments: const [
-                      ButtonSegment(
-                        value: PrinterType.usb,
-                        label: Text('Printer USB'),
-                        icon: Icon(Icons.usb),
-                      ),
-                      ButtonSegment(
-                        value: PrinterType.bluetooth,
-                        label: Text('Printer Bluetooth'),
-                        icon: Icon(Icons.bluetooth),
-                      ),
-                    ],
-                    selected: {_selectedPrinterType},
-                    onSelectionChanged: (s) {
-                      setState(() => _selectedPrinterType = s.first);
-                      _savePrinterConfig();
-                    },
-                  ),
-                  SizedBox(height: gapLg),
-                  if (_selectedPrinterType == PrinterType.usb)
-                    _buildUsbSettings(
-                      isMobile: isMobile,
-                      sizes: sizes,
-                      theme: theme,
-                      cs: cs,
-                    )
-                  else
-                    _buildBluetoothSettings(isMobile: isMobile, sizes: sizes),
                 ],
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
-  }
-
-  // =========================
-  // USB SETTINGS
-  // =========================
-  Widget _buildUsbSettings({
-    required bool isMobile,
-    required AppSizes sizes,
-    required ThemeData theme,
-    required ColorScheme cs,
-  }) {
-    final double gap = sizes.gapMd;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (kIsWeb)
-          Container(
-            padding: EdgeInsets.all(sizes.cardPadding),
-            decoration: BoxDecoration(
-              color: Colors.orange.shade50,
-              borderRadius: BorderRadius.circular(sizes.radius),
-              border: Border.all(color: Colors.orange.shade200),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline, color: Colors.orange.shade700),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Kamu sedang membuka Web. Scan di halaman ini mengambil data dari SERVER. '
-                    'Kalau server bukan Windows / tidak terhubung printer, hasilnya bisa kosong.',
-                    style: GoogleFonts.poppins(
-                      fontSize: sizes.body,
-                      color: Colors.orange.shade700,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        SizedBox(height: gap),
-        Container(
-          padding: EdgeInsets.all(sizes.cardPadding),
-          decoration: BoxDecoration(
-            color: Colors.blue.shade50,
-            borderRadius: BorderRadius.circular(sizes.radius),
-            border: Border.all(color: Colors.blue.shade200),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.info_outline, color: Colors.blue.shade700),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Status USB: $_usbStatus',
-                  style: GoogleFonts.poppins(
-                    fontSize: sizes.body,
-                    color: Colors.blue.shade700,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        SizedBox(height: gap),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            ElevatedButton.icon(
-              icon: _busyScanUsb
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.usb),
-              label: Text(_busyScanUsb ? 'Scanning...' : 'Scan USB Printers'),
-              onPressed: (_busyScanUsb || _busyScanBackend)
-                  ? null
-                  : _startScanUsb,
-            ),
-            ElevatedButton.icon(
-              icon: _busyScanBackend
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.search),
-              label: Text(
-                _busyScanBackend ? 'Scanning...' : 'Scan Backend Printers',
-              ),
-              onPressed: (_busyScanBackend || _busyScanUsb)
-                  ? null
-                  : _startScanBackend,
-            ),
-          ],
-        ),
-        SizedBox(height: gap),
-        if (_usbPrinters.isNotEmpty) ...[
-          _buildUsbPrintersList(isMobile: isMobile, sizes: sizes),
-          SizedBox(height: gap),
-        ],
-        if (_backendPrinters.isNotEmpty) ...[
-          _buildBackendPrintersList(isMobile: isMobile, sizes: sizes),
-          SizedBox(height: gap),
-        ],
-        if (_selectedPrinter != null)
-          _buildSelectedPrinterCard(isMobile: isMobile, sizes: sizes),
-      ],
-    );
-  }
-
-  Widget _badgeRegistered(AppSizes sizes) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.green.shade50,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.green.shade200),
-      ),
-      child: Text(
-        'Sudah masuk',
-        style: GoogleFonts.poppins(
-          fontSize: sizes.caption,
-          color: Colors.green.shade700,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUsbPrintersList({
-    required bool isMobile,
-    required AppSizes sizes,
-  }) {
-    final double maxH = isMobile ? 220 : 280;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'USB Printers (Scan Result):',
-          style: GoogleFonts.poppins(
-            fontSize: sizes.body,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          constraints: BoxConstraints(maxHeight: maxH),
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: _usbPrinters.length,
-            itemBuilder: (_, i) {
-              final printer = _usbPrinters[i];
-              final isSelected = _selectedPrinter?['name'] == printer['name'];
-
-              final isRegistered = printer['registered'] == true;
-              final apiKey = (printer['api_key'] ?? '').toString().trim();
-              final deviceId = _toIntOrNull(
-                printer['device_id'] ??
-                    (printer['device'] is Map
-                        ? (printer['device']['id'])
-                        : null),
-              );
-
-              return Card(
-                child: ListTile(
-                  title: Row(
-                    children: [
-                      Expanded(
-                        child: Text((printer['name'] ?? '-').toString()),
-                      ),
-                      if (isRegistered) _badgeRegistered(sizes),
-                    ],
-                  ),
-                  subtitle: Text(
-                    isRegistered
-                        ? 'Registered • ${apiKey.isNotEmpty ? apiKey : '-'}${deviceId != null ? ' • ID: $deviceId' : ''}'
-                        : 'Type: ${(printer['type'] ?? '-')} | VID: ${(printer['vendor_id'] ?? '-')} | PID: ${(printer['product_id'] ?? '-')}',
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ElevatedButton(
-                        onPressed: () => _selectAndFillPrinter(printer),
-                        child: Text(isRegistered ? 'Pakai' : 'Select'),
-                      ),
-                      if (isSelected) ...[
-                        const SizedBox(width: 8),
-                        const Icon(Icons.check_circle, color: Colors.green),
-                      ],
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBackendPrintersList({
-    required bool isMobile,
-    required AppSizes sizes,
-  }) {
-    final double maxH = isMobile ? 220 : 280;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Printer (Scan Result):',
-          style: GoogleFonts.poppins(
-            fontSize: sizes.body,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          constraints: BoxConstraints(maxHeight: maxH),
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: _backendPrinters.length,
-            itemBuilder: (_, i) {
-              final printer = _backendPrinters[i];
-              final isSelected = _selectedPrinter?['name'] == printer['name'];
-
-              final isRegistered = printer['registered'] == true;
-              final apiKey = (printer['api_key'] ?? '').toString().trim();
-              final deviceId = _toIntOrNull(
-                printer['device_id'] ??
-                    (printer['device'] is Map
-                        ? (printer['device']['id'])
-                        : null),
-              );
-
-              return Card(
-                child: ListTile(
-                  title: Row(
-                    children: [
-                      Expanded(
-                        child: Text((printer['name'] ?? '-').toString()),
-                      ),
-                      if (isRegistered) _badgeRegistered(sizes),
-                    ],
-                  ),
-                  subtitle: Text(
-                    isRegistered
-                        ? 'Registered • ${apiKey.isNotEmpty ? apiKey : '-'}${deviceId != null ? ' • ID: $deviceId' : ''}'
-                        : 'Type: ${(printer['type'] ?? '-')} | Status: ${(printer['status'] ?? '-')}',
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ElevatedButton(
-                        onPressed: () => _selectAndFillPrinter(printer),
-                        child: Text(isRegistered ? 'Pakai' : 'Select'),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed:
-                            (isRegistered || _busyRegister || _busyResolve)
-                            ? null
-                            : () {
-                                final apiKeyFromScan =
-                                    (printer['api_key'] ?? '')
-                                        .toString()
-                                        .trim();
-                                final apiKeySaved = _apiKeyController.text
-                                    .trim();
-
-                                final apiKeyUse = apiKeyFromScan.isNotEmpty
-                                    ? apiKeyFromScan
-                                    : apiKeySaved;
-
-                                if (apiKeyUse.isEmpty) {
-                                  _showSnack(
-                                    'API Key tidak tersedia',
-                                    'API Key tidak ditemukan. Pastikan device sudah dibuat/diisi API Key dari menu Device Management.',
-                                    ContentType.failure,
-                                  );
-                                  return;
-                                }
-
-                                _apiKeyController.text = apiKeyUse
-                                    .toUpperCase();
-                                _savePrinterConfig();
-
-                                final data = <String, dynamic>{
-                                  ...printer,
-                                  'api_key': apiKeyUse.toUpperCase(),
-                                  if (_selectedLocationId != null)
-                                    'location_id': _selectedLocationId,
-                                };
-
-                                _printerBloc.add(
-                                  RegisterPrinter(
-                                    printerData: data,
-                                    locationId: _selectedLocationId,
-                                  ),
-                                );
-                              },
-                        child: Text(
-                          _busyRegister
-                              ? '...'
-                              : (isRegistered ? 'Sudah' : 'Register'),
-                        ),
-                      ),
-                      if (isSelected) ...[
-                        const SizedBox(width: 8),
-                        const Icon(Icons.check_circle, color: Colors.green),
-                      ],
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSelectedPrinterCard({
-    required bool isMobile,
-    required AppSizes sizes,
-  }) {
-    final p = _selectedPrinter!;
-    final type = (p['type'] ?? '').toString();
-    final deviceId = _toIntOrNull(p['device_id'] ?? p['id']);
-
-    return Container(
-      padding: EdgeInsets.all(sizes.cardPadding),
-      decoration: BoxDecoration(
-        color: Colors.blue.shade50,
-        borderRadius: BorderRadius.circular(sizes.radius),
-        border: Border.all(color: Colors.blue.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Printer Terpilih: ${(p['name'] ?? '-')}',
-            style: GoogleFonts.poppins(
-              fontSize: sizes.body,
-              fontWeight: FontWeight.w700,
-              color: Colors.blue.shade800,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Type: $type | Status: ${(p['status'] ?? 'Unknown')}',
-            style: GoogleFonts.poppins(
-              fontSize: sizes.caption,
-              color: Colors.blue.shade700,
-            ),
-          ),
-          if (deviceId != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Device ID: $deviceId',
-              style: GoogleFonts.poppins(
-                fontSize: sizes.caption,
-                color: Colors.blue.shade700,
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          if (deviceId != null) ...[
-            PrinterStatusWidget(deviceId: deviceId),
-            const SizedBox(height: 12),
-          ],
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              ElevatedButton.icon(
-                icon: _busyTest
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.print),
-                label: Text(_busyTest ? 'Testing...' : 'Test Printer'),
-                onPressed: _busyTest
-                    ? null
-                    : () => _printerBloc.add(TestPrinter(printer: p)),
-              ),
-              OutlinedButton.icon(
-                icon: _busyStatus
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.receipt_long),
-                label: Text(_busyStatus ? 'Loading...' : 'Cek Status Printer'),
-                onPressed: _busyStatus
-                    ? null
-                    : () {
-                        final id = _toIntOrNull(p['device_id'] ?? p['id']);
-                        if (id == null) {
-                          final apiKey = _apiKeyController.text.trim();
-                          if (apiKey.isNotEmpty) {
-                            _printerBloc.add(
-                              ResolvePrinterDeviceId(apiKey: apiKey),
-                            );
-                            _showSnack(
-                              'Sync Device',
-                              'Mencari device dari api_key...',
-                              ContentType.help,
-                            );
-                            return;
-                          }
-                          _showSnack(
-                            'Belum Terdaftar',
-                            'Register dulu agar bisa cek status',
-                            ContentType.warning,
-                          );
-                          return;
-                        }
-                        _printerBloc.add(FetchPrinterStatus(deviceId: id));
-                      },
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // =========================
-  // BLUETOOTH SETTINGS
-  // =========================
-  Widget _buildBluetoothSettings({
-    required bool isMobile,
-    required AppSizes sizes,
-  }) {
-    final isMobilePlatform = _isMobilePlatform();
-
-    if (!isMobilePlatform) {
-      return Container(
-        padding: EdgeInsets.all(sizes.cardPadding),
-        decoration: BoxDecoration(
-          color: Colors.blue.shade50,
-          borderRadius: BorderRadius.circular(sizes.radius),
-          border: Border.all(color: Colors.blue.shade200),
-        ),
-        child: Text(
-          'Bluetooth printing hanya tersedia di Android/iOS. Untuk desktop/web, gunakan USB/Backend.',
-          style: GoogleFonts.poppins(
-            fontSize: sizes.body,
-            color: Colors.blue.shade700,
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ElevatedButton.icon(
-          icon: _isScanning
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.bluetooth_searching),
-          label: Text(_isScanning ? 'Scanning...' : 'Scan Perangkat Bluetooth'),
-          onPressed: () {
-            setState(() => _isScanning = true);
-            _printerBloc.add(const ScanBluetoothDevices());
-          },
-        ),
-        const SizedBox(height: 12),
-        if (_bluetoothDevices.isNotEmpty)
-          ..._bluetoothDevices.map(
-            (d) => ListTile(
-              title: Text(
-                d.platformName.isNotEmpty ? d.platformName : 'Unknown Device',
-              ),
-              subtitle: Text(d.remoteId.toString()),
-              onTap: () => _connectToDevice(d),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Future<void> _connectToDevice(fbp.BluetoothDevice device) async {
-    try {
-      await device.connect(timeout: const Duration(seconds: 10));
-      setState(() => _isScanning = false);
-      _showSnack(
-        'Terhubung',
-        'Connected to ${device.platformName}',
-        ContentType.success,
-      );
-    } catch (e) {
-      setState(() => _isScanning = false);
-      _showSnack('Gagal Terhubung', e.toString(), ContentType.failure);
-    }
   }
 }

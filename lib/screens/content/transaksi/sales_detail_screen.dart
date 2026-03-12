@@ -1,46 +1,44 @@
 // lib/screens/content/transaksi/sales_detail_screen.dart
-// ignore_for_file: deprecated_member_use
 
-import 'dart:io';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cross_file/cross_file.dart'; // ✅ safe import for XFile
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_state.dart';
+import 'package:http/http.dart' as http; // ✅ For PrintNode API
+import 'package:funderland_indonesia/bloc/print/print_bloc.dart' as print_node;
+import 'package:funderland_indonesia/bloc/print/print_event.dart' as print_node;
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
 import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
+import 'package:funderland_indonesia/models/print_request.dart';
 import 'package:funderland_indonesia/repositories/customer_auth_repository.dart';
+import 'package:funderland_indonesia/screens/content/pengaturan_content.dart';
+import 'package:funderland_indonesia/screens/content/transaksi/widgets/receipt.dart';
+import 'package:funderland_indonesia/services/ticketPrintAPI.dart';
+import 'package:funderland_indonesia/utils/datetime_wib.dart' as wib;
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart' as path_provider;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
-
-// ==========================
-// WIB HELPERS (konsisten)
-// ==========================
-DateTime toWib(DateTime dt) {
-  if (dt.isUtc) {
-    return dt.toLocal().toWibAssumeLocal();
-  }
-  return dt.toWibAssumeLocal();
-}
-
-extension _WibExt on DateTime {
-  DateTime toWibAssumeLocal() {
-    final utc = isUtc ? this : toUtc();
-    return utc.add(const Duration(hours: 7));
-  }
-}
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SalesDetailScreen extends StatefulWidget {
   final String salesId;
@@ -52,14 +50,57 @@ class SalesDetailScreen extends StatefulWidget {
 }
 
 class _SalesDetailScreenState extends State<SalesDetailScreen> {
+  // Lebih stabil untuk sharePositionOrigin
+  final GlobalKey _scaffoldKey = GlobalKey();
+
+  bool _isStaffLogin = false;
+
+  // =========================================================
+  // ✅ LOCATION ID EXTRACTOR (FIX "Location belum terdeteksi")
+  // =========================================================
+  // Pakai dynamic supaya gak error compile walau field beda-beda di model.
+  int _extractLocationIdFrom(dynamic obj) {
+    try {
+      final d = obj as dynamic;
+      final v = d.locationId ?? d.location_id ?? d.currentLocationId ?? 0;
+      if (v is int) return v;
+      return int.tryParse(v.toString()) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  int _extractLocationIdFromSaleEvent(dynamic saleEvent) {
+    try {
+      final d = saleEvent as dynamic;
+      final v = d.locationId ?? d.location_id ?? 0;
+      if (v is int) return v;
+      return int.tryParse(v.toString()) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  int _effectiveLocationId({
+    required int fromTx,
+    required int fromSaleEvent,
+    required int fromAuth,
+  }) {
+    if (fromTx > 0) return fromTx;
+    if (fromSaleEvent > 0) return fromSaleEvent;
+    return fromAuth;
+  }
+
   // =========================
-  // STATUS HELPERS
+  // STATUS HELPERS (CONSISTENT)
   // =========================
   bool _isPaid(String status) {
     final s = status.toLowerCase().trim();
     return s.contains('lunas') ||
         s.contains('paid') ||
-        s.contains('sudah bayar');
+        s.contains('sudah bayar') ||
+        s.contains('settlement') ||
+        s.contains('success');
   }
 
   bool _isPending(String status) {
@@ -72,7 +113,235 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
 
   bool _isFailed(String status) {
     final s = status.toLowerCase().trim();
-    return s.contains('failed') || s.contains('gagal') || s.contains('error');
+    return s.contains('failed') ||
+        s.contains('gagal') ||
+        s.contains('error') ||
+        s.contains('deny') ||
+        s.contains('expired') ||
+        s.contains('cancel');
+  }
+
+  bool _hasPhone(String? v) {
+    final s = (v ?? '').trim();
+    if (s.isEmpty) return false;
+
+    // buang selain angka
+    final digits = s.replaceAll(RegExp(r'[^0-9]'), '');
+
+    // minimal 8 digit biar tidak "0" / "62" doang
+    return digits.length >= 8;
+  }
+
+  int _safeTicketLineTotal({
+    required int qty,
+    required int ticketPrice,
+    required int compQty,
+    required int companionPrice,
+    required int apiTotal, // d.total dari backend
+  }) {
+    final expected = (qty * ticketPrice) + (compQty * companionPrice);
+
+    // ✅ kalau backend total valid, pakai
+    if (apiTotal > 0 && apiTotal == expected) return apiTotal;
+
+    // ✅ kalau backend total gak match (kasus data lama / bug), fallback ke expected
+    return expected;
+  }
+
+  // ✅ Fixed: Don't fall back to user phone as it might be the cashier's phone
+  // Only return customer phone or empty string if it looks valid
+  String _safeCustomerPhone(String? phone) {
+    final p = (phone ?? '').trim();
+    if (p.isEmpty) return '';
+    final digits = p.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 8) return '';
+    return p;
+  }
+
+  bool _isCashMethod(String? method) {
+    final s = (method ?? '').toLowerCase();
+    return s.contains('cash') || s.contains('tunai');
+  }
+
+  bool _isBookingMidtrans({
+    required String? orderId,
+    required dynamic id,
+    required String? paymentMethod,
+  }) {
+    final oid = (orderId ?? '').toString().trim().toUpperCase();
+    final pid = (id ?? '').toString().trim().toLowerCase();
+    final pm = (paymentMethod ?? '').toString().trim().toUpperCase();
+
+    // booking identifier
+    final isBookingId =
+        oid.startsWith('FN-ORDER-') || pid.startsWith('booking-');
+    if (!isBookingId) return false;
+
+    // EXCLUDE POS / CASH / EDC
+    final isPosLike =
+        pm == 'TUNAI' ||
+        pm == 'CASH' ||
+        pm == 'NON-TUNAI' ||
+        pm == 'NON TUNAI' ||
+        pm.contains('EDC') ||
+        pm.contains('DEBIT') ||
+        pm.contains('KARTU');
+    if (isPosLike) return false;
+
+    // MIDTRANS channels
+    final isMidtransChannel =
+        pm.contains('QRIS') ||
+        pm.contains('GOPAY') ||
+        pm.contains('GO-PAY') ||
+        pm.contains('CREDIT') ||
+        pm.contains('CARD') ||
+        pm.contains('VA') ||
+        pm.contains('VIRTUAL') ||
+        pm.contains('BANK') ||
+        pm.contains('TRANSFER') ||
+        pm.contains('SHOPEE') ||
+        pm.contains('DANA') ||
+        pm.contains('OVO') ||
+        pm.contains('LINKAJA') ||
+        pm.contains('ALFAMART') ||
+        pm.contains('INDOMARET') ||
+        pm.contains('MIDTRANS') ||
+        pm.contains('SNAP');
+
+    return isMidtransChannel;
+  }
+
+  /// ✅ Untuk booking: gunakan bookingDate (tanggal kunjungan) agar harga WEEKDAY/WEEKEND tepat.
+  /// Fallback ke transactionDate kalau bookingDate tidak tersedia.
+  DateTime _effectiveTxDate({
+    DateTime? bookingDate,
+    required DateTime transactionDate,
+  }) {
+    return bookingDate ?? transactionDate;
+  }
+
+  bool _isWeekendBy(DateTime date) {
+    final d = wib.toWib(date);
+    return d.weekday == DateTime.saturday || d.weekday == DateTime.sunday;
+  }
+
+  int _fallbackTicketPrice({
+    required DateTime effectiveDate,
+    required dynamic saleEvent,
+  }) {
+    // Priority 1: explicit dayType dari saleEvent (kalau backend set)
+    final dayType = (saleEvent?.dayType ?? '').toString().toLowerCase().trim();
+    final weekendPrice = saleEvent?.weekendPrice ?? 0;
+    final weekdayPrice = saleEvent?.price ?? 0;
+
+    if (dayType == 'weekend' && weekendPrice > 0) return weekendPrice;
+    if (dayType == 'weekday' && weekdayPrice > 0) return weekdayPrice;
+
+    // Priority 2: gunakan effectiveDate (booking date)
+    final isW = _isWeekendBy(effectiveDate);
+    if (isW && weekendPrice > 0) return weekendPrice;
+
+    // Default
+    return weekdayPrice > 0 ? weekdayPrice : weekendPrice;
+  }
+
+  // ✅ Unified cashier display (customer + staff)
+  String _displayCashier({
+    required String? cashierName,
+    required String? checkinCashierName,
+    required String? paymentMethod,
+    required String? orderId,
+    required dynamic id,
+  }) {
+    String normalize(String v) {
+      final s = v.trim();
+      if (s.isEmpty) return '';
+      final lc = s.toLowerCase();
+      if (lc == 'null' || lc == '-') return '';
+      if (lc == 'system/auto' || lc == 'system' || lc.startsWith('system/')) {
+        return 'System';
+      }
+      final isShiftLabel =
+          lc == 'kasir malam' ||
+          lc == 'kasir siang' ||
+          lc == 'kasir pagi' ||
+          lc.startsWith('kasir ');
+      if (isShiftLabel) return '';
+      return s;
+    }
+
+    // ✅ booking midtrans => Biantika
+    if (_isBookingMidtrans(
+      orderId: orderId,
+      id: id,
+      paymentMethod: paymentMethod,
+    )) {
+      return 'Biantika';
+    }
+
+    final cashier = normalize(cashierName ?? '');
+    if (cashier.isNotEmpty) return cashier;
+
+    final scan = normalize(checkinCashierName ?? '');
+    if (scan.isNotEmpty) return scan;
+
+    return '-';
+  }
+
+  Future<void> _ensureBackendPrinterActiveOrOpenSettings({
+    required int locationId,
+  }) async {
+    final dio = context.read<Dio>();
+    final auth = context.read<AuthBloc>().state;
+    if (auth is AuthAuthenticated) {
+      dio.options.headers['Authorization'] = 'Bearer ${auth.token}';
+    }
+
+    final res = await dio.get(
+      '/api/v1/printing/selected/status',
+      queryParameters: {'location_id': locationId},
+    );
+
+    final data = (res.data is Map) ? res.data['data'] : null;
+    final st = (data is Map)
+        ? Map<String, dynamic>.from(data)
+        : <String, dynamic>{};
+
+    final requiresReselect = st['requires_reselect'] == true;
+    if (!requiresReselect) return;
+
+    final reason = (st['reason'] ?? '').toString();
+
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Printer tidak aktif'),
+        content: Text(
+          'Printer tidak aktif / tidak terhubung.\n\nAlasan: $reason\n\nSilakan pilih ulang printer di Pengaturan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Tutup'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PengaturanContent(locationId: locationId),
+                ),
+              );
+            },
+            child: const Text('Ke Pengaturan'),
+          ),
+        ],
+      ),
+    );
+
+    throw StateError('PRINTER_RESELECT_REQUIRED');
   }
 
   // =========================
@@ -81,6 +350,90 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   bool _isDesktopLike(BuildContext context) {
     final device = ResponsiveHelper.deviceSize(context);
     return device == DeviceSize.desktop || device == DeviceSize.tablet;
+  }
+
+  // =========================
+  // QR NORMALIZER (UUID ONLY)
+  // =========================
+  static final RegExp _uuidRegex = RegExp(
+    r'([0-9a-fA-F]{8}-'
+    r'[0-9a-fA-F]{4}-'
+    r'[0-9a-fA-F]{4}-'
+    r'[0-9a-fA-F]{4}-'
+    r'[0-9a-fA-F]{12})',
+  );
+
+  // ✅ FIX: benar-benar UUID only (kalau tidak ada UUID => kosong)
+  String _uuidOnly(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return '';
+    final m = _uuidRegex.firstMatch(s);
+    return (m != null) ? (m.group(1) ?? '') : '';
+  }
+
+  bool _sendingWa = false;
+  bool _printing = false;
+
+  // ✅ Print button for cash transactions
+  Widget _printButton({
+    required VoidCallback? onPressed,
+    String text = 'Cetak Struk',
+  }) {
+    return ElevatedButton.icon(
+      onPressed: _printing ? null : onPressed,
+      icon: _printing
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.print),
+      label: Text(_printing ? 'Membuka...' : text),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Colors.blue,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        elevation: 0,
+      ),
+    );
+  }
+
+  // Keep WhatsApp button for non-cash transactions
+  Widget _waButton({
+    required VoidCallback? onPressed,
+    String text = 'Kirim WhatsApp',
+  }) {
+    return ElevatedButton.icon(
+      onPressed: _sendingWa ? null : onPressed,
+      icon: _sendingWa
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(FontAwesomeIcons.whatsapp),
+      label: Text(_sendingWa ? 'Mengirim...' : text),
+      style: ButtonStyle(
+        elevation: const MaterialStatePropertyAll(0),
+        padding: const MaterialStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        ),
+        shape: MaterialStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        ),
+        foregroundColor: MaterialStateProperty.resolveWith((states) {
+          if (states.contains(MaterialState.disabled)) return Colors.white70;
+          return Colors.white;
+        }),
+        backgroundColor: MaterialStateProperty.resolveWith((states) {
+          if (states.contains(MaterialState.disabled)) {
+            return Colors.grey.shade400;
+          }
+          return const Color(0xFF25D366);
+        }),
+      ),
+    );
   }
 
   // =========================
@@ -94,31 +447,243 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
 
   final DateFormat _dateFmt = DateFormat('d MMMM yyyy, HH:mm', 'id_ID');
 
+  // ✅ Safe phone - check from customer transaction first
+  String _getSafePhoneFromCustomer(CustomerTransaction tx) {
+    // Priority: customerPhone field from API (not user phone)
+    final p = (tx.customerPhone ?? '').trim();
+    if (p.isEmpty) return '';
+
+    // Validate digits
+    final digits = p.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 8) return '';
+
+    return p;
+  }
+
+  // ✅ Safe customer name - only show if phone exists
+  String _getSafeNameFromCustomer(CustomerTransaction tx) {
+    final phone = _getSafePhoneFromCustomer(tx);
+    if (phone.isEmpty) return '-';
+
+    final name = (tx.displayCustomerName ?? '').trim();
+    final lc = name.toLowerCase();
+    if (name.isEmpty || name == '-' || lc == 'null') return 'Customer';
+    return name;
+  }
+
+  // ✅ Safe phone for Transaction (staff view) - ONLY show if explicitly set by customer
+  String _getSafePhoneFromStaff(Transaction tx) {
+    final p = (tx.customerPhone ?? '').trim();
+    if (p.isEmpty) return '';
+
+    final digits = p.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 8) return '';
+
+    return p;
+  }
+
+  // ✅ Safe customer name for Transaction (staff view) - '-' if no phone
+  String _getSafeNameFromStaff(Transaction tx) {
+    final phone = _getSafePhoneFromStaff(tx);
+    if (phone.isEmpty) return '-';
+
+    final name = (tx.customerName ?? '').trim();
+    final lc = name.toLowerCase();
+    if (name.isEmpty || name == '-' || lc == 'null') return 'Customer';
+    return name;
+  }
+
+  // ============================================================
+  // ✅ Load printer from SharedPreferences
+  // ============================================================
+  Future<Map<String, String>?> _getSavedPrinter() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('selected_printer');
+      if (saved != null && saved.isNotEmpty) {
+        final data = jsonDecode(saved);
+        return {
+          'agent_id': data['agent_id'] as String? ?? '',
+          'printer_key': data['printer_key'] as String? ?? '',
+          'printer_name': data['printer_name'] as String? ?? '',
+        };
+      }
+    } catch (e) {
+      debugPrint('[PRINT] Error loading saved printer: $e');
+    }
+    return null;
+  }
+
+  // ============================================================
+  // ✅ Print QR using PrintNode API (direct HTTP call)
+  // Auto-detects agent by IP address - no manual selection needed
+  // ============================================================
+  // PrintNode API Constants
+  static const String _printApiBase = 'https://print.itmsmartsafety.biz.id';
+  static const String _printApiKey =
+      'pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0';
+
+  // Get current agent info from API (auto-detected by IP)
+  Future<String?> _getCurrentAgentName() async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$_printApiBase/api/agent/me'),
+            headers: {'Accept': 'application/json'},
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['name'] as String?;
+      }
+    } catch (e) {
+      debugPrint('[PRINT] Error getting agent: $e');
+    }
+    return null;
+  }
+
+  Future<void> _printWithPrintNode({
+    required String orderId,
+    required String eventName,
+    required List<CustomerTicket> tickets,
+    required String customerName,
+    int locationId = 0,
+    CustomerSaleEvent? saleEvent,
+    int copies = 1,
+  }) async {
+    // Get current agent (auto-detected by IP)
+    final agentName = await _getCurrentAgentName();
+
+    if (agentName == null || agentName.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '❌ Agent printer tidak terdeteksi. Pastikan PrintBridgeAgent sudah terinstall dan berjalan.',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    debugPrint('[PRINT] Using agent: $agentName');
+
+    // Get valid tickets (with QR code)
+    final validTickets = tickets
+        .where((t) => t.qrCodeSafe.trim().isNotEmpty)
+        .toList();
+
+    if (validTickets.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('⚠️ Tiket tidak memiliki QR code untuk dicetak.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    // ✅ BATCH PRINTING: Build items array with all QR codes
+    final List<Map<String, dynamic>> items = [];
+    for (final ticket in validTickets) {
+      final cleanQrCode = ticket.qrCodeSafe
+          .replaceAll('(', '')
+          .replaceAll(')', '');
+      items.add({'qr_code': '($cleanQrCode)'});
+    }
+
+    // Format order time
+    final orderTime = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
+
+    // ✅ Send BATCH request (1 request for all tickets)
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_printApiBase/api/jobs/multi'),
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'X-API-Key': _printApiKey,
+            },
+            body: jsonEncode({
+              'paper': 'thermal_80mm',
+              'event_name': eventName,
+              'order_time': orderTime,
+              'items': items,
+              'copies': copies,
+              'options': {
+                'page_break_between_items': true,
+                'continuous_print': false,
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '✅ Print ${validTickets.length} QR dikirim ke printer default ($agentName)',
+            ),
+            backgroundColor: Colors.green,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Gagal print QR: ${response.statusCode}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('[PRINT] Error: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ Error printing: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
 
-    // Staff detail selalu jalan
+    // ✅ staff detail selalu load
     context.read<SalesHistoryBloc>().add(
       LoadSalesDetail(salesId: widget.salesId),
     );
 
-    // Customer detail hanya kalau ada token customer
+    // ✅ detect staff login
+    try {
+      final st = context.read<AuthBloc>().state;
+      _isStaffLogin = st is AuthAuthenticated;
+    } catch (_) {}
+
+    // ✅ kalau staff login, STOP di sini (jangan load customer view)
+    if (_isStaffLogin) return;
+
+    // ✅ baru boleh load customer detail kalau bukan staff
+    final customerRepo = context.read<CustomerAuthRepository>();
+    final customerBloc = context.read<CustomerSalesHistoryBloc>();
+
     Future.microtask(() async {
       try {
-        final repo = context.read<CustomerAuthRepository>();
-        final token = await repo.getCustomerToken();
-
+        final token = await customerRepo.getCustomerToken();
         if (!mounted) return;
 
         if (token != null && token.trim().isNotEmpty) {
-          context.read<CustomerSalesHistoryBloc>().add(
-            LoadCustomerSalesDetail(salesId: widget.salesId),
-          );
+          customerBloc.add(LoadCustomerSalesDetail(salesId: widget.salesId));
         }
-      } catch (_) {
-        // ignore
-      }
+      } catch (_) {}
     });
   }
 
@@ -127,6 +692,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     final isDesktop = _isDesktopLike(context);
 
     return Scaffold(
+      key: _scaffoldKey,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
@@ -157,7 +723,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
               }
 
               if (state is CustomerSalesHistoryError) {
-                // suppress error customer kalau staff sudah sukses
                 final staffState = context.read<SalesHistoryBloc>().state;
                 if (staffState is SalesDetailLoaded) return;
 
@@ -229,12 +794,68 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
 
     final tickets = tx.allTickets;
     final status = tx.paymentStatus;
-    final total = tx.grandTotal;
+    final int total = tx.grandTotal ?? 0;
 
     final d0 = tx.details.isNotEmpty ? tx.details.first : null;
     final se = d0?.saleEvent;
 
-    final canShareQr = tickets.any((t) => t.qrCode.trim().isNotEmpty);
+    final eventName = tx.eventName;
+
+    final isCash = _isCashMethod(tx.paymentMethod);
+    final hasPhone = _hasPhone(tx.phoneNumber);
+    final paid = _isPaid(status);
+
+    final canShareQr = tickets.any(
+      (t) => _uuidOnly(t.qrCodeSafe).trim().isNotEmpty,
+    );
+
+    final oid = (tx.orderId ?? tx.id).toString().trim();
+
+    final effectiveDate = _effectiveTxDate(
+      bookingDate: tx.bookingDate,
+      transactionDate: tx.transactionDate,
+    );
+
+    final int totalTicketRp = tx.details.fold<int>(0, (sum, d) {
+      int ticketPrice = d.priceAtTransaction;
+      if (ticketPrice <= 0) {
+        ticketPrice = _fallbackTicketPrice(
+          effectiveDate: effectiveDate,
+          saleEvent: d.saleEvent,
+        );
+      }
+
+      int companionPrice = d.companionPriceAtTransaction ?? 0;
+      if (companionPrice <= 0) {
+        companionPrice = ticketPrice;
+      }
+
+      final lineTotal = _safeTicketLineTotal(
+        qty: d.qty,
+        ticketPrice: ticketPrice,
+        compQty: d.companionQty,
+        companionPrice: companionPrice,
+        apiTotal: d.total,
+      );
+
+      return sum + lineTotal;
+    });
+
+    final phone = _safeCustomerPhone(tx.phoneNumber);
+
+    // ✅ FIX locationId: ambil dari tx/saleEvent dulu, fallback auth
+    final auth = context.read<AuthBloc>().state;
+    final authLoc = (auth is AuthAuthenticated)
+        ? (auth.user.currentLocationId ?? 0)
+        : 0;
+
+    final txLoc = _extractLocationIdFrom(tx);
+    final seLoc = _extractLocationIdFromSaleEvent(se);
+    final locId = _effectiveLocationId(
+      fromTx: txLoc,
+      fromSaleEvent: seLoc,
+      fromAuth: authLoc,
+    );
 
     return _baseScaffold(
       context,
@@ -246,11 +867,17 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           _cardHeaderInfo(
             context,
             isDesktop: isDesktop,
-            orderId: (tx.orderId ?? tx.id).toString(),
-            transactionDateText: _dateFmt.format(toWib(tx.transactionDate)),
-            customerName: tx.displayCustomerName,
-            customerPhone: tx.phoneNumber,
-            cashierName: tx.displayCashierName,
+            orderId: oid,
+            transactionDateText: _dateFmt.format(wib.toWib(tx.transactionDate)),
+            customerName: _getSafeNameFromCustomer(tx),
+            customerPhone: phone,
+            cashierName: _displayCashier(
+              cashierName: tx.cashierName,
+              checkinCashierName: tx.checkinCashierName,
+              paymentMethod: tx.paymentMethod,
+              orderId: tx.orderId,
+              id: tx.id,
+            ),
             paymentStatus: status,
             paymentMethod: (tx.paymentMethod?.trim().isNotEmpty == true)
                 ? tx.paymentMethod!.trim()
@@ -260,20 +887,54 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           _cardEventInfo(
             context,
             isDesktop: isDesktop,
-            eventName: tx.eventName,
+            eventName: eventName.isNotEmpty ? eventName : '-',
             lokasi: se?.displayLocationName ?? '-',
             alamat: se?.displayAddress ?? '-',
             deskripsi: (se?.description ?? '').trim(),
-            hargaTiket: se?.price ?? 0,
+            hargaTiket: (d0?.priceAtTransaction ?? 0) > 0
+                ? d0!.priceAtTransaction
+                : _fallbackTicketPrice(
+                    effectiveDate: effectiveDate,
+                    saleEvent: se,
+                  ),
+            dayType: _isWeekendBy(effectiveDate) ? 'weekend' : 'weekday',
             qtyUtama: d0?.qty ?? 0,
             qtyPendamping: d0?.companionQty ?? 0,
             totalHargaText: _currency.format(total),
             totalTiketText: tickets.length.toString(),
+            usedTicketCount: tx.ticketUsedCount,
+            remainingTicketCount: tickets.length - tx.ticketUsedCount,
+            totalTicketRp: totalTicketRp,
+            grandTotalRp: total,
+            orderId: oid,
+            showAddOns: true,
+            useCustomerToken: true,
           ),
           const SizedBox(height: 16),
-          _cardQrOrInfo(context, isDesktop: isDesktop, tickets: tickets),
-          const SizedBox(height: 16),
-          if (_isPaid(status)) _sendAllQrToWhatsAppButton(context, tx),
+          _cardQrOrInfo(
+            context,
+            isDesktop: isDesktop,
+            tickets: tickets,
+            companionQty:
+                d0?.companionQty ??
+                0, // ✅ Gunakan companionQty dari transaction details
+            qrHeaderAction: (paid && tx.ticketQRCodes.isNotEmpty)
+                ? _qrActionsRow(
+                    context: context,
+                    isPaid: paid,
+                    hasPhone: hasPhone,
+                    isCash: isCash,
+                    eventName: eventName,
+                    purchasedAt: tx.transactionDate,
+                    orderId: oid,
+                    tickets: tickets,
+                    useCustomerToken: true,
+                    locationId: locId, // ✅ FIX
+                    customerName: _getSafeNameFromCustomer(tx),
+                    saleEvent: se,
+                  )
+                : null,
+          ),
           const SizedBox(height: 12),
           Center(
             child: CachedNetworkImage(
@@ -289,104 +950,77 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     );
   }
 
-  Widget _sendAllQrToWhatsAppButton(
-    BuildContext context,
-    CustomerTransaction tx,
-  ) {
-    return SizedBox(
-      width: double.infinity,
-      child: ElevatedButton.icon(
-        onPressed: () async {
-          try {
-            final apiClient = context.read<ApiClient>();
-            final qrCodes = tx.ticketQRCodes;
-
-            if (qrCodes.isEmpty) {
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('❌ QR belum tersedia'),
-                  backgroundColor: Colors.red,
-                ),
-              );
-              return;
-            }
-
-            int successCount = 0;
-            for (final qr in qrCodes) {
-              try {
-                await apiClient.sendWhatsAppQR(
-                  phoneNumber: tx.phoneNumber,
-                  qrData: qr,
-                  eventName: tx.eventName,
-                );
-                successCount++;
-              } catch (_) {}
-            }
-
-            if (!mounted) return;
-
-            if (successCount == qrCodes.length) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    '✅ Semua ${qrCodes.length} QR Code berhasil dikirim ke WhatsApp',
-                  ),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            } else if (successCount > 0) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    '⚠️ $successCount dari ${qrCodes.length} QR Code berhasil dikirim',
-                  ),
-                  backgroundColor: Colors.orange,
-                ),
-              );
-            } else {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('❌ Gagal mengirim QR Code'),
-                  backgroundColor: Colors.red,
-                ),
-              );
-            }
-          } catch (e) {
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('❌ Gagal kirim QR Code: $e'),
-                backgroundColor: Colors.red,
-              ),
-            );
-          }
-        },
-        icon: const Icon(Icons.send),
-        label: const Text('Kirim Semua QR Code ke WhatsApp'),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.green,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 12),
-        ),
-      ),
-    );
-  }
-
   // =========================================================
   // STAFF VIEW (fallback)
   // =========================================================
   Widget _buildDetailFromStaff(BuildContext context, Transaction tx) {
     final isDesktop = _isDesktopLike(context);
 
-    final status = tx.paymentStatus;
+    final status = (tx.paymentStatus ?? '').toString();
     final total = tx.grandTotal ?? 0;
 
     final d0 = tx.details.isNotEmpty ? tx.details.first : null;
     final se = d0?.saleEvent;
 
+    final eventName = tx.eventName;
+
     final tickets = tx.allTickets;
-    final canShareQr = tickets.any((t) => t.qrCode.trim().isNotEmpty);
+    final canShareQr = tickets.any(
+      (t) => _uuidOnly(t.qrCodeSafe).trim().isNotEmpty,
+    );
+
+    final isCash = _isCashMethod(tx.paymentMethod);
+    final hasPhone = _hasPhone(tx.customerPhone);
+    final paid = _isPaid(status);
+
+    final oid = (tx.orderId ?? tx.id).toString().trim();
+    final addOnsKey = (tx.id).toString().trim();
+
+    final effectiveDate = _effectiveTxDate(
+      bookingDate: tx.bookingDate,
+      transactionDate: tx.transactionDate,
+    );
+
+    final totalTicketRp = tx.details.fold<int>(0, (sum, d) {
+      int ticketPrice = d.priceAtTransaction ?? 0;
+      if (ticketPrice <= 0) {
+        ticketPrice = _fallbackTicketPrice(
+          effectiveDate: effectiveDate,
+          saleEvent: d.saleEvent,
+        );
+      }
+
+      int companionPrice = d.companionPriceAtTransaction ?? 0;
+      if (companionPrice <= 0) {
+        companionPrice = ticketPrice;
+      }
+
+      final lineTotal = _safeTicketLineTotal(
+        qty: d.qty,
+        ticketPrice: ticketPrice,
+        compQty: d.companionQty,
+        companionPrice: companionPrice,
+        apiTotal: d.total,
+      );
+
+      return sum + lineTotal;
+    });
+
+    final phone = _safeCustomerPhone(tx.customerPhone);
+
+    // ✅ FIX locationId: ambil dari tx/saleEvent dulu, fallback auth
+    final auth = context.read<AuthBloc>().state;
+    final authLoc = (auth is AuthAuthenticated)
+        ? (auth.user.currentLocationId ?? 0)
+        : 0;
+
+    final txLoc = _extractLocationIdFrom(tx);
+    final seLoc = _extractLocationIdFromSaleEvent(se);
+    final locId = _effectiveLocationId(
+      fromTx: txLoc,
+      fromSaleEvent: seLoc,
+      fromAuth: authLoc,
+    );
 
     return _baseScaffold(
       context,
@@ -398,11 +1032,17 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           _cardHeaderInfo(
             context,
             isDesktop: isDesktop,
-            orderId: (tx.orderId ?? tx.id),
-            transactionDateText: _dateFmt.format(toWib(tx.transactionDate)),
-            customerName: (tx.customerName ?? '-'),
-            customerPhone: (tx.customerPhone ?? '-'),
-            cashierName: (tx.cashierName ?? '-'),
+            orderId: oid,
+            transactionDateText: _dateFmt.format(wib.toWib(tx.transactionDate)),
+            customerName: _getSafeNameFromStaff(tx),
+            customerPhone: phone,
+            cashierName: _displayCashier(
+              cashierName: tx.cashierName,
+              checkinCashierName: tx.checkinCashierName,
+              paymentMethod: tx.paymentMethod,
+              orderId: tx.orderId,
+              id: tx.id,
+            ),
             paymentStatus: status,
             paymentMethod: (tx.paymentMethod?.trim().isNotEmpty == true)
                 ? tx.paymentMethod!.trim()
@@ -412,22 +1052,161 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           _cardEventInfo(
             context,
             isDesktop: isDesktop,
-            eventName: tx.eventName,
+            eventName: eventName.isNotEmpty ? eventName : '-',
             lokasi: se?.displayLocationName ?? '-',
             alamat: se?.displayAddress ?? '-',
             deskripsi: (se?.description ?? '').trim(),
-            hargaTiket: se?.price ?? 0,
+            hargaTiket: (d0?.priceAtTransaction ?? 0) > 0
+                ? d0!.priceAtTransaction
+                : _fallbackTicketPrice(
+                    effectiveDate: effectiveDate,
+                    saleEvent: se,
+                  ),
+            dayType: _isWeekendBy(effectiveDate) ? 'weekend' : 'weekday',
             qtyUtama: d0?.qty ?? 0,
             qtyPendamping: d0?.companionQty ?? 0,
             totalHargaText: _currency.format(total),
             totalTiketText: tx.totalTicketCount.toString(),
+            usedTicketCount: tx.usedTicketCount,
+            remainingTicketCount: tx.remainingTicketCount,
+            totalTicketRp: totalTicketRp,
+            grandTotalRp: total,
+            orderId: addOnsKey,
+            showAddOns: true,
+            useCustomerToken: false,
           ),
           const SizedBox(height: 16),
-          _cardQrOrInfo(context, isDesktop: isDesktop, tickets: tickets),
+          _cardQrOrInfo(
+            context,
+            isDesktop: isDesktop,
+            tickets: tickets,
+            companionQty:
+                d0?.companionQty ??
+                0, // ✅ Gunakan companionQty dari transaction details
+            qrHeaderAction: paid
+                ? _qrActionsRow(
+                    context: context,
+                    isPaid: paid,
+                    hasPhone: hasPhone,
+                    isCash: isCash,
+                    eventName: eventName,
+                    purchasedAt: tx.transactionDate,
+                    orderId: oid,
+                    tickets: tickets,
+                    useCustomerToken: false,
+                    locationId: locId, // ✅ FIX
+                    customerName: _getSafeNameFromStaff(tx),
+                    saleEvent: se,
+                  )
+                : null,
+          ),
           const SizedBox(height: 12),
-          Center(child: CachedNetworkImage(imageUrl: Gambar.logo, height: 40)),
+          Center(
+            child: CachedNetworkImage(
+              imageUrl: Gambar.logo,
+              height: 40,
+              placeholder: (_, __) => const SizedBox(height: 40),
+              errorWidget: (_, __, ___) =>
+                  const Icon(Icons.broken_image, size: 40),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  // =========================================================
+  // Actions row (FIX: Cetak hanya CASH, WA hanya NON-CASH)
+  // =========================================================
+  Widget _qrActionsRow({
+    required BuildContext context,
+    required bool isPaid,
+    required bool hasPhone,
+    required bool isCash,
+    required String eventName,
+    required DateTime purchasedAt,
+    required String orderId,
+    required List<CustomerTicket> tickets,
+    required bool useCustomerToken,
+    required int locationId, // ✅ parameter dipakai beneran
+    String? customerName, // ✅ ADD: customer name for printing
+    CustomerSaleEvent? saleEvent, // ✅ ADD: sale event for printing
+  }) {
+    if (!isPaid) return const SizedBox.shrink();
+
+    final showPrint = isCash || !hasPhone;
+    final showWa = hasPhone;
+
+    Future<void> doPrint() async {
+      final oid = orderId.trim();
+      if (oid.isEmpty) return;
+
+      // ✅ Set loading state
+      setState(() => _printing = true);
+
+      try {
+        // ✅ Print QR with full transaction data
+        await _printWithPrintNode(
+          orderId: oid,
+          eventName: eventName,
+          tickets: tickets,
+          customerName: customerName ?? 'Customer',
+        );
+      } finally {
+        if (mounted) setState(() => _printing = false);
+      }
+    }
+
+    Future<void> doSendWa() async {
+      final messenger = ScaffoldMessenger.of(context);
+      final apiClient = context.read<ApiClient>();
+
+      if (orderId.trim().isEmpty) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('❌ order_id tidak tersedia'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      setState(() => _sendingWa = true);
+      try {
+        await apiClient.sendWhatsAppQrOnly(
+          orderId: orderId.trim(),
+          useCustomerToken: useCustomerToken,
+        );
+
+        if (!mounted) return;
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('✅ Berhasil kirim ulang QR ke WhatsApp'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('❌ Gagal kirim WA: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      } finally {
+        if (mounted) setState(() => _sendingWa = false);
+      }
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showPrint)
+          _printButton(text: 'Cetak', onPressed: () async => doPrint()),
+        if (showPrint && showWa) const SizedBox(width: 10),
+        if (showWa)
+          _waButton(text: 'Kirim WA', onPressed: () async => doSendWa()),
+      ],
     );
   }
 
@@ -473,10 +1252,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
         children: [
           SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(padH, padV, padH, bottomPad),
-            child: SizedBox(
-              width: double.infinity, // ✅ full container
-              child: child,
-            ),
+            child: SizedBox(width: double.infinity, child: child),
           ),
           if (onShareQr != null)
             Positioned(
@@ -494,7 +1270,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   }
 
   // =========================================================
-  // CARDS (FULL + RATA KIRI)
+  // CARDS
   // =========================================================
   Widget _cardHeaderInfo(
     BuildContext context, {
@@ -524,7 +1300,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     };
 
     return SizedBox(
-      width: double.infinity, // ✅ full width
+      width: double.infinity,
       child: Card(
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -535,7 +1311,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           ),
           padding: EdgeInsets.all(pad),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start, // ✅ rata kiri
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -569,8 +1345,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-
-              // ✅ Desktop/Tablet: 2 kolom, semuanya rata kiri & full
               if (isDesktop)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -586,12 +1360,12 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                           _infoTile('Tanggal Transaksi', transactionDateText),
                           _infoTile(
                             'Nama Customer',
-                            customerName.isNotEmpty ? customerName : '-',
+                            (customerPhone.trim().isNotEmpty)
+                                ? customerName
+                                : '-',
                           ),
-                          _infoTile(
-                            'No. HP Customer',
-                            customerPhone.isNotEmpty ? customerPhone : '-',
-                          ),
+                          if (customerPhone.trim().isNotEmpty)
+                            _infoTile('No. HP Customer', customerPhone),
                         ],
                       ),
                     ),
@@ -628,12 +1402,10 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                     _infoTile('Tanggal Transaksi', transactionDateText),
                     _infoTile(
                       'Nama Customer',
-                      customerName.isNotEmpty ? customerName : '-',
+                      (customerPhone.trim().isNotEmpty) ? customerName : '-',
                     ),
-                    _infoTile(
-                      'No. HP Customer',
-                      customerPhone.isNotEmpty ? customerPhone : '-',
-                    ),
+                    if (customerPhone.trim().isNotEmpty)
+                      _infoTile('No. HP Customer', customerPhone),
                     _infoTile(
                       'Nama Kasir',
                       cashierName.isNotEmpty ? cashierName : '-',
@@ -670,6 +1442,14 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required int hargaTiket,
     required int qtyUtama,
     required int qtyPendamping,
+    required int usedTicketCount,
+    required int remainingTicketCount,
+    required int totalTicketRp,
+    required int grandTotalRp,
+    String dayType = 'weekday',
+    String? orderId,
+    bool showAddOns = false,
+    bool useCustomerToken = false,
   }) {
     final device = ResponsiveHelper.deviceSize(context);
 
@@ -687,8 +1467,18 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       DeviceSize.mobileSmall => 14.0,
     };
 
+    final isWeekend = dayType.toLowerCase() == 'weekend';
+    final priceLabel = isWeekend
+        ? 'Harga Tiket Weekend'
+        : 'Harga Tiket Weekday';
+
+    final parsedQty = int.tryParse(totalTiketText.trim()) ?? 0;
+    final totalTicketsQty = parsedQty > 0
+        ? parsedQty
+        : (usedTicketCount + remainingTicketCount);
+
     return SizedBox(
-      width: double.infinity, // ✅ full width
+      width: double.infinity,
       child: Card(
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -699,7 +1489,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           ),
           padding: EdgeInsets.all(pad),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start, // ✅ rata kiri
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
@@ -732,23 +1522,33 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-
               _infoTile('Nama Event', eventName.isNotEmpty ? eventName : '-'),
               _infoTile('Lokasi', lokasi.trim().isNotEmpty ? lokasi : '-'),
               _infoTile('Alamat', alamat.trim().isNotEmpty ? alamat : '-'),
-
               if (deskripsi.trim().isNotEmpty)
                 _infoTile('Deskripsi', deskripsi),
               if (hargaTiket > 0)
-                _infoTile('Harga Tiket', _currency.format(hargaTiket)),
-
+                _infoTile(priceLabel, _currency.format(hargaTiket)),
               if (qtyUtama > 0 || qtyPendamping > 0) ...[
                 _infoTile('Qty Tiket Utama', qtyUtama.toString()),
                 _infoTile('Qty Pendamping', qtyPendamping.toString()),
               ],
+              _infoTile('Total Tiket (Qty)', totalTicketsQty.toString()),
+              _infoTile('Total Tiket (Rp)', _currency.format(totalTicketRp)),
+              _infoTile('Tiket Sudah Scan', usedTicketCount.toString()),
+              _infoTile('Tiket Belum Scan', remainingTicketCount.toString()),
 
-              _infoTile('Total Harga', totalHargaText),
-              _infoTile('Total Tiket', totalTiketText),
+              // ✅ Add-ons (customer/staff)
+              if (showAddOns && (orderId ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _buildSelectedAddOnsSection(
+                  context,
+                  orderId!.trim(),
+                  ticketTotalRp: totalTicketRp,
+                  grandTotalRp: grandTotalRp, // ✅ dari API
+                  useCustomerToken: useCustomerToken,
+                ),
+              ],
             ],
           ),
         ),
@@ -756,11 +1556,216 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     );
   }
 
-  // QR section atau info "QR belum tersedia"
+  // ✅ Build selected add-ons section (FIX: Grand Total tidak double)
+  Widget _buildSelectedAddOnsSection(
+    BuildContext context,
+    String orderId, {
+    required int ticketTotalRp, // tiket murni (tanpa add-ons)
+    required int grandTotalRp, // ✅ dari API (SUDAH include add-ons)
+    required bool useCustomerToken,
+  }) {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _fetchSelectedAddOns(orderId, useCustomerToken: useCustomerToken),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Memuat add-ons...',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade700,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        if (snap.hasError) return const SizedBox.shrink();
+
+        final items = snap.data ?? const [];
+        if (items.isEmpty) return const SizedBox.shrink();
+
+        int addOnGrand = 0;
+        for (final it in items) {
+          addOnGrand += _intFromJson(it['total']);
+        }
+
+        // ✅ Ticket tanpa add-ons paling aman:
+        // jika ticketTotalRp kebetulan masih salah (karena API aneh),
+        // fallback ke grandTotal - addons.
+        final int ticketWithoutAddOns = (grandTotalRp - addOnGrand) > 0
+            ? (grandTotalRp - addOnGrand)
+            : ticketTotalRp;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Divider(height: 24),
+            Text(
+              'Add-Ons Dipilih',
+              style: GoogleFonts.poppins(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: Colors.grey.shade800,
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            ...items.map((it) {
+              final name = (it['name'] ?? '-').toString();
+              final qty = _intFromJson(it['qty']);
+              final price = _intFromJson(it['price_at_transaction']) > 0
+                  ? _intFromJson(it['price_at_transaction'])
+                  : _intFromJson(it['base_price']);
+              final total = _intFromJson(it['total']);
+
+              final right = (qty > 0)
+                  ? '${qty}x ${_currency.format(price)} = ${_currency.format(total)}'
+                  : _currency.format(total > 0 ? total : price);
+
+              return _infoTile(qty > 0 ? '$name (x$qty)' : name, right);
+            }),
+
+            if (addOnGrand > 0) ...[
+              const SizedBox(height: 6),
+              _infoTile('Total Add-Ons', _currency.format(addOnGrand)),
+              _infoTile(
+                'Total Tiket (Tanpa Add-Ons)',
+                _currency.format(ticketWithoutAddOns),
+              ),
+
+              // ✅ INI YANG BENAR: grand total dari API (sudah include add-ons)
+              _infoTile('Grand Total', _currency.format(grandTotalRp)),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchSelectedAddOns(
+    String salesId, {
+    required bool useCustomerToken,
+  }) async {
+    try {
+      final apiClient = context.read<ApiClient>();
+
+      String path;
+      final sidRaw = salesId.trim();
+      if (sidRaw.isEmpty) return [];
+
+      final sid = sidRaw.toLowerCase();
+
+      if (sid.startsWith('booking-')) {
+        final parts = sid.split('-');
+        if (parts.length < 2) return [];
+        final bookingId = int.tryParse(parts[1]);
+        if (bookingId == null) return [];
+        path = '/transactions/booking-$bookingId/add-ons';
+      } else {
+        final txId = int.tryParse(sidRaw);
+        if (txId == null) return [];
+        path = '/transactions/$txId/add-ons';
+      }
+
+      final res = await apiClient.get(path, useCustomerToken: useCustomerToken);
+
+      dynamic data = res;
+      if (res is Map && res['data'] != null) data = res['data'];
+
+      // booking response: { booking_id, add_on_total, add_ons: [] }
+      if (data is Map && data['add_ons'] is List) {
+        final list = data['add_ons'] as List;
+        return list
+            .whereType<Map>()
+            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+            .toList();
+      }
+
+      // pos response: List[]
+      if (data is List) {
+        return data
+            .whereType<Map>()
+            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+            .toList();
+      }
+
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  int _intFromJson(dynamic v) {
+    if (v == null) return 0;
+    if (v is int) return v;
+    if (v is double) return v.toInt();
+    return int.tryParse(v.toString()) ?? 0;
+  }
+
+  // ✅ Helper method untuk mendeteksi companion ticket berdasarkan companionQty
+  // Jika companionQty > 0, maka ticket terakhir sejumlah companionQty adalah companion tickets
+  List<CustomerTicket> _getMainTickets(
+    List<CustomerTicket> tickets, {
+    int companionQty = 0,
+  }) {
+    if (companionQty <= 0) {
+      // Fallback: coba deteksi dari QR code
+      return tickets.where((t) => !_isCompanionTicketByQr(t)).toList();
+    }
+    // Jika companionQty tersedia,ambil ticket pertama (qty - companionQty)
+    final mainCount = tickets.length - companionQty;
+    if (mainCount <= 0) return [];
+    return tickets.take(mainCount).toList();
+  }
+
+  // ✅ Ambil companion tickets berdasarkan companionQty
+  List<CustomerTicket> _getCompanionTickets(
+    List<CustomerTicket> tickets, {
+    int companionQty = 0,
+  }) {
+    if (companionQty <= 0) {
+      // Fallback: coba deteksi dari QR code
+      return tickets.where((t) => _isCompanionTicketByQr(t)).toList();
+    }
+    // Jika companionQty tersedia, ambil ticket terakhir sejumlah companionQty
+    final mainCount = tickets.length - companionQty;
+    if (mainCount < 0) return tickets; // Semua ticket adalah companion
+    return tickets.skip(mainCount).toList();
+  }
+
+  // ✅ Cek apakah ada companion tickets berdasarkan companionQty atau QR code
+  bool _hasCompanionTickets(
+    List<CustomerTicket> tickets, {
+    int companionQty = 0,
+  }) {
+    if (companionQty > 0) return true;
+    // Fallback ke QR code detection
+    return tickets.any((t) => _isCompanionTicketByQr(t));
+  }
+
+  // ✅ Deteksi companion ticket dari QR code (fallback method)
+  bool _isCompanionTicketByQr(CustomerTicket ticket) {
+    final rawQr = ticket.qrCodeSafe.toUpperCase();
+    return rawQr.contains('COMPANION') || rawQr.contains('PENDAMPING');
+  }
+
   Widget _cardQrOrInfo(
     BuildContext context, {
     required bool isDesktop,
     required List<CustomerTicket> tickets,
+    Widget? qrHeaderAction,
+    int companionQty = 0, // ✅ Parameter untuk jumlah ticket pendamping
   }) {
     final device = ResponsiveHelper.deviceSize(context);
     final pad = switch (device) {
@@ -806,15 +1811,68 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       );
     }
 
-    return _cardQrSection(context, isDesktop: isDesktop, tickets: tickets);
+    // ✅ Cek apakah ada companion tickets berdasarkan companionQty
+    final hasCompanion = _hasCompanionTickets(
+      tickets,
+      companionQty: companionQty,
+    );
+    final mainTickets = _getMainTickets(tickets, companionQty: companionQty);
+    final companionTickets = _getCompanionTickets(
+      tickets,
+      companionQty: companionQty,
+    );
+
+    // ✅ Jika ada companion tickets, tampilkan dua section terpisah
+    if (hasCompanion && companionTickets.isNotEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Section Tiket Masuk
+          if (mainTickets.isNotEmpty)
+            _cardQrSection(
+              context,
+              isDesktop: isDesktop,
+              tickets: mainTickets,
+              qrHeaderAction: qrHeaderAction,
+              sectionTitle: 'QR Code Tiket Masuk',
+              isCompanionSection: false,
+            ),
+          if (mainTickets.isNotEmpty) const SizedBox(height: 16),
+          // Section Tiket Pendamping
+          if (companionTickets.isNotEmpty)
+            _cardQrSection(
+              context,
+              isDesktop: isDesktop,
+              tickets: companionTickets,
+              qrHeaderAction: null, // action hanya di section pertama
+              sectionTitle: 'QR Code Tiket Pendamping',
+              isCompanionSection: true,
+            ),
+        ],
+      );
+    }
+
+    // ✅ Jika tidak ada companion, tampilkan satu section saja
+    return _cardQrSection(
+      context,
+      isDesktop: isDesktop,
+      tickets: tickets,
+      qrHeaderAction: qrHeaderAction,
+      sectionTitle: 'QR Code Tiket Masuk',
+      isCompanionSection: false,
+    );
   }
 
   Widget _cardQrSection(
     BuildContext context, {
     required bool isDesktop,
     required List<CustomerTicket> tickets,
+    Widget? qrHeaderAction,
+    String sectionTitle = 'QR Code Tiket Masuk',
+    bool isCompanionSection = false,
   }) {
     final device = ResponsiveHelper.deviceSize(context);
+    final _qrHeaderAction = qrHeaderAction;
 
     final titleSize = switch (device) {
       DeviceSize.desktop => 20.0,
@@ -829,6 +1887,17 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       DeviceSize.mobile => 16.0,
       DeviceSize.mobileSmall => 14.0,
     };
+
+    // ✅ Warna berbeda untuk section companion
+    final iconColor = isCompanionSection
+        ? Colors.orange.shade700
+        : Colors.purple.shade700;
+    final iconBgColor = isCompanionSection
+        ? Colors.orange.shade50
+        : Colors.purple.shade50;
+    final iconBorderColor = isCompanionSection
+        ? Colors.orange.shade100
+        : Colors.purple.shade100;
 
     return SizedBox(
       width: double.infinity,
@@ -849,20 +1918,20 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Colors.purple.shade50,
+                      color: iconBgColor,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.purple.shade100),
+                      border: Border.all(color: iconBorderColor),
                     ),
                     child: Icon(
-                      Icons.qr_code,
-                      color: Colors.purple.shade700,
+                      isCompanionSection ? Icons.person : Icons.qr_code,
+                      color: iconColor,
                       size: isDesktop ? 24 : 20,
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'QR Code Tiket Masuk',
+                      sectionTitle,
                       textAlign: TextAlign.left,
                       style: GoogleFonts.poppins(
                         fontSize: titleSize,
@@ -872,10 +1941,18 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                       ),
                     ),
                   ),
+                  if (_qrHeaderAction != null) ...[
+                    const SizedBox(width: 10),
+                    FittedBox(child: _qrHeaderAction),
+                  ],
                 ],
               ),
               const SizedBox(height: 14),
-              _qrGrid(context: context, tickets: tickets),
+              _qrGrid(
+                context: context,
+                tickets: tickets,
+                isCompanionSection: isCompanionSection,
+              ),
             ],
           ),
         ),
@@ -883,12 +1960,10 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     );
   }
 
-  // =========================================================
-  // QR GRID
-  // =========================================================
   Widget _qrGrid({
     required BuildContext context,
     required List<CustomerTicket> tickets,
+    bool isCompanionSection = false,
   }) {
     final device = ResponsiveHelper.deviceSize(context);
     final w = MediaQuery.of(context).size.width;
@@ -900,13 +1975,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       DeviceSize.mobile => (w < 380 ? 1 : 2),
     };
 
-    final mainAxisExtent = switch (device) {
-      DeviceSize.desktop => 310.0,
-      DeviceSize.tablet => 290.0,
-      DeviceSize.mobileSmall => 360.0,
-      DeviceSize.mobile => (crossAxisCount == 1 ? 360.0 : 300.0),
-    };
-
     final spacing = switch (device) {
       DeviceSize.desktop => 18.0,
       DeviceSize.tablet => 14.0,
@@ -914,134 +1982,197 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       DeviceSize.mobileSmall => 12.0,
     };
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        crossAxisSpacing: spacing,
-        mainAxisSpacing: spacing,
-        mainAxisExtent: mainAxisExtent,
-      ),
-      itemCount: tickets.length,
-      itemBuilder: (_, i) {
-        final qrData = tickets[i].qrCode;
-        final upper = qrData.toUpperCase();
-        final isCompanion =
-            upper.contains('COMPANION') || upper.contains('PENDAMPING');
-        return _buildQRCard(
-          context,
-          qrData,
-          isCompanion ? 'Pendamping' : 'Tiket',
+    final targetHeight = switch (device) {
+      DeviceSize.desktop => 320.0,
+      DeviceSize.tablet => 305.0,
+      DeviceSize.mobileSmall => 360.0,
+      DeviceSize.mobile => (crossAxisCount == 1 ? 360.0 : 315.0),
+    };
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        final totalSpacing = spacing * (crossAxisCount - 1);
+        final cardWidth = (c.maxWidth - totalSpacing) / crossAxisCount;
+        final childAspectRatio = cardWidth / targetHeight;
+
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            crossAxisSpacing: spacing,
+            mainAxisSpacing: spacing,
+            childAspectRatio: childAspectRatio,
+          ),
+          itemCount: tickets.length,
+          itemBuilder: (_, i) {
+            final rawQr = tickets[i].qrCodeSafe;
+            final qrData = rawQr.trim();
+
+            // ✅ Tentukan label berdasarkan section
+            final type = isCompanionSection ? 'Pendamping' : 'Tiket';
+
+            return _buildQRCard(
+              context,
+              qrData,
+              type,
+              ticketIndex: i,
+              tickets: tickets,
+              isCompanionCard: isCompanionSection,
+            );
+          },
         );
       },
     );
   }
 
-  // =========================================================
-  // SHARE QR (Customer)
-  // =========================================================
+  Future<XFile?> _qrToPngXFile({
+    required String qrData,
+    required String fileName,
+  }) async {
+    final data = qrData.trim();
+    if (data.isEmpty) return null;
+
+    final qrPainter = QrPainter(
+      data: data,
+      version: QrVersions.auto,
+      gapless: false,
+      color: const Color(0xFF000000),
+      emptyColor: const Color(0xFFFFFFFF),
+    );
+
+    final picData = await qrPainter.toImageData(320.0);
+    if (picData == null) return null;
+
+    final Uint8List bytes = picData.buffer.asUint8List();
+    return XFile.fromData(bytes, name: fileName, mimeType: 'image/png');
+  }
+
+  Rect? _shareOriginSafe() {
+    try {
+      final ctx = _scaffoldKey.currentContext;
+      if (ctx == null) return null;
+      final box = ctx.findRenderObject() as RenderBox?;
+      if (box == null) return null;
+      final offset = box.localToGlobal(Offset.zero);
+      return offset & box.size;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _shareCustomerQRTicketsAsImages(CustomerTransaction tx) async {
     try {
+      final origin = _shareOriginSafe();
       final tickets = tx.allTickets;
       if (tickets.isEmpty) return;
 
-      final List<XFile> qrImages = [];
+      final eventName = tx.eventName;
+      final orderId = (tx.orderId ?? tx.id).toString();
 
+      final List<XFile> files = [];
       for (int i = 0; i < tickets.length; i++) {
-        final qrData = tickets[i].qrCode;
+        final qrData = tickets[i].qrCodeSafe.trim();
         if (qrData.trim().isEmpty) continue;
 
-        final qrPainter = QrPainter(
-          data: qrData,
-          version: QrVersions.auto,
-          gapless: false,
-          color: const Color(0xFF000000),
-          emptyColor: const Color(0xFFFFFFFF),
+        final f = await _qrToPngXFile(
+          qrData: qrData,
+          fileName: '${orderId}_tiket_${i + 1}.png',
         );
+        if (f != null) files.add(f);
+      }
 
-        final picData = await qrPainter.toImageData(320);
-        if (picData != null) {
-          final bytes = picData.buffer.asUint8List();
-          final tempDir = await path_provider.getTemporaryDirectory();
-          final fileName = '${tx.orderId ?? tx.id}_tiket_${i + 1}.png';
-          final filePath = '${tempDir.path}/$fileName';
-          final file = File(filePath);
-          await file.writeAsBytes(bytes);
-          qrImages.add(XFile(filePath, mimeType: 'image/png'));
+      if (files.isEmpty) return;
+      if (!mounted) return;
+
+      final text =
+          '🎫 Tiket Event $eventName\n📋 Order ID: $orderId\n\nSilakan scan QR code untuk masuk ke event.';
+      const subject = 'QR Code Tiket Event';
+
+      if (kIsWeb) {
+        try {
+          await Share.shareXFiles(
+            files,
+            text: text,
+            subject: subject,
+            sharePositionOrigin: origin,
+          );
+          return;
+        } catch (_) {
+          await Share.share(
+            '$text\n\nQR Code tidak bisa dishare sebagai file di browser ini. Silakan screenshot QR di halaman detail.',
+            subject: subject,
+          );
+          return;
         }
       }
 
-      if (qrImages.isNotEmpty) {
-        await Share.shareXFiles(
-          qrImages,
-          text:
-              '🎫 Tiket Event ${tx.eventName}\n📋 Order ID: ${tx.orderId ?? ""}\n\nSilakan scan QR code untuk masuk ke event.',
-          subject: 'QR Code Tiket Event',
-        );
-
-        for (final image in qrImages) {
-          try {
-            await File(image.path).delete();
-          } catch (_) {}
-        }
-      }
+      await Share.shareXFiles(
+        files,
+        text: text,
+        subject: subject,
+        sharePositionOrigin: origin,
+      );
     } catch (_) {}
   }
 
-  // =========================================================
-  // SHARE QR (Staff)
-  // =========================================================
   Future<void> _shareStaffTicketsAsImages(Transaction tx) async {
     try {
+      final origin = _shareOriginSafe();
       final tickets = tx.allTickets;
       if (tickets.isEmpty) return;
 
-      final List<XFile> qrImages = [];
+      final eventName = tx.eventName;
+      final orderId = (tx.orderId ?? tx.id).toString();
 
+      final List<XFile> files = [];
       for (int i = 0; i < tickets.length; i++) {
-        final qrData = tickets[i].qrCode;
+        final qrData = _uuidOnly(tickets[i].qrCodeSafe);
         if (qrData.trim().isEmpty) continue;
 
-        final qrPainter = QrPainter(
-          data: qrData,
-          version: QrVersions.auto,
-          gapless: false,
-          color: const Color(0xFF000000),
-          emptyColor: const Color(0xFFFFFFFF),
+        final f = await _qrToPngXFile(
+          qrData: qrData,
+          fileName: '${orderId}_tiket_${i + 1}.png',
         );
+        if (f != null) files.add(f);
+      }
 
-        final picData = await qrPainter.toImageData(320);
-        if (picData != null) {
-          final bytes = picData.buffer.asUint8List();
-          final tempDir = await path_provider.getTemporaryDirectory();
-          final fileName = '${tx.orderId ?? tx.id}_tiket_${i + 1}.png';
-          final filePath = '${tempDir.path}/$fileName';
-          final file = File(filePath);
-          await file.writeAsBytes(bytes);
-          qrImages.add(XFile(filePath, mimeType: 'image/png'));
+      if (files.isEmpty) return;
+      if (!mounted) return;
+
+      final text =
+          '🎫 Tiket Event $eventName\n📋 Order ID: $orderId\n\nSilakan scan QR code untuk masuk ke event.';
+      const subject = 'QR Code Tiket Event';
+
+      if (kIsWeb) {
+        try {
+          await Share.shareXFiles(
+            files,
+            text: text,
+            subject: subject,
+            sharePositionOrigin: origin,
+          );
+          return;
+        } catch (_) {
+          await Share.share(
+            '$text\n\nQR Code tidak bisa dishare sebagai file di browser ini. Silakan screenshot QR di halaman detail.',
+            subject: subject,
+          );
+          return;
         }
       }
 
-      if (qrImages.isNotEmpty) {
-        await Share.shareXFiles(
-          qrImages,
-          text:
-              '🎫 Tiket Event ${tx.eventName}\n📋 Order ID: ${tx.orderId ?? ""}\n\nSilakan scan QR code untuk masuk ke event.',
-          subject: 'QR Code Tiket Event',
-        );
-
-        for (final image in qrImages) {
-          try {
-            await File(image.path).delete();
-          } catch (_) {}
-        }
-      }
+      await Share.shareXFiles(
+        files,
+        text: text,
+        subject: subject,
+        sharePositionOrigin: origin,
+      );
     } catch (_) {}
   }
 
   // =========================================================
-  // SMALL UI (ELEGAN, FULL, RATA KIRI)
+  // SMALL UI
   // =========================================================
   Widget _infoTile(String label, String value, {bool strike = false}) {
     final device = ResponsiveHelper.deviceSize(context);
@@ -1078,7 +2209,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           border: Border.all(color: Colors.grey.shade200, width: 1),
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start, // ✅ rata kiri
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               label,
@@ -1134,7 +2265,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           border: Border.all(color: Colors.grey.shade200, width: 1),
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start, // ✅ rata kiri
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               label,
@@ -1153,7 +2284,14 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     );
   }
 
-  Widget _buildQRCard(BuildContext context, String qrData, String type) {
+  Widget _buildQRCard(
+    BuildContext context,
+    String qrData,
+    String type, {
+    int? ticketIndex,
+    List<CustomerTicket>? tickets,
+    bool isCompanionCard = false,
+  }) {
     final device = ResponsiveHelper.deviceSize(context);
     final isDesktopLike =
         device == DeviceSize.desktop || device == DeviceSize.tablet;
@@ -1165,6 +2303,29 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       DeviceSize.mobileSmall => 12.5,
     };
 
+    final subtitleSize = switch (device) {
+      DeviceSize.desktop => 11.5,
+      DeviceSize.tablet => 11.5,
+      DeviceSize.mobile => 11.0,
+      DeviceSize.mobileSmall => 11.0,
+    };
+
+    final pad = isDesktopLike ? 14.0 : 12.0;
+
+    final data = qrData.trim();
+    final safeData = data.isNotEmpty ? data : 'QR_NOT_AVAILABLE';
+
+    // ✅ Warna berbeda untuk companion card
+    final cardColor = isCompanionCard
+        ? Colors.orange.shade50
+        : Colors.purple.shade50;
+    final cardBorderColor = isCompanionCard
+        ? Colors.orange.shade100
+        : Colors.purple.shade100;
+    final cardTextColor = isCompanionCard
+        ? Colors.orange.shade800
+        : Colors.purple.shade800;
+
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -1172,73 +2333,136 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: Colors.grey.shade200),
+          color: Colors.white,
         ),
-        padding: EdgeInsets.all(isDesktopLike ? 14 : 12),
-        child: LayoutBuilder(
-          builder: (context, c) {
-            final maxQr = switch (device) {
-              DeviceSize.desktop => 185.0,
-              DeviceSize.tablet => 175.0,
-              DeviceSize.mobile => 165.0,
-              DeviceSize.mobileSmall => 165.0,
-            };
-
-            final available = c.maxWidth - 18;
-            final qrSize = available.clamp(130.0, maxQr);
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
+        padding: EdgeInsets.all(pad),
+        child: Column(
+          children: [
+            Row(
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: cardBorderColor),
+                  ),
                   child: Text(
                     type,
                     style: GoogleFonts.poppins(
                       fontSize: titleSize,
                       fontWeight: FontWeight.w800,
-                      color: Colors.grey.shade900,
+                      color: cardTextColor,
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: SizedBox(
-                    width: qrSize,
-                    height: qrSize,
-                    child: QrImageView(
-                      data: qrData.trim().isNotEmpty
-                          ? qrData
-                          : 'QR_NOT_AVAILABLE',
-                      version: QrVersions.auto,
-                      size: qrSize,
-                      gapless: false,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    qrData.trim().isEmpty ? '-' : qrData,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.left,
-                    style: GoogleFonts.poppins(
-                      fontSize: 11.5,
-                      color: Colors.grey.shade700,
-                      fontWeight: FontWeight.w600,
-                    ),
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Copy QR',
+                  onPressed: data.isEmpty
+                      ? null
+                      : () async {
+                          await Clipboard.setData(ClipboardData(text: data));
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              const SnackBar(
+                                content: Text('✅ QR berhasil disalin'),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                        },
+                  icon: Icon(
+                    Icons.copy_rounded,
+                    size: 18,
+                    color: data.isEmpty ? Colors.grey : Colors.grey.shade800,
                   ),
                 ),
               ],
-            );
-          },
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final size = c.maxWidth.clamp(140.0, 190.0);
+                    return SizedBox(
+                      width: size,
+                      height: size,
+                      child: QrImageView(
+                        data: safeData,
+                        version: QrVersions.auto,
+                        size: size,
+                        gapless: false,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (ticketIndex != null &&
+                      tickets != null &&
+                      tickets[ticketIndex].statusSafe.toLowerCase().trim() ==
+                          'used') ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade100,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.check_circle,
+                            size: 14,
+                            color: Colors.green.shade700,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Sudah di-scan',
+                            style: GoogleFonts.poppins(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.green.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

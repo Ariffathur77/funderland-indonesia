@@ -1,21 +1,29 @@
-// screens/content/pengguna/role_form_dialog.dart
+import 'dart:ui';
+
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:funderland_indonesia/bloc/roles/role_management_bloc.dart';
 import 'package:funderland_indonesia/bloc/roles/role_management_event.dart';
 import 'package:funderland_indonesia/bloc/roles/role_management_state.dart';
-import 'package:funderland_indonesia/models/login_response.dart'; // Role & Permission
-
-// ✅ app_responsive
+import 'package:funderland_indonesia/models/role_models.dart';
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 
 class RoleFormDialog extends StatefulWidget {
   final Role? role;
   final List<Permission> allPermissions;
 
-  const RoleFormDialog({super.key, this.role, required this.allPermissions});
+  /// ✅ WAJIB: non-null
+  final RoleManagementBloc roleBloc;
+
+  const RoleFormDialog({
+    super.key,
+    this.role,
+    required this.allPermissions,
+    required this.roleBloc,
+  });
 
   @override
   State<RoleFormDialog> createState() => _RoleFormDialogState();
@@ -25,42 +33,94 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
   late final TextEditingController _nameController;
   late final Set<int> _selectedPermissionIds;
 
+  final FocusNode _dialogFocusNode = FocusNode(debugLabel: 'role_dialog_focus');
+
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.role?.name ?? "");
     _selectedPermissionIds =
-        widget.role?.permissions.map((p) => p.id).toSet() ?? {};
+        widget.role?.permissions.map((p) => p.id).toSet() ?? <int>{};
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _dialogFocusNode.requestFocus();
+    });
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _dialogFocusNode.dispose();
     super.dispose();
   }
 
-  void _submit(BuildContext context) {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) return;
-
-    final bloc = context.read<RoleManagementBloc>();
-
-    if (widget.role == null) {
-      bloc.add(
-        CreateRoleRequested(
-          name: name,
-          permissionIds: _selectedPermissionIds.toList(),
+  void _snackFail(String msg) {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final snackBar = SnackBar(
+        elevation: 0,
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: Colors.transparent,
+        content: AwesomeSnackbarContent(
+          title: 'Gagal!',
+          message: msg,
+          contentType: ContentType.failure,
         ),
       );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(snackBar);
+    });
+  }
+
+  bool _isEnter(LogicalKeyboardKey k) =>
+      k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter;
+
+  void _submit({required bool isSaving}) {
+    if (isSaving) return;
+
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      _snackFail("Nama role wajib diisi");
+      return;
+    }
+
+    final permIds = _selectedPermissionIds.toList();
+
+    if (widget.role == null) {
+      widget.roleBloc.add(
+        CreateRoleRequested(name: name, permissionIds: permIds),
+      );
     } else {
-      bloc.add(
+      widget.roleBloc.add(
         UpdateRoleRequested(
           roleId: widget.role!.id,
           name: name,
-          permissionIds: _selectedPermissionIds.toList(),
+          permissionIds: permIds,
         ),
       );
     }
+  }
+
+  KeyEventResult _handleKey(KeyEvent event, bool isSaving) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    final pressed = HardwareKeyboard.instance.logicalKeysPressed;
+    final shiftPressed =
+        pressed.contains(LogicalKeyboardKey.shiftLeft) ||
+        pressed.contains(LogicalKeyboardKey.shiftRight);
+
+    // Shift+Enter => abaikan
+    if (shiftPressed) return KeyEventResult.ignored;
+
+    if (_isEnter(event.logicalKey)) {
+      _submit(isSaving: isSaving);
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -72,17 +132,16 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
         ResponsiveHelper.isMobileSmall(context);
     final isDesktop = ResponsiveHelper.isDesktop(context);
 
-    // ✅ group permission by group name
-    final groupedPermissions = <String, List<Permission>>{};
+    // ✅ grouping permission
+    final Map<String, List<Permission>> grouped = {};
     for (final p in widget.allPermissions) {
       final g = (p.group).toString().trim().isEmpty ? 'Lainnya' : p.group;
-      (groupedPermissions[g] ??= []).add(p);
+      (grouped[g] ??= <Permission>[]).add(p);
     }
 
-    // sort groups + sort permissions by name
-    final groupEntries = groupedPermissions.entries.toList()
+    final groups = grouped.entries.toList()
       ..sort((a, b) => a.key.toLowerCase().compareTo(b.key.toLowerCase()));
-    for (final e in groupEntries) {
+    for (final e in groups) {
       e.value.sort(
         (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
       );
@@ -93,34 +152,26 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
         ? "Buat role dan pilih permission yang dibutuhkan."
         : "Perbarui nama role dan permission.";
 
-    // dialog sizing
     final double maxDialogWidth = isDesktop ? 680 : 740;
 
-    return BlocListener<RoleManagementBloc, RoleManagementState>(
+    return BlocConsumer<RoleManagementBloc, RoleManagementState>(
+      // ✅ PAKAI BLOC YANG DIKIRIM (bukan context)
+      bloc: widget.roleBloc,
       listener: (context, state) {
         if (state is RoleManagementActionSuccess) {
           Navigator.of(context).pop();
         } else if (state is RoleManagementFailure) {
-          final snackBar = SnackBar(
-            elevation: 0,
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: Colors.transparent,
-            content: AwesomeSnackbarContent(
-              title: 'Gagal!',
-              message: state.error,
-              contentType: ContentType.failure,
-            ),
-          );
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(snackBar);
+          _snackFail(state.error);
         }
       },
-      child: BlocBuilder<RoleManagementBloc, RoleManagementState>(
-        builder: (context, state) {
-          final bool isSaving = state is RoleManagementLoading;
+      builder: (context, state) {
+        final isSaving = state is RoleManagementLoading;
 
-          return AlertDialog(
+        return Focus(
+          focusNode: _dialogFocusNode,
+          autofocus: true,
+          onKeyEvent: (_, event) => _handleKey(event, isSaving),
+          child: AlertDialog(
             insetPadding: EdgeInsets.symmetric(
               horizontal: isMobileSmall ? 12 : 18,
               vertical: isMobileSmall ? 14 : 24,
@@ -175,7 +226,6 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
               constraints: BoxConstraints(maxWidth: maxDialogWidth),
               child: SingleChildScrollView(
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     TextField(
@@ -186,10 +236,10 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _submit(isSaving: isSaving),
                     ),
-
                     SizedBox(height: isMobileSmall ? 14 : 18),
-
                     Row(
                       children: [
                         Text(
@@ -215,10 +265,8 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
                     ),
                     const SizedBox(height: 8),
                     const Divider(height: 1),
-
                     const SizedBox(height: 10),
-
-                    ...groupEntries.map((entry) {
+                    ...groups.map((entry) {
                       final groupName = entry.key;
                       final perms = entry.value;
 
@@ -236,21 +284,20 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
                                   ),
                             ),
                             const SizedBox(height: 10),
-
                             Wrap(
                               spacing: 8,
                               runSpacing: 8,
                               children: perms.map((permission) {
-                                final isSelected = _selectedPermissionIds
+                                final selected = _selectedPermissionIds
                                     .contains(permission.id);
 
                                 return FilterChip(
-                                  selected: isSelected,
+                                  selected: selected,
                                   onSelected: isSaving
                                       ? null
-                                      : (selected) {
+                                      : (v) {
                                           setState(() {
-                                            if (selected) {
+                                            if (v) {
                                               _selectedPermissionIds.add(
                                                 permission.id,
                                               );
@@ -267,7 +314,6 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
                                   ),
                                   label: ConstrainedBox(
                                     constraints: BoxConstraints(
-                                      // ✅ batasi agar chip tidak “melebar” bikin layout jelek di HP kecil
                                       maxWidth: isMobileSmall ? 220 : 260,
                                     ),
                                     child: Text(
@@ -288,8 +334,7 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
                           ],
                         ),
                       );
-                    }),
-
+                    }).toList(),
                     SizedBox(height: isMobileSmall ? 10 : 14),
                   ],
                 ),
@@ -310,7 +355,9 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: isSaving ? null : () => _submit(context),
+                    onPressed: isSaving
+                        ? null
+                        : () => _submit(isSaving: isSaving),
                     child: isSaving
                         ? const SizedBox(
                             width: 20,
@@ -331,7 +378,9 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
                   child: const Text("Batal"),
                 ),
                 FilledButton(
-                  onPressed: isSaving ? null : () => _submit(context),
+                  onPressed: isSaving
+                      ? null
+                      : () => _submit(isSaving: isSaving),
                   child: isSaving
                       ? const SizedBox(
                           width: 20,
@@ -345,9 +394,9 @@ class _RoleFormDialogState extends State<RoleFormDialog> {
                 ),
               ],
             ],
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }

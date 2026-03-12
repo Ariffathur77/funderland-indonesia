@@ -11,19 +11,58 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
 
   BookingBloc({required this.bookingRepository}) : super(BookingInitial()) {
     on<SubmitBooking>(_onSubmitBooking);
+    on<SubmitCashTransaction>(_onSubmitCashTransaction);
     on<CheckBookingStatus>(_onCheckBookingStatus);
     on<PayBooking>(_onPayBooking);
   }
 
+  /// ✅ Handler untuk CASH transaction (details array)
+  Future<void> _onSubmitCashTransaction(
+    SubmitCashTransaction event,
+    Emitter<BookingState> emit,
+  ) async {
+    emit(BookingLoading());
+    try {
+      final booking = await bookingRepository.payCash(
+        details: event.details,
+        cashReceived: event.cashReceived,
+        customerPhone: event.customerPhone,
+        sendWhatsapp: event.sendWhatsapp,
+      );
+
+      final orderId = booking.orderId.trim();
+      if (orderId.isEmpty) {
+        emit(const BookingFailure("Order ID kosong dari server"));
+        return;
+      }
+
+      emit(BookingCashSuccess(booking));
+    } catch (e) {
+      final msg = e
+          .toString()
+          .replaceFirst(RegExp(r'^Exception:\s*'), '')
+          .trim();
+      emit(BookingFailure(msg));
+    }
+  }
+
   /// ✅ FIX UTAMA:
-  /// Submit -> create draft -> langsung pay -> emit BookingSuccess yang sudah ada redirectUrl
+  /// - TUNAI/NON-TUNAI: /bookings -> selesai (PAID)
+  /// - MIDTRANS: /bookings -> /pay -> redirect_url (MERGE TANPA HILANG FIELD)
   Future<void> _onSubmitBooking(
     SubmitBooking event,
     Emitter<BookingState> emit,
   ) async {
     emit(BookingLoading());
+
     try {
-      // 1) create booking (DRAFT)
+      // ✅ pakai normalisasi yg sama kayak model
+      final pmNorm = (event.bookingData.toJson()['payment_method'] ?? '')
+          .toString()
+          .trim()
+          .toUpperCase();
+
+      // ✅ 1) CREATE BOOKING dulu (baik POS maupun MIDTRANS)
       final booking = await bookingRepository.createBooking(event.bookingData);
 
       final orderId = booking.orderId.trim();
@@ -32,7 +71,13 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
         return;
       }
 
-      // 2) langsung create midtrans redirect_url
+      // ✅ 2) POS: langsung sukses
+      if (pmNorm == 'TUNAI' || pmNorm == 'NON-TUNAI') {
+        emit(BookingSuccess(booking));
+        return;
+      }
+
+      // ✅ 3) MIDTRANS: ambil redirect_url
       final payRes = await bookingRepository.payBooking(orderId);
       final redirectUrl = payRes.redirectUrl.trim();
 
@@ -43,21 +88,21 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
         return;
       }
 
-      // 3) gabungkan redirectUrl ke BookingResponse supaya UI tinggal buka browser
-      final merged = BookingResponse(
-        id: booking.id,
-        orderId: booking.orderId,
-        eventId: booking.eventId,
-        status: booking.status, // backend pay akan ubah PENDING, tapi gapapa
-        redirectUrl: redirectUrl,
-        createdAt: booking.createdAt,
-        eventManagement: booking.eventManagement,
-        totalAmount: booking.totalAmount,
-      );
+      // ✅ 4) MERGE TANPA HILANG FIELD:
+      // Pakai toJson() booking yang sudah lengkap (termasuk price_lock, add_ons, dll)
+      // lalu inject redirect_url, parse balik via fromJson()
+      final mergedMap = booking.toJson();
+      mergedMap['redirect_url'] = redirectUrl;
+
+      final merged = BookingResponse.fromJson(mergedMap);
 
       emit(BookingSuccess(merged));
     } catch (e) {
-      emit(BookingFailure(e.toString()));
+      final msg = e
+          .toString()
+          .replaceFirst(RegExp(r'^Exception:\s*'), '')
+          .trim();
+      emit(BookingFailure(msg));
     }
   }
 
@@ -70,11 +115,15 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
       final booking = await bookingRepository.getBooking(event.orderId);
       emit(BookingSuccess(booking));
     } catch (e) {
-      emit(BookingFailure(e.toString()));
+      final msg = e
+          .toString()
+          .replaceFirst(RegExp(r'^Exception:\s*'), '')
+          .trim();
+      emit(BookingFailure(msg));
     }
   }
 
-  /// (Optional) kalau kamu tetap butuh tombol bayar manual di tempat lain
+  /// Optional: tombol bayar manual
   Future<void> _onPayBooking(
     PayBooking event,
     Emitter<BookingState> emit,
@@ -91,7 +140,11 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
 
       emit(BookingPaySuccess(url));
     } catch (e) {
-      emit(BookingFailure(e.toString()));
+      final msg = e
+          .toString()
+          .replaceFirst(RegExp(r'^Exception:\s*'), '')
+          .trim();
+      emit(BookingFailure(msg));
     }
   }
 }

@@ -16,10 +16,18 @@ class AddDevice extends DeviceEvent {
   // ✅ tambah
   final String apiKey;
 
-  const AddDevice({required this.name, this.description, required this.apiKey});
+  // ✅ tambah kasirIds
+  final List<int>? kasirIds;
+
+  const AddDevice({
+    required this.name,
+    this.description,
+    required this.apiKey,
+    this.kasirIds,
+  });
 
   @override
-  List<Object?> get props => [name, description, apiKey];
+  List<Object?> get props => [name, description, apiKey, kasirIds];
 }
 
 class UpdateDevice extends DeviceEvent {
@@ -30,15 +38,19 @@ class UpdateDevice extends DeviceEvent {
   // ✅ tambah
   final String apiKey;
 
+  // ✅ tambah kasirIds
+  final List<int>? kasirIds;
+
   const UpdateDevice({
     required this.deviceId,
     required this.name,
     this.description,
     required this.apiKey,
+    this.kasirIds,
   });
 
   @override
-  List<Object?> get props => [deviceId, name, description, apiKey];
+  List<Object?> get props => [deviceId, name, description, apiKey, kasirIds];
 }
 
 class DeleteDevice extends DeviceEvent {
@@ -53,11 +65,12 @@ class DeleteDevice extends DeviceEvent {
 class FetchDevicesWithFilters extends DeviceEvent {
   final int? locationId;
   final String? type;
+  final int? kasirId;
 
-  const FetchDevicesWithFilters({this.locationId, this.type});
+  const FetchDevicesWithFilters({this.locationId, this.type, this.kasirId});
 
   @override
-  List<Object?> get props => [locationId, type];
+  List<Object?> get props => [locationId, type, kasirId];
 }
 
 class ScanPrinters extends DeviceEvent {}
@@ -77,4 +90,28 @@ class RegisterPrinter extends DeviceEvent {
 
   @override
   List<Object?> get props => [name, ipAddress, port, description];
+}
+
+// -----------------------
+// Cashier-specific Events
+// -----------------------
+
+class FetchCashiers extends DeviceEvent {}
+
+class GetPrinterStatus extends DeviceEvent {
+  final int deviceId;
+
+  const GetPrinterStatus({required this.deviceId});
+
+  @override
+  List<Object?> get props => [deviceId];
+}
+
+class TestPrint extends DeviceEvent {
+  final int deviceId;
+
+  const TestPrint({required this.deviceId});
+
+  @override
+  List<Object?> get props => [deviceId];
 }

@@ -1,0 +1,64 @@
+import 'package:equatable/equatable.dart';
+import 'print_ticket.dart';
+
+class PrintQueueItem extends Equatable {
+  final int bookingId;
+  final String orderId;
+  final String status;
+  final String bookingDate;
+  final String? eventName;
+  final int? locationId;
+
+  final int ticketQuantity;
+  final int companionQuantity;
+  final int totalAmount;
+
+  final String? paymentMethod;
+  final String? customerPhone;
+  final String? cashierName;
+  final String? createdAt;
+
+  final List<PrintTicket> tickets;
+
+  const PrintQueueItem({
+    required this.bookingId,
+    required this.orderId,
+    required this.status,
+    required this.bookingDate,
+    required this.eventName,
+    required this.locationId,
+    required this.ticketQuantity,
+    required this.companionQuantity,
+    required this.totalAmount,
+    required this.paymentMethod,
+    required this.customerPhone,
+    required this.cashierName,
+    required this.createdAt,
+    required this.tickets,
+  });
+
+  factory PrintQueueItem.fromJson(Map<String, dynamic> json) {
+    final ticketsJson = (json['tickets'] as List? ?? const []);
+    return PrintQueueItem(
+      bookingId: (json['booking_id'] ?? 0) as int,
+      orderId: (json['order_id'] ?? '').toString(),
+      status: (json['status'] ?? '').toString(),
+      bookingDate: (json['booking_date'] ?? '').toString(),
+      eventName: json['event_name']?.toString(),
+      locationId: json['location_id'] is int ? json['location_id'] as int : int.tryParse('${json['location_id']}'),
+      ticketQuantity: (json['ticket_quantity'] ?? 0) as int,
+      companionQuantity: (json['companion_quantity'] ?? 0) as int,
+      totalAmount: (json['total_amount'] ?? 0) as int,
+      paymentMethod: json['payment_method']?.toString(),
+      customerPhone: json['customer_phone']?.toString(),
+      cashierName: json['cashier_name']?.toString(),
+      createdAt: json['created_at']?.toString(),
+      tickets: ticketsJson
+          .map((e) => PrintTicket.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  @override
+  List<Object?> get props => [bookingId, orderId, status, bookingDate, eventName, locationId, tickets];
+}

@@ -1,4 +1,8 @@
+// lib/screens/content/event/lokasi_event_content.dart
+// FULL CODE - LokasiEventContent (responsive + elegant UI + FIX ENTER SUBMIT)
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'; // ✅ NEW: for Shortcuts/Keyboard Enter
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dart';
 import 'package:funderland_indonesia/models/event_location.dart';
@@ -309,7 +313,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                 ],
               ),
               const SizedBox(height: 24),
-
               Container(
                 height: 56,
                 decoration: BoxDecoration(
@@ -318,7 +321,6 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                 ),
               ),
               const SizedBox(height: 24),
-
               if (mobile)
                 ...List.generate(
                   5,
@@ -503,7 +505,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
         child: FractionallySizedBox(
           widthFactor: widthFactor,
           child: SingleChildScrollView(
-            padding: EdgeInsets.zero, // ✅ jangan pakai padding besar global
+            padding: EdgeInsets.zero,
             child: Padding(
               padding: innerPad,
               child: Column(
@@ -511,9 +513,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
                 children: [
                   if (!isMobile) SizedBox(height: sizes.gapSm),
                   _buildHeader(context, isMobile, sizes),
-
                   SizedBox(height: sizes.gapMd),
-
                   if (isMobile) ...[
                     _buildSearchBar(context, sizes),
                     SizedBox(height: sizes.gapLg),
@@ -571,7 +571,9 @@ class _LokasiEventContentState extends State<LokasiEventContent>
   // HEADER
   // ============================================================
   Widget _buildHeader(BuildContext context, bool isMobile, AppSizes sizes) {
-    return isMobile ? _buildMobileHeader(sizes) : _buildDesktopHeader(sizes);
+    return isMobile
+        ? _buildMobileHeader(sizes)
+        : _buildDesktopHeader(context, sizes);
   }
 
   Widget _buildMobileHeader(AppSizes sizes) {
@@ -618,7 +620,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     );
   }
 
-  Widget _buildDesktopHeader(AppSizes sizes) {
+  Widget _buildDesktopHeader(BuildContext context, AppSizes sizes) {
     return Container(
       padding: EdgeInsets.all(sizes.cardPadding + 4),
       decoration: BoxDecoration(
@@ -1220,7 +1222,7 @@ class _LokasiEventContentState extends State<LokasiEventContent>
   }
 
   // ============================================================
-  // DIALOG ADD / EDIT (RESPONSIVE)
+  // DIALOG ADD / EDIT (RESPONSIVE) - FIX ENTER = SIMPAN
   // ============================================================
   void _showAddOrEditLocationDialog(
     BuildContext context, {
@@ -1256,109 +1258,154 @@ class _LokasiEventContentState extends State<LokasiEventContent>
       text: (location?.longitude == null) ? '' : '${location!.longitude}',
     );
 
+    // ✅ Focus nodes (enter -> next / done)
+    final nameFocus = FocusNode();
+    final addressFocus = FocusNode();
+    final latFocus = FocusNode();
+    final lonFocus = FocusNode();
+
+    void submit(BuildContext dialogContext) {
+      final name = nameController.text.trim();
+      final address = addressController.text.trim();
+      final lat = double.tryParse(latController.text.trim());
+      final lng = double.tryParse(lonController.text.trim());
+
+      if (name.isEmpty || address.isEmpty || lat == null || lng == null) {
+        _showErrorSnackBar('Mohon lengkapi data & koordinat valid');
+        return;
+      }
+
+      if (isEditing) {
+        _updateLocation(location.id, name, address, lat, lng);
+      } else {
+        _addLocation(name, address, lat, lng);
+      }
+
+      Navigator.of(dialogContext).pop();
+    }
+
     showDialog(
       context: context,
       builder: (dialogContext) {
         final maxH = MediaQuery.of(dialogContext).size.height * 0.72;
 
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: _cardBorderRadius),
-          title: Text(
-            isEditing ? 'Edit Lokasi' : 'Tambah Lokasi Baru',
-            style: GoogleFonts.poppins(
-              fontWeight: FontWeight.w600,
-              fontSize: sizes.h3,
-            ),
-          ),
-          content: SizedBox(
-            width: dialogWidth,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxH),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _dialogField(
-                      controller: nameController,
-                      label: 'Nama Lokasi',
-                      icon: Icons.location_city,
-                    ),
-                    _dialogField(
-                      controller: addressController,
-                      label: 'Alamat Lengkap',
-                      icon: Icons.location_on_outlined,
-                      maxLines: isMobile ? 2 : 1,
-                    ),
-                    _dialogField(
-                      controller: latController,
-                      label: 'Latitude',
-                      icon: Icons.explore_outlined,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                    ),
-                    _dialogField(
-                      controller: lonController,
-                      label: 'Longitude',
-                      icon: Icons.gps_fixed,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                    ),
-                  ],
+        return Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            // ✅ Enter / NumpadEnter will trigger ActivateIntent
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (intent) {
+                  // ✅ Optional: kalau address multiline di mobile, biarkan Enter jadi newline.
+                  if (isMobile && addressFocus.hasFocus) return null;
+                  submit(dialogContext);
+                  return null;
+                },
+              ),
+            },
+            child: Focus(
+              autofocus: true,
+              child: AlertDialog(
+                shape: RoundedRectangleBorder(borderRadius: _cardBorderRadius),
+                title: Text(
+                  isEditing ? 'Edit Lokasi' : 'Tambah Lokasi Baru',
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600,
+                    fontSize: sizes.h3,
+                  ),
                 ),
+                content: SizedBox(
+                  width: dialogWidth,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxH),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _dialogField(
+                            controller: nameController,
+                            label: 'Nama Lokasi',
+                            icon: Icons.location_city,
+                            focusNode: nameFocus,
+                            textInputAction: TextInputAction.next,
+                            onSubmitted: (_) => FocusScope.of(
+                              dialogContext,
+                            ).requestFocus(addressFocus),
+                          ),
+                          _dialogField(
+                            controller: addressController,
+                            label: 'Alamat Lengkap',
+                            icon: Icons.location_on_outlined,
+                            maxLines: isMobile ? 2 : 1,
+                            focusNode: addressFocus,
+                            textInputAction: TextInputAction.next,
+                            onSubmitted: (_) => FocusScope.of(
+                              dialogContext,
+                            ).requestFocus(latFocus),
+                          ),
+                          _dialogField(
+                            controller: latController,
+                            label: 'Latitude',
+                            icon: Icons.explore_outlined,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            focusNode: latFocus,
+                            textInputAction: TextInputAction.next,
+                            onSubmitted: (_) => FocusScope.of(
+                              dialogContext,
+                            ).requestFocus(lonFocus),
+                          ),
+                          _dialogField(
+                            controller: lonController,
+                            label: 'Longitude',
+                            icon: Icons.gps_fixed,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            focusNode: lonFocus,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => submit(
+                              dialogContext,
+                            ), // ✅ enter on last field = submit
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                actions: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        child: const Text('Batal'),
+                      ),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _primaryColor,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          padding: sizes.buttonPadding,
+                        ),
+                        onPressed: () => submit(dialogContext),
+                        child: const Text('Simpan'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          actions: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Batal'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _primaryColor,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    padding: sizes.buttonPadding,
-                  ),
-                  child: const Text('Simpan'),
-                  onPressed: () {
-                    final name = nameController.text.trim();
-                    final address = addressController.text.trim();
-                    final lat = double.tryParse(latController.text.trim());
-                    final lng = double.tryParse(lonController.text.trim());
-
-                    if (name.isEmpty ||
-                        address.isEmpty ||
-                        lat == null ||
-                        lng == null) {
-                      _showErrorSnackBar(
-                        'Mohon lengkapi data & koordinat valid',
-                      );
-                      return;
-                    }
-
-                    if (isEditing) {
-                      _updateLocation(location.id, name, address, lat, lng);
-                    } else {
-                      _addLocation(name, address, lat, lng);
-                    }
-
-                    Navigator.of(dialogContext).pop();
-                  },
-                ),
-              ],
-            ),
-          ],
         );
       },
     );
@@ -1370,13 +1417,21 @@ class _LokasiEventContentState extends State<LokasiEventContent>
     required IconData icon,
     TextInputType? keyboardType,
     int maxLines = 1,
+
+    // ✅ NEW: focus + action + submit
+    FocusNode? focusNode,
+    TextInputAction? textInputAction,
+    ValueChanged<String>? onSubmitted,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: TextField(
         controller: controller,
+        focusNode: focusNode,
         maxLines: maxLines,
         keyboardType: keyboardType,
+        textInputAction: textInputAction,
+        onSubmitted: onSubmitted,
         decoration: InputDecoration(
           labelText: label,
           prefixIcon: Icon(icon),

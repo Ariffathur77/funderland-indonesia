@@ -32,15 +32,41 @@ Map<String, dynamic> _$LoginDataToJson(LoginData instance) => <String, dynamic>{
   'user': instance.user,
 };
 
+AccessibleLocation _$AccessibleLocationFromJson(Map<String, dynamic> json) =>
+    AccessibleLocation(
+      id: (json['id'] as num).toInt(),
+      name: json['name'] as String,
+      address: json['address'] as String?,
+    );
+
+Map<String, dynamic> _$AccessibleLocationToJson(AccessibleLocation instance) =>
+    <String, dynamic>{
+      'id': instance.id,
+      'name': instance.name,
+      'address': instance.address,
+    };
+
 User _$UserFromJson(Map<String, dynamic> json) => User(
   id: (json['id'] as num).toInt(),
   name: json['name'] as String,
   username: json['username'] as String,
   email: json['email'] as String,
   phone: json['phone'] as String,
-  role: Role.fromJson(json['role'] as Map<String, dynamic>),
+  role: AuthRole.fromJson(json['role'] as Map<String, dynamic>),
   isActive: json['is_active'] as bool,
   shift: json['shift'] as String?,
+  shiftStart: json['shift_start'] as String?,
+  shiftEnd: json['shift_end'] as String?,
+  currentShift: json['current_shift'] as String?,
+  shiftName: json['shift_name'] as String?,
+  accessibleLocations: (json['accessible_locations'] as List<dynamic>?)
+      ?.map((e) => AccessibleLocation.fromJson(e as Map<String, dynamic>))
+      .toList(),
+  currentLocation: json['current_location'] == null
+      ? null
+      : AccessibleLocation.fromJson(
+          json['current_location'] as Map<String, dynamic>,
+        ),
 );
 
 Map<String, dynamic> _$UserToJson(User instance) => <String, dynamic>{
@@ -52,33 +78,24 @@ Map<String, dynamic> _$UserToJson(User instance) => <String, dynamic>{
   'role': instance.role,
   'is_active': instance.isActive,
   'shift': instance.shift,
+  'shift_start': instance.shiftStart,
+  'shift_end': instance.shiftEnd,
+  'current_shift': instance.currentShift,
+  'shift_name': instance.shiftName,
+  'accessible_locations': instance.accessibleLocations,
+  'current_location': instance.currentLocation,
 };
 
-Role _$RoleFromJson(Map<String, dynamic> json) => Role(
+AuthRole _$AuthRoleFromJson(Map<String, dynamic> json) => AuthRole(
   id: (json['id'] as num).toInt(),
   name: json['name'] as String,
-  permissions: (json['permissions'] as List<dynamic>)
-      .map((e) => Permission.fromJson(e as Map<String, dynamic>))
-      .toList(),
+  permissions: json['permissions'] == null
+      ? []
+      : parsePermissionsToStrings(json['permissions']),
 );
 
-Map<String, dynamic> _$RoleToJson(Role instance) => <String, dynamic>{
+Map<String, dynamic> _$AuthRoleToJson(AuthRole instance) => <String, dynamic>{
   'id': instance.id,
   'name': instance.name,
   'permissions': instance.permissions,
 };
-
-Permission _$PermissionFromJson(Map<String, dynamic> json) => Permission(
-  id: (json['id'] as num).toInt(),
-  code: json['code'] as String,
-  name: json['name'] as String,
-  group: json['group'] as String,
-);
-
-Map<String, dynamic> _$PermissionToJson(Permission instance) =>
-    <String, dynamic>{
-      'id': instance.id,
-      'code': instance.code,
-      'name': instance.name,
-      'group': instance.group,
-    };

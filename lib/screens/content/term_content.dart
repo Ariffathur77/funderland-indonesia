@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 // ✅ app_responsive
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
@@ -12,223 +13,216 @@ class TermAndConditionContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final sizes = AppSizes.of(context);
 
     final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
     final isMobile = ResponsiveHelper.isMobile(context) || isMobileSmall;
     final isTablet = ResponsiveHelper.isTablet(context);
-    final isDesktop = ResponsiveHelper.isDesktop(context);
 
-    // paddings
-    final double pad = sizes.cardPadding; // 12/16/20/24
-    final EdgeInsets pagePad = EdgeInsets.all(isMobileSmall ? 16 : pad);
+    // ✅ FULL WIDTH padding
+    final double hPad = sizes.hPadding;
+    final double gap = sizes.gapMd;
+    final double gapLg = sizes.gapLg;
+
+    final EdgeInsets pagePad = EdgeInsets.fromLTRB(
+      hPad,
+      isMobile ? 16 : 18,
+      hPad,
+      isMobile ? 22 : 28,
+    );
 
     // typography
     final double titleSize = isMobileSmall
         ? 18
-        : (isMobile ? 22 : (isTablet ? 26 : 28));
+        : (isMobile ? 22 : (isTablet ? 28 : 30));
     final double subtitleSize = isMobileSmall ? 12 : (isMobile ? 13 : 14);
-    final double sectionTitleSize = isMobileSmall ? 16 : (isMobile ? 18 : 20);
-    final double paragraphSize = isMobileSmall ? 13.5 : 16;
+    final double sectionTitleSize = isMobileSmall ? 18 : (isMobile ? 20 : 22);
+    final double paragraphSize = isMobileSmall ? 13.5 : (isMobile ? 14.5 : 16);
 
     // card/container
-    final double radius = sizes.radius; // 10/12/14/16
-    final double gap = sizes.gapMd; // 16
+    final double radius = sizes.radius;
+    final double cardPad = isMobileSmall ? 16 : sizes.cardPadding;
 
-    Widget content = SingleChildScrollView(
-      padding: pagePad,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final lastUpdated = DateFormat(
+      'dd MMMM yyyy',
+      'id_ID',
+    ).format(DateTime.now());
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F8FB),
+      body: ListView(
+        padding: pagePad,
         children: [
-          // Judul Utama dan Tanggal Update
-          Text(
-            'Ketentuan Penggunaan Website Penjualan Tiket - Funderland',
-            style: GoogleFonts.poppins(
-              fontSize: titleSize,
-              fontWeight: FontWeight.w800,
-              height: 1.25,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Terakhir diperbarui: 09 Desember 2024',
-            style: GoogleFonts.poppins(
-              fontSize: subtitleSize,
-              color: Colors.grey[600],
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          SizedBox(height: gap),
-
-          _buildParagraph(
-            'Selamat datang di Website Penjualan Tiket Wahana Funderland. Dengan mengakses atau menggunakan layanan kami, Anda menyetujui untuk terikat oleh Ketentuan Penggunaan ini. Mohon baca dengan saksama sebelum melanjutkan.',
-            fontSize: paragraphSize,
-          ),
-          const Divider(height: 40),
-
-          _buildSection(
-            title: 'Definisi',
-            titleSize: sectionTitleSize,
-            children: [
-              _buildListItem(
-                'Website Funderland: Platform digital yang menyediakan layanan pembelian tiket untuk wahana permainan.',
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Pengguna: Setiap individu atau entitas yang mengakses dan menggunakan sistem ini.',
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Tiket Elektronik: Bukti pembelian digital yang berisi informasi untuk mengakses wahana Funderland.',
-                fontSize: paragraphSize,
-              ),
-            ],
-          ),
-
-          _buildSection(
-            title: 'Pendaftaran dan Akun',
-            titleSize: sectionTitleSize,
-            children: [
-              _buildListItem(
-                'Pengguna harus mendaftar dengan memberikan informasi yang akurat, seperti nama lengkap, email, dan nomor telepon.',
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Pengguna bertanggung jawab atas keamanan akun dan kata sandi.',
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Penggunaan akun untuk aktivitas ilegal atau melanggar ketentuan ini dilarang dan dapat mengakibatkan penangguhan akun.',
-                fontSize: paragraphSize,
-              ),
-            ],
-          ),
-
-          _buildSection(
-            title: 'Pembelian Tiket',
-            titleSize: sectionTitleSize,
-            children: [
-              _buildListItem(
-                'Semua pembelian tiket bersifat final dan tidak dapat dikembalikan, kecuali dinyatakan lain dalam kebijakan pengembalian kami.',
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Tiket hanya berlaku untuk tanggal dan waktu yang tertera pada tiket.',
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Tiket tidak dapat dipindahtangankan kecuali diizinkan secara eksplisit oleh Funderland.',
-                fontSize: paragraphSize,
-              ),
-            ],
-          ),
-
-          _buildSection(
-            title: 'Penggunaan Tiket',
-            titleSize: sectionTitleSize,
-            children: [
-              _buildListItem(
-                'Tiket elektronik harus ditunjukkan pada saat masuk ke wahana, baik dalam bentuk digital maupun cetak.',
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Tiket hanya dapat digunakan oleh pemegang tiket yang namanya terdaftar di sistem.',
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Pemalsuan tiket adalah tindakan ilegal dan dapat dikenakan sanksi hukum.',
-                fontSize: paragraphSize,
-              ),
-            ],
-          ),
-
-          _buildSection(
-            title: 'Kebijakan Pengembalian dan Pembatalan',
-            titleSize: sectionTitleSize,
-            children: [
-              _buildParagraph(
-                'Pembatalan pembelian tiket hanya diperbolehkan dalam kondisi tertentu, seperti:',
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Wahana ditutup karena alasan operasional.',
-                isSubItem: true,
-                fontSize: paragraphSize,
-              ),
-              _buildListItem(
-                'Kesalahan teknis yang dilakukan oleh sistem Funderland.',
-                isSubItem: true,
-                fontSize: paragraphSize,
-              ),
-              _buildParagraph(
-                'Untuk permintaan pengembalian, pengguna harus mengajukan klaim melalui +62 821 6754 4277 dalam waktu 24 jam sejak tanggal pembelian.',
-                fontSize: paragraphSize,
-              ),
-            ],
-          ),
-
-          _buildSection(
-            title: 'Kontak Kami',
-            titleSize: sectionTitleSize,
-            children: [
-              _buildParagraph(
-                'Jika Anda memiliki pertanyaan, keluhan, atau memerlukan bantuan, hubungi kami di:',
-                fontSize: paragraphSize,
-              ),
-              const SizedBox(height: 12),
-
-              _buildContactItem(
-                Icons.email_outlined,
-                "Email",
-                "funderland.indo@gmail.com",
-                fontSize: paragraphSize,
-              ),
-
-              _buildContactItem(
-                Icons.phone_outlined,
-                "Telepon",
-                "+62 821 6754 4277",
-                fontSize: paragraphSize,
-              ),
-              _buildContactItem(
-                Icons.location_on_outlined,
-                "Alamat",
-                "Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H, Kec. Penjaringan, DKI Jakarta 14470",
-                fontSize: paragraphSize,
-              ),
-            ],
-          ),
-
-          // bottom space
-          SizedBox(height: isMobile ? 10 : 16),
-        ],
-      ),
-    );
-
-    // ✅ Desktop/Tablet: center + card. Mobile: plain.
-    if (isDesktop || isTablet) {
-      final maxW = isDesktop ? 980.0 : 900.0;
-
-      return Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxW),
-          child: Card(
-            elevation: 1.5,
-            margin: EdgeInsets.all(isDesktop ? 24 : 18),
+          Card(
+            elevation: 0,
+            margin: EdgeInsets.zero,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(radius),
             ),
-            color: theme.colorScheme.surface,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(radius),
-              child: content,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                border: Border.all(color: theme.dividerColor.withOpacity(0.10)),
+                color: cs.surface,
+              ),
+              padding: EdgeInsets.all(cardPad),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // ✅ Header seperti screenshot (simple)
+                  Text(
+                    'Syarat & Ketentuan',
+                    style: GoogleFonts.poppins(
+                      fontSize: titleSize,
+                      fontWeight: FontWeight.w900,
+                      height: 1.15,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Funderland Indonesia',
+                    style: GoogleFonts.poppins(
+                      fontSize: isMobileSmall ? 13 : 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.grey[700],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Terakhir diperbarui: $lastUpdated',
+                    style: GoogleFonts.poppins(
+                      fontSize: subtitleSize,
+                      color: Colors.grey[600],
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+
+                  SizedBox(height: gapLg),
+
+                  _buildParagraph(
+                    'Dengan mengakses atau menggunakan platform Funderland, Anda dianggap telah membaca dan menyetujui syarat & ketentuan berikut.',
+                    fontSize: paragraphSize,
+                  ),
+
+                  SizedBox(height: gapLg),
+
+                  // ✅ Section: Pendaftaran dan Akun
+                  _buildSection(
+                    title: 'Pendaftaran dan Akun',
+                    titleSize: sectionTitleSize,
+                    gap: gap,
+                    children: [
+                      _buildParagraph(
+                        'Pengguna harus mendaftar dengan memberikan informasi yang akurat, seperti nama lengkap, email, dan nomor telepon.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildParagraph(
+                        'Pengguna bertanggung jawab atas keamanan akun dan kata sandi.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildParagraph(
+                        'Penggunaan akun untuk aktivitas ilegal atau melanggar ketentuan ini dilarang dan dapat mengakibatkan penangguhan akun.',
+                        fontSize: paragraphSize,
+                      ),
+                    ],
+                  ),
+
+                  // ✅ Section: Pembelian Tiket
+                  _buildSection(
+                    title: 'Pembelian Tiket',
+                    titleSize: sectionTitleSize,
+                    gap: gap,
+                    children: [
+                      _buildParagraph(
+                        'Semua pembelian tiket bersifat final dan tidak dapat dikembalikan, kecuali dinyatakan lain dalam kebijakan pengembalian kami.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildParagraph(
+                        'Tiket hanya berlaku untuk tanggal dan waktu yang tertera pada tiket.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildParagraph(
+                        'Tiket tidak dapat dipindahtangankan kecuali diizinkan secara eksplisit oleh Funderland.',
+                        fontSize: paragraphSize,
+                      ),
+                    ],
+                  ),
+
+                  // ✅ Section: Harga dan Pembayaran (yang ada di screenshot)
+                  _buildSection(
+                    title: 'Harga dan Pembayaran',
+                    titleSize: sectionTitleSize,
+                    gap: gap,
+                    children: [
+                      _buildParagraph(
+                        'Semua harga tiket tercantum dalam mata uang Rupiah dan sudah termasuk pajak.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildParagraph(
+                        'Pembayaran dilakukan melalui saluran pembayaran resmi yang tersedia di platform.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildParagraph(
+                        'Jika pembayaran gagal tetapi saldo terpotong, harap segera hubungi layanan pelanggan kami.',
+                        fontSize: paragraphSize,
+                      ),
+                    ],
+                  ),
+
+                  // ✅ Section: Penggunaan Tiket (yang ada di screenshot)
+                  _buildSection(
+                    title: 'Penggunaan Tiket',
+                    titleSize: sectionTitleSize,
+                    gap: gap,
+                    children: [
+                      _buildParagraph(
+                        'Tiket elektronik harus ditunjukkan pada saat masuk ke wahana, baik dalam bentuk digital maupun cetak.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildParagraph(
+                        'Tiket hanya dapat digunakan oleh pemegang tiket yang namanya terdaftar di sistem.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildParagraph(
+                        'Pemalsuan tiket adalah tindakan ilegal dan dapat dikenakan sanksi hukum.',
+                        fontSize: paragraphSize,
+                      ),
+                    ],
+                  ),
+
+                  // ✅ Section: Kebijakan Pengembalian dan Pembatalan (yang ada di screenshot)
+                  _buildSection(
+                    title: 'Kebijakan Pengembalian dan Pembatalan',
+                    titleSize: sectionTitleSize,
+                    gap: gap,
+                    showDivider: false,
+                    children: [
+                      _buildParagraph(
+                        'Pembatalan pembelian tiket hanya diperbolehkan dalam kondisi tertentu, seperti:',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildBulletLine(
+                        'Wahana ditutup karena alasan operasional.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildBulletLine(
+                        'Kesalahan teknis yang dilakukan oleh sistem Funderland.',
+                        fontSize: paragraphSize,
+                      ),
+                      _buildParagraph(
+                        'Untuk permintaan pengembalian, pengguna harus mengajukan klaim melalui +62 821 6754 4277 dalam waktu 24 jam sejak tanggal pembelian.',
+                        fontSize: paragraphSize,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-    }
-
-    return content;
+        ],
+      ),
+    );
   }
 
   // =========================
@@ -239,55 +233,55 @@ class TermAndConditionContent extends StatelessWidget {
     required String title,
     required double titleSize,
     required List<Widget> children,
+    required double gap,
+    bool showDivider = true,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        SizedBox(height: gap),
         Text(
           title,
           style: GoogleFonts.poppins(
             fontSize: titleSize,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w900,
           ),
         ),
-        const SizedBox(height: 14),
+        SizedBox(height: gap),
         ...children,
-        const Divider(height: 40),
+        if (showDivider) Divider(height: gap * 2),
       ],
     );
   }
 
   Widget _buildParagraph(String text, {required double fontSize}) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14.0),
+      padding: const EdgeInsets.only(bottom: 10.0),
       child: Text(
         text,
         style: GoogleFonts.lato(
           fontSize: fontSize,
-          height: 1.55,
+          height: 1.6,
           color: Colors.black87,
         ),
-        textAlign: TextAlign.justify,
+        textAlign: TextAlign.left, // ✅ lebih mirip screenshot
       ),
     );
   }
 
-  Widget _buildListItem(
-    String text, {
-    bool isSubItem = false,
-    required double fontSize,
-  }) {
+  Widget _buildBulletLine(String text, {required double fontSize}) {
     return Padding(
-      padding: EdgeInsets.only(left: isSubItem ? 16.0 : 0, bottom: 10.0),
+      padding: const EdgeInsets.only(left: 6, bottom: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            "• ",
+            '- ',
             style: GoogleFonts.lato(
               fontSize: fontSize,
               fontWeight: FontWeight.w800,
-              height: 1.55,
+              height: 1.6,
+              color: Colors.black87,
             ),
           ),
           Expanded(
@@ -295,51 +289,10 @@ class TermAndConditionContent extends StatelessWidget {
               text,
               style: GoogleFonts.lato(
                 fontSize: fontSize,
-                height: 1.55,
+                height: 1.6,
                 color: Colors.black87,
               ),
-              textAlign: TextAlign.justify,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildContactItem(
-    IconData icon,
-    String label,
-    String value, {
-    required double fontSize,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: Colors.grey.shade700, size: 20),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: GoogleFonts.poppins(
-                    fontWeight: FontWeight.w700,
-                    fontSize: fontSize,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: GoogleFonts.lato(
-                    fontSize: fontSize,
-                    height: 1.45,
-                    color: Colors.black87,
-                  ),
-                ),
-              ],
+              textAlign: TextAlign.left,
             ),
           ),
         ],

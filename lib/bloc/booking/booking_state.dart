@@ -14,15 +14,26 @@ class BookingLoading extends BookingState {}
 class BookingPayLoading extends BookingState {}
 
 class BookingSuccess extends BookingState {
-  final BookingResponse bookingResponse;
-  const BookingSuccess(this.bookingResponse);
+  final BookingResponse booking;
+
+  const BookingSuccess(this.booking);
 
   @override
-  List<Object?> get props => [bookingResponse];
+  List<Object?> get props => [booking];
+}
+
+class BookingCashSuccess extends BookingState {
+  final BookingResponse booking;
+
+  const BookingCashSuccess(this.booking);
+
+  @override
+  List<Object?> get props => [booking];
 }
 
 class BookingPaySuccess extends BookingState {
   final String redirectUrl;
+
   const BookingPaySuccess(this.redirectUrl);
 
   @override
@@ -30,9 +41,10 @@ class BookingPaySuccess extends BookingState {
 }
 
 class BookingFailure extends BookingState {
-  final String error;
-  const BookingFailure(this.error);
+  final String message;
+
+  const BookingFailure(this.message);
 
   @override
-  List<Object?> get props => [error];
+  List<Object?> get props => [message];
 }

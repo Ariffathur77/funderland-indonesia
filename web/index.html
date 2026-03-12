@@ -1,38 +1,227 @@
 <!DOCTYPE html>
 <html>
+
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
-  <base href="$FLUTTER_BASE_HREF">
+  <base href="/">
 
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <meta name="description" content="Funderland Indonesia Web App">
 
-  <!-- iOS meta tags & icons -->
+  <!-- 🔥 MATIKAN SERVICE WORKER FLUTTER (opsional) -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations()
+        .then(regs => regs.forEach(r => r.unregister()));
+    }
+  </script>
+
+  <!-- iOS meta tags -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="funderland_indonesia">
+  <meta name="apple-mobile-web-app-title" content="Funderland Indonesia">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" type="image/png" href="favicon_2026.png">
 
-  <title>funderland_indonesia</title>
-  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+
+  <title>Funderland Indonesia</title>
+
+  <style>
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+      font-family: 'Segoe UI', sans-serif;
+    }
+
+    /* FULLSCREEN SPLASH */
+    #splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      box-sizing: border-box;
+      z-index: 999999;
+
+      background: linear-gradient(180deg,
+          #F05C8E 0%,
+          #E65692 45%,
+          #7C2E8F 100%);
+    }
+
+    #splash.hide {
+      opacity: 0;
+      transform: scale(1.03);
+      pointer-events: none;
+      transition: opacity 300ms ease, transform 300ms ease;
+    }
+
+    /* CARD */
+    .splash-card {
+      width: min(520px, 92vw);
+      padding: 40px 32px;
+      box-sizing: border-box;
+      text-align: center;
+
+      background: rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 26px;
+      backdrop-filter: blur(18px);
+
+      box-shadow:
+        0 20px 60px rgba(0, 0, 0, 0.25),
+        inset 0 0 30px rgba(255, 255, 255, 0.05);
+
+      animation: fadeIn 600ms ease;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(20px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* BRAND */
+    .brand {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .brand img {
+      width: 120px;
+      height: auto;
+      border-radius: 20px;
+      background: white;
+      padding: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: 0.5px;
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 15px;
+      color: rgba(255, 255, 255, 0.9);
+    }
+
+    /* SPINNER */
+    .spinner {
+      margin: 28px auto 18px;
+      width: 42px;
+      height: 42px;
+      border: 4px solid rgba(255, 255, 255, 0.3);
+      border-top: 4px solid #fff;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    /* PROGRESS BAR */
+    .bar {
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.25);
+      border-radius: 50px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+
+    .bar span {
+      display: block;
+      height: 100%;
+      width: 40%;
+      background: #ffffff;
+      border-radius: 50px;
+      animation: loading 1.5s ease-in-out infinite;
+    }
+
+    @keyframes loading {
+      0% {
+        transform: translateX(-100%);
+      }
+
+      50% {
+        transform: translateX(120%);
+      }
+
+      100% {
+        transform: translateX(-100%);
+      }
+    }
+
+    .hint {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.85);
+    }
+  </style>
 </head>
+
 <body>
+  <!-- ✅ Splash / Loading sebelum Flutter siap -->
+  <div id="splash" aria-label="Loading">
+    <div class="splash-card">
+      <div class="brand">
+        <!-- Ganti logo sesuai kebutuhan -->
+        <img src="icons/Icon-192.png" alt="Funderland Logo" onerror="this.style.display='none'">
+        <h1>Funderland Indonesia</h1>
+        <p>Memuat aplikasi…</p>
+      </div>
+
+      <div class="spinner" role="progressbar" aria-valuetext="Loading"></div>
+
+      <div class="bar" aria-hidden="true">
+        <span></span>
+      </div>
+
+      <div class="hint">Mohon tunggu sebentar</div>
+    </div>
+  </div>
+
+  <script>
+    // Sembunyikan splash ketika Flutter sudah render.
+    // Cara aman: tunggu frame pertama dari Flutter (cek adanya flutter-first-frame event).
+    window.addEventListener('flutter-first-frame', function () {
+      const splash = document.getElementById('splash');
+      if (!splash) return;
+      splash.classList.add('hide');
+      setTimeout(() => splash.remove(), 350);
+    });
+
+    // Fallback: kalau event tidak terpanggil, hilangkan setelah beberapa detik.
+    setTimeout(() => {
+      const splash = document.getElementById('splash');
+      if (!splash) return;
+      splash.classList.add('hide');
+      setTimeout(() => splash.remove(), 350);
+    }, 12000);
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 </body>
+
 </html>

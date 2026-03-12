@@ -1,7 +1,12 @@
+// lib/screens/content/event/management_event_content.dart
+// FULL CODE — ManagementEventContent + EventCard (promo + banner cache bust + filters)
+// Catatan: butuh EventFormResult & EventForm dari event_form.dart
+
 import 'dart:async';
 
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/device/device_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_category/event_category_bloc.dart';
@@ -34,6 +39,8 @@ class _ManagementEventContentState extends State<ManagementEventContent>
   late final AnimationController _fadeController;
   late final Animation<double> _fadeAnimation;
 
+  int _listCacheBust = DateTime.now().millisecondsSinceEpoch;
+
   @override
   void initState() {
     super.initState();
@@ -61,34 +68,28 @@ class _ManagementEventContentState extends State<ManagementEventContent>
     super.dispose();
   }
 
-  // ============================================================
-  // ✅ Desktop/Tablet GUTTER TIPIS (biar nggak ada ruang kosong gede)
-  // ============================================================
   EdgeInsets _pagePadding(AppSizes sizes, bool isMobile) {
     if (isMobile) return EdgeInsets.all(sizes.hPadding);
     return const EdgeInsets.symmetric(horizontal: 12, vertical: 12);
   }
 
-  // ✅ Wrapper biar konten desktop/tablet ngisi layar tapi tetap rapi
   Widget _desktopWidthWrap({required bool isMobile, required Widget child}) {
     if (isMobile) return child;
     return Align(
       alignment: Alignment.topCenter,
-      child: FractionallySizedBox(
-        widthFactor: 0.985, // 1.0 kalau mau full banget tanpa gutter
-        child: child,
-      ),
+      child: FractionallySizedBox(widthFactor: 0.985, child: child),
     );
   }
 
   void _applyFilters({bool fromUserAction = true}) {
     final query = _searchController.text.trim();
-
-    // Search only if empty (clear) OR min 2 chars
     if (query.isNotEmpty && query.length < 2) return;
 
     if (mounted) {
-      setState(() => _isSearchLoading = true);
+      setState(() {
+        _isSearchLoading = true;
+        _listCacheBust = DateTime.now().millisecondsSinceEpoch;
+      });
       if (fromUserAction) _fadeController.reset();
     }
 
@@ -131,7 +132,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
     BuildContext context, {
     EventManagement? event,
   }) async {
-    final result = await showDialog<EventManagement>(
+    final res = await showDialog<EventFormResult?>(
       context: context,
       builder: (ctx) => MultiBlocProvider(
         providers: [
@@ -143,15 +144,19 @@ class _ManagementEventContentState extends State<ManagementEventContent>
       ),
     );
 
-    if (!mounted || result == null) return;
+    if (!mounted || res == null) return;
+
+    final eventToSubmit = res.event;
 
     if (event != null) {
       context.read<EventManagementBloc>().add(
-        UpdateEvent(id: event.id, event: result),
+        UpdateEvent(id: event.id, event: eventToSubmit),
       );
       _showSuccessSnackbar('Berhasil!', 'Event telah berhasil diperbarui.');
     } else {
-      context.read<EventManagementBloc>().add(CreateEvent(event: result));
+      context.read<EventManagementBloc>().add(
+        CreateEvent(event: eventToSubmit),
+      );
       _showSuccessSnackbar(
         'Luar Biasa!',
         'Event baru telah berhasil ditambahkan.',
@@ -201,6 +206,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
       _searchController.clear();
       _selectedLocationId = null;
       _selectedSortBy = null;
+      _listCacheBust = DateTime.now().millisecondsSinceEpoch;
     });
 
     _fadeController.reset();
@@ -269,6 +275,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
                                 final event = state.events[index];
                                 return _EventCard(
                                   event: event,
+                                  listCacheBust: _listCacheBust,
                                   onEdit: () =>
                                       _openEventForm(context, event: event),
                                   onDelete: () =>
@@ -278,7 +285,6 @@ class _ManagementEventContentState extends State<ManagementEventContent>
                             );
                           }
 
-                          // ✅ Desktop/Tablet: rapetin kiri-kanan
                           final gridPad = _pagePadding(sizes, false);
 
                           return _desktopWidthWrap(
@@ -287,13 +293,10 @@ class _ManagementEventContentState extends State<ManagementEventContent>
                               builder: (context, constraints) {
                                 final maxCrossAxisExtent =
                                     (device == DeviceSize.desktop)
-                                    ? 420.0
-                                    : 400.0;
+                                    ? 460.0
+                                    : 440.0;
 
-                                final mainAxisExtent =
-                                    (device == DeviceSize.desktop)
-                                    ? 520.0
-                                    : 520.0;
+                                final mainAxisExtent = 620.0;
 
                                 return GridView.builder(
                                   physics:
@@ -311,6 +314,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
                                     final event = state.events[index];
                                     return _EventCard(
                                       event: event,
+                                      listCacheBust: _listCacheBust,
                                       onEdit: () =>
                                           _openEventForm(context, event: event),
                                       onDelete: () =>
@@ -436,6 +440,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
               _isSearching = false;
               _isSearchLoading = false;
               _searchController.clear();
+              _listCacheBust = DateTime.now().millisecondsSinceEpoch;
             });
             _fadeController.reset();
             context.read<EventManagementBloc>().add(
@@ -681,24 +686,26 @@ class _ManagementEventContentState extends State<ManagementEventContent>
         padding: _pagePadding(sizes, false),
         child: Column(
           children: [
-            // Row 1: sort + location
             Row(
               children: [
                 Flexible(
-                  child: DropdownButtonFormField<String>(
+                  child: DropdownButtonFormField<String?>(
                     isExpanded: true,
                     value: _selectedSortBy,
                     hint: const Text("Urutkan Harga"),
                     items: const [
-                      DropdownMenuItem(
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text("Default"),
+                      ),
+                      DropdownMenuItem<String?>(
                         value: 'price_desc',
                         child: Text("Tinggi ke Rendah"),
                       ),
-                      DropdownMenuItem(
+                      DropdownMenuItem<String?>(
                         value: 'price_asc',
                         child: Text("Rendah ke Tinggi"),
                       ),
-                      DropdownMenuItem(value: null, child: Text("Default")),
                     ],
                     onChanged: (value) {
                       setState(() => _selectedSortBy = value);
@@ -761,8 +768,6 @@ class _ManagementEventContentState extends State<ManagementEventContent>
               ],
             ),
             SizedBox(height: sizes.gapMd),
-
-            // Row 2: search + add
             Row(
               children: [
                 Expanded(
@@ -819,13 +824,29 @@ class _ManagementEventContentState extends State<ManagementEventContent>
   }
 }
 
+enum _EventStatus { upcoming, ongoing, expired }
+
+DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+_EventStatus _getEventStatus(EventManagement event) {
+  final today = _dateOnly(DateTime.now());
+  final start = _dateOnly(event.startDate);
+  final end = _dateOnly(event.endDate);
+
+  if (end.isBefore(today)) return _EventStatus.expired;
+  if (start.isAfter(today)) return _EventStatus.upcoming;
+  return _EventStatus.ongoing;
+}
+
 class _EventCard extends StatelessWidget {
   final EventManagement event;
+  final int listCacheBust; // refresh key from parent
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   const _EventCard({
     required this.event,
+    required this.listCacheBust,
     required this.onEdit,
     required this.onDelete,
   });
@@ -833,334 +854,54 @@ class _EventCard extends StatelessWidget {
   String _formatDate(DateTime date) =>
       DateFormat('d MMM yyyy', 'id_ID').format(date);
 
-  bool _isExpired(EventManagement event) {
-    final now = DateTime.now();
-    final endOfDay = DateTime(
-      event.endDate.year,
-      event.endDate.month,
-      event.endDate.day,
-      23,
-      59,
-      59,
-    );
-    return endOfDay.isBefore(now);
+  String _appendCacheBust(String url, int ts) {
+    final u = url.trim();
+    if (u.isEmpty) return u;
+    final sep = u.contains('?') ? '&' : '?';
+    return '$u${sep}cb=$ts';
   }
 
   String _getDisplayPrice(EventManagement event) {
-    final now = DateTime.now();
-    final start = DateTime(
-      event.startDate.year,
-      event.startDate.month,
-      event.startDate.day,
-    );
-    final end = DateTime(
-      event.endDate.year,
-      event.endDate.month,
-      event.endDate.day,
-      23,
-      59,
-      59,
-    );
-
-    final isActiveToday =
-        now.isAfter(start.subtract(const Duration(seconds: 1))) &&
-        now.isBefore(end);
-
-    final isWeekendToday =
-        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
-
-    final priceToShow = (isActiveToday && isWeekendToday)
-        ? event.weekendPrice
-        : event.ticketPrice;
-
-    return NumberFormat.currency(
+    final fmt = NumberFormat.currency(
       locale: 'id_ID',
       symbol: 'Rp ',
       decimalDigits: 0,
-    ).format(priceToShow);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final imageUrl = event.bannerImage;
-    final expired = _isExpired(event);
-
-    final titleColor = expired ? Colors.grey.shade600 : Colors.grey.shade800;
-    final valueColor = expired ? Colors.grey.shade600 : Colors.grey.shade800;
-    final labelColor = Colors.grey.shade600;
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: expired
-              ? [Colors.grey.shade200, Colors.grey.shade100]
-              : [Colors.white, Colors.grey.shade50],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: (expired ? Colors.black : Colors.grey).withOpacity(0.15),
-            spreadRadius: 2,
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Stack(
-              children: [
-                if (imageUrl != null && imageUrl.isNotEmpty)
-                  AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: expired
-                        ? ColorFiltered(
-                            colorFilter: const ColorFilter.matrix(<double>[
-                              0.2126,
-                              0.7152,
-                              0.0722,
-                              0,
-                              0,
-                              0.2126,
-                              0.7152,
-                              0.0722,
-                              0,
-                              0,
-                              0.2126,
-                              0.7152,
-                              0.0722,
-                              0,
-                              0,
-                              0,
-                              0,
-                              0,
-                              1,
-                              0,
-                            ]),
-                            child: Image.network(
-                              imageUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  _buildImagePlaceholder(expired),
-                              loadingBuilder: (context, child, progress) {
-                                if (progress == null) return child;
-                                return Container(
-                                  color: Colors.grey.shade200,
-                                  child: const Center(
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          )
-                        : Image.network(
-                            imageUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                _buildImagePlaceholder(expired),
-                            loadingBuilder: (context, child, progress) {
-                              if (progress == null) return child;
-                              return Container(
-                                color: Colors.grey.shade200,
-                                child: const Center(
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  )
-                else
-                  _buildImagePlaceholder(expired),
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: Container(
-                    height: 60,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.transparent,
-                          Colors.black.withOpacity(0.7),
-                        ],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 12,
-                  right: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: expired
-                            ? [Colors.grey.shade500, Colors.grey.shade700]
-                            : [Colors.orange.shade400, Colors.orange.shade600],
-                      ),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      _getDisplayPrice(event),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ),
-                if (expired)
-                  Positioned(
-                    left: 12,
-                    top: 12,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.55),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text(
-                        "Berakhir",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    event.name,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: titleColor,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 14),
-                  _infoRow(
-                    icon: Icons.location_on_outlined,
-                    iconBg: Colors.blue.shade600.withOpacity(0.1),
-                    iconColor: expired
-                        ? Colors.grey.shade600
-                        : Colors.blue.shade600,
-                    label: "Lokasi",
-                    value: event.location.name,
-                    labelColor: labelColor,
-                    valueColor: valueColor,
-                  ),
-                  const SizedBox(height: 10),
-                  _infoRow(
-                    icon: Icons.calendar_today_outlined,
-                    iconBg: Colors.green.shade600.withOpacity(0.1),
-                    iconColor: expired
-                        ? Colors.grey.shade600
-                        : Colors.green.shade600,
-                    label: "Tanggal",
-                    value:
-                        "${_formatDate(event.startDate)} - ${_formatDate(event.endDate)}",
-                    labelColor: labelColor,
-                    valueColor: valueColor,
-                  ),
-                  const SizedBox(height: 10),
-                  _infoRow(
-                    icon: Icons.category_outlined,
-                    iconBg: Colors.purple.shade600.withOpacity(0.1),
-                    iconColor: expired
-                        ? Colors.grey.shade600
-                        : Colors.purple.shade600,
-                    label: "Kategori",
-                    value: event.category.name,
-                    labelColor: labelColor,
-                    valueColor: valueColor,
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: expired ? Colors.grey.shade200 : Colors.grey.shade50,
-                borderRadius: const BorderRadius.only(
-                  bottomLeft: Radius.circular(20),
-                  bottomRight: Radius.circular(20),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 42,
-                      child: ElevatedButton.icon(
-                        onPressed: onEdit,
-                        icon: const Icon(Icons.edit, size: 18),
-                        label: const Text('Edit'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: expired
-                              ? Colors.grey.shade600
-                              : Colors.orange.shade600,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: SizedBox(
-                      height: 42,
-                      child: ElevatedButton.icon(
-                        onPressed: onDelete,
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        label: const Text('Hapus'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: expired
-                              ? Colors.grey.shade700
-                              : Colors.red.shade600,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
+
+    final normalPrice = event.ticketPrice ?? 0;
+    final weekendPrice = event.weekendPrice;
+
+    final now = DateTime.now();
+    final isPromoActive =
+        event.promoEnabled &&
+        event.promoStartDate != null &&
+        event.promoEndDate != null &&
+        !now.isBefore(event.promoStartDate!) &&
+        !now.isAfter(event.promoEndDate!);
+
+    final isWeekend =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+
+    final basePrice = (isWeekend && weekendPrice != null && weekendPrice > 0)
+        ? weekendPrice
+        : normalPrice;
+
+    if (isPromoActive) {
+      int? promoFinal;
+      if (isWeekend &&
+          event.promoWeekendPrice != null &&
+          event.promoWeekendPrice! > 0) {
+        promoFinal = event.promoWeekendPrice;
+      } else if (event.promoPrice != null && event.promoPrice! > 0) {
+        promoFinal = event.promoPrice;
+      }
+
+      if (promoFinal != null) {
+        return 'Harga Promo: ${fmt.format(promoFinal)}';
+      }
+    }
+
+    return fmt.format(basePrice);
   }
 
   Widget _buildImagePlaceholder(bool expired) {
@@ -1174,6 +915,28 @@ class _EventCard extends StatelessWidget {
           size: 48,
         ),
       ),
+    );
+  }
+
+  Widget? _buildPromoPriceRow({
+    required EventManagement event,
+    required bool isWeekend,
+  }) {
+    final promoPrice = isWeekend ? event.promoWeekendPrice : event.promoPrice;
+    if (promoPrice == null || promoPrice <= 0) return null;
+
+    return _infoRow(
+      icon: isWeekend ? Icons.weekend : Icons.sell,
+      iconBg: Colors.red.shade100,
+      iconColor: Colors.red.shade600,
+      label: isWeekend ? "Harga Promo Weekend" : "Harga Promo",
+      value: NumberFormat.currency(
+        locale: 'id_ID',
+        symbol: 'Rp ',
+        decimalDigits: 0,
+      ).format(promoPrice),
+      labelColor: Colors.red.shade700,
+      valueColor: Colors.red.shade700,
     );
   }
 
@@ -1226,6 +989,469 @@ class _EventCard extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rawUrl = event.bannerImage;
+    final imageUrl = (rawUrl != null && rawUrl.trim().isNotEmpty)
+        ? _appendCacheBust(
+            rawUrl.trim(),
+            // combine updatedAt + listCacheBust biar refresh bener2 kebaca browser
+            event.updatedAt.millisecondsSinceEpoch ^ listCacheBust,
+          )
+        : null;
+
+    debugPrint('EVENT_CARD id=${event.id} banner=$imageUrl');
+
+    final now = DateTime.now();
+    final inPromo =
+        event.promoEnabled &&
+        event.promoStartDate != null &&
+        event.promoEndDate != null &&
+        !now.isBefore(event.promoStartDate!) &&
+        !now.isAfter(event.promoEndDate!);
+
+    final status = _getEventStatus(event);
+    final expired = status == _EventStatus.expired;
+    final upcoming = status == _EventStatus.upcoming;
+
+    final titleColor = expired ? Colors.grey.shade600 : Colors.grey.shade800;
+    final valueColor = expired ? Colors.grey.shade600 : Colors.grey.shade800;
+    final labelColor = Colors.grey.shade600;
+
+    final bgGradient = expired
+        ? [Colors.grey.shade200, Colors.grey.shade100]
+        : (upcoming
+              ? [Colors.blue.shade50, Colors.white]
+              : [Colors.white, Colors.grey.shade50]);
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: bgGradient,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: (expired ? Colors.black : Colors.grey).withOpacity(0.15),
+            spreadRadius: 2,
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Stack(
+              children: [
+                if (imageUrl != null && imageUrl.isNotEmpty)
+                  AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: expired
+                        ? ColorFiltered(
+                            colorFilter: const ColorFilter.matrix(<double>[
+                              0.2126,
+                              0.7152,
+                              0.0722,
+                              0,
+                              0,
+                              0.2126,
+                              0.7152,
+                              0.0722,
+                              0,
+                              0,
+                              0.2126,
+                              0.7152,
+                              0.0722,
+                              0,
+                              0,
+                              0,
+                              0,
+                              0,
+                              1,
+                              0,
+                            ]),
+                            child: Image.network(
+                              imageUrl,
+                              key: ValueKey(imageUrl),
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  _buildImagePlaceholder(expired),
+                              loadingBuilder: (context, child, progress) {
+                                if (progress == null) return child;
+                                return Container(
+                                  color: Colors.grey.shade200,
+                                  child: const Center(
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          )
+                        : Image.network(
+                            imageUrl,
+                            key: ValueKey(imageUrl),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                _buildImagePlaceholder(expired),
+                            loadingBuilder: (context, child, progress) {
+                              if (progress == null) return child;
+                              return Container(
+                                color: Colors.grey.shade200,
+                                child: const Center(
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  )
+                else
+                  _buildImagePlaceholder(expired),
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    height: 60,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.transparent,
+                          Colors.black.withOpacity(0.7),
+                        ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: expired
+                            ? [Colors.grey.shade500, Colors.grey.shade700]
+                            : (upcoming
+                                  ? [Colors.blue.shade400, Colors.blue.shade700]
+                                  : [
+                                      Colors.orange.shade400,
+                                      Colors.orange.shade600,
+                                    ]),
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      _getDisplayPrice(event),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+                if (inPromo)
+                  Positioned(
+                    left: 12,
+                    bottom: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Colors.red.shade400, Colors.red.shade700],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        "PROMO",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                if (expired)
+                  Positioned(
+                    left: 12,
+                    top: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.55),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        "Berakhir",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  )
+                else if (upcoming)
+                  Positioned(
+                    left: 12,
+                    top: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Colors.blue.shade400, Colors.blue.shade700],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        "Akan Datang",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      event.name,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: titleColor,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 14),
+                    _infoRow(
+                      icon: Icons.location_on_outlined,
+                      iconBg: Colors.blue.shade600.withOpacity(0.1),
+                      iconColor: expired
+                          ? Colors.grey.shade600
+                          : Colors.blue.shade600,
+                      label: "Lokasi",
+                      value: event.location.name,
+                      labelColor: labelColor,
+                      valueColor: valueColor,
+                    ),
+                    const SizedBox(height: 10),
+                    _infoRow(
+                      icon: Icons.calendar_today_outlined,
+                      iconBg: Colors.green.shade600.withOpacity(0.1),
+                      iconColor: expired
+                          ? Colors.grey.shade600
+                          : Colors.green.shade600,
+                      label: "Tanggal",
+                      value:
+                          "${_formatDate(event.startDate)} - ${_formatDate(event.endDate)}",
+                      labelColor: labelColor,
+                      valueColor: valueColor,
+                    ),
+                    const SizedBox(height: 10),
+                    _infoRow(
+                      icon: Icons.category_outlined,
+                      iconBg: Colors.purple.shade600.withOpacity(0.1),
+                      iconColor: expired
+                          ? Colors.grey.shade600
+                          : Colors.purple.shade600,
+                      label: "Kategori",
+                      value: event.category.name,
+                      labelColor: labelColor,
+                      valueColor: valueColor,
+                    ),
+                    if (inPromo) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.local_offer,
+                                  color: Colors.red.shade600,
+                                  size: 16,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'PROMO AKTIF',
+                                  style: TextStyle(
+                                    color: Colors.red.shade700,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            if (_buildPromoPriceRow(
+                                  event: event,
+                                  isWeekend: false,
+                                ) !=
+                                null)
+                              _buildPromoPriceRow(
+                                event: event,
+                                isWeekend: false,
+                              )!,
+                            if (_buildPromoPriceRow(
+                                  event: event,
+                                  isWeekend: true,
+                                ) !=
+                                null)
+                              _buildPromoPriceRow(
+                                event: event,
+                                isWeekend: true,
+                              )!,
+                            if (event.promoStartDate != null &&
+                                event.promoEndDate != null)
+                              _infoRow(
+                                icon: Icons.schedule,
+                                iconBg: Colors.red.shade100,
+                                iconColor: Colors.red.shade600,
+                                label: "Periode Promo",
+                                value:
+                                    '${DateFormat('d MMM', 'id_ID').format(event.promoStartDate!)} - ${DateFormat('d MMM yyyy', 'id_ID').format(event.promoEndDate!)}',
+                                labelColor: Colors.red.shade700,
+                                valueColor: Colors.red.shade700,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: expired ? Colors.grey.shade200 : Colors.grey.shade50,
+                borderRadius: const BorderRadius.only(
+                  bottomLeft: Radius.circular(20),
+                  bottomRight: Radius.circular(20),
+                ),
+              ),
+              child: LayoutBuilder(
+                builder: (context, c) {
+                  final sizes = AppSizes.of(context);
+                  final compact = c.maxWidth < 320;
+                  final gap = compact ? 8.0 : 12.0;
+                  final btnPad = compact
+                      ? const EdgeInsets.symmetric(horizontal: 10, vertical: 10)
+                      : sizes.buttonPadding;
+
+                  Widget buildBtn({
+                    required Color bg,
+                    required IconData icon,
+                    required String label,
+                    required VoidCallback onTap,
+                  }) {
+                    return SizedBox(
+                      height: 42,
+                      child: ElevatedButton(
+                        onPressed: onTap,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: bg,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          padding: btnPad,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.max,
+                          children: [
+                            Icon(icon, size: 18),
+                            if (!compact) ...[
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: buildBtn(
+                          bg: expired
+                              ? Colors.grey.shade600
+                              : Colors.orange.shade600,
+                          icon: Icons.edit,
+                          label: 'Edit',
+                          onTap: onEdit,
+                        ),
+                      ),
+                      SizedBox(width: gap),
+                      Expanded(
+                        child: buildBtn(
+                          bg: expired
+                              ? Colors.grey.shade700
+                              : Colors.red.shade600,
+                          icon: Icons.delete_outline,
+                          label: 'Hapus',
+                          onTap: onDelete,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

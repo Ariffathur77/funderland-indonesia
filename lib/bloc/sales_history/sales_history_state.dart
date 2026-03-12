@@ -14,11 +14,55 @@ class SalesHistoryLoading extends SalesHistoryState {}
 
 class SalesHistoryLoaded extends SalesHistoryState {
   final List<Transaction> transactions;
+  final int currentPage;
+  final int totalPages;
+  final int totalCount;
+  final int pageSize;
+  final bool hasMore;
 
-  const SalesHistoryLoaded({required this.transactions});
+  /// ✅ untuk pagination: biar UI bisa show spinner kecil saja
+  final bool isLoadingMore;
+
+  const SalesHistoryLoaded({
+    required this.transactions,
+    this.currentPage = 1,
+    this.totalPages = 1,
+    this.totalCount = 0,
+    this.pageSize = 20,
+    this.hasMore = false,
+    this.isLoadingMore = false,
+  });
+
+  SalesHistoryLoaded copyWith({
+    List<Transaction>? transactions,
+    int? currentPage,
+    int? totalPages,
+    int? totalCount,
+    int? pageSize,
+    bool? hasMore,
+    bool? isLoadingMore,
+  }) {
+    return SalesHistoryLoaded(
+      transactions: transactions ?? this.transactions,
+      currentPage: currentPage ?? this.currentPage,
+      totalPages: totalPages ?? this.totalPages,
+      totalCount: totalCount ?? this.totalCount,
+      pageSize: pageSize ?? this.pageSize,
+      hasMore: hasMore ?? this.hasMore,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+    );
+  }
 
   @override
-  List<Object?> get props => [transactions];
+  List<Object?> get props => [
+    transactions,
+    currentPage,
+    totalPages,
+    totalCount,
+    pageSize,
+    hasMore,
+    isLoadingMore,
+  ];
 }
 
 class SalesDetailLoaded extends SalesHistoryState {

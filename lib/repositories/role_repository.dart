@@ -1,6 +1,6 @@
 // repositories/role_repository.dart
 import 'package:funderland_indonesia/api/api_client.dart';
-import 'package:funderland_indonesia/models/login_response.dart';
+import 'package:funderland_indonesia/models/role_models.dart';
 
 // Kelas helper untuk menampung hasil gabungan dari API agar lebih type-safe
 class RolesAndPermissions {

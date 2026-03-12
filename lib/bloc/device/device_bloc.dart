@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/models/device.dart';
+import 'package:funderland_indonesia/models/cashier_option.dart';
 import 'package:funderland_indonesia/repositories/device_repository.dart';
 part 'device_event.dart';
 part 'device_state.dart';
@@ -18,6 +19,9 @@ class DeviceBloc extends Bloc<DeviceEvent, DeviceState> {
     on<DeleteDevice>(_onDeleteDevice);
     on<ScanPrinters>(_onScanPrinters);
     on<RegisterPrinter>(_onRegisterPrinter);
+    on<FetchCashiers>(_onFetchCashiers);
+    on<GetPrinterStatus>(_onGetPrinterStatus);
+    on<TestPrint>(_onTestPrint);
   }
 
   void _onFetchDevices(FetchDevices event, Emitter<DeviceState> emit) async {
@@ -39,6 +43,7 @@ class DeviceBloc extends Bloc<DeviceEvent, DeviceState> {
       final devices = await _repository.getDevices(
         locationId: event.locationId,
         type: event.type,
+        kasirId: event.kasirId,
       );
       emit(DeviceLoaded(devices: devices));
     } catch (e) {
@@ -54,6 +59,7 @@ class DeviceBloc extends Bloc<DeviceEvent, DeviceState> {
         name: event.name,
         description: event.description,
         apiKey: event.apiKey, // ✅ tambah
+        kasirIds: event.kasirIds, // ✅ tambah kasirIds
       );
 
       if (currentState is DeviceLoaded) {
@@ -78,6 +84,7 @@ class DeviceBloc extends Bloc<DeviceEvent, DeviceState> {
         name: event.name,
         description: event.description,
         apiKey: event.apiKey, // ✅ tambah
+        kasirIds: event.kasirIds, // ✅ tambah kasirIds
       );
 
       if (currentState is DeviceLoaded) {
@@ -146,6 +153,39 @@ class DeviceBloc extends Bloc<DeviceEvent, DeviceState> {
     } catch (e) {
       emit(DeviceError(error: e.toString()));
       emit(currentState);
+    }
+  }
+
+  void _onFetchCashiers(FetchCashiers event, Emitter<DeviceState> emit) async {
+    emit(DeviceLoading());
+    try {
+      final cashiers = await _repository.getCashiers();
+      emit(CashiersLoaded(cashiers: cashiers));
+    } catch (e) {
+      emit(DeviceError(error: e.toString()));
+    }
+  }
+
+  void _onGetPrinterStatus(
+    GetPrinterStatus event,
+    Emitter<DeviceState> emit,
+  ) async {
+    emit(DeviceLoading());
+    try {
+      final printerStatus = await _repository.getPrinterStatus(event.deviceId);
+      emit(PrinterStatusLoaded(printerStatus: printerStatus));
+    } catch (e) {
+      emit(DeviceError(error: e.toString()));
+    }
+  }
+
+  void _onTestPrint(TestPrint event, Emitter<DeviceState> emit) async {
+    emit(DeviceLoading());
+    try {
+      final result = await _repository.testPrint(event.deviceId);
+      emit(PrintTestResult(result: result));
+    } catch (e) {
+      emit(DeviceError(error: e.toString()));
     }
   }
 }

@@ -1,11 +1,14 @@
-import 'dart:io';
+// landing_page.dart
+import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
-import 'package:shimmer/shimmer.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
+import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
 import 'package:funderland_indonesia/screens/customer_auth/customer_login.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
@@ -15,15 +18,88 @@ import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/screens/home/home_page.dart';
 import 'package:funderland_indonesia/screens/customer_dashboard.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shimmer/shimmer.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-// ✅ IMPORT RESPONSIVE TOKEN
+// ✅ RESPONSIVE
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
+
+// ✅ SHIMMER WIDGETS
+import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 
 import 'map_iframe_stub.dart' if (dart.library.html) 'map_iframe_web.dart';
 
-// Widget utama yang mengatur layout responsif
+/// ============================================================
+/// IMAGE WIDGET: shimmer + fixed size + fade-in
+/// ============================================================
+class NetImageShimmer extends StatelessWidget {
+  final String imageUrl;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final BorderRadius? borderRadius;
+  final Widget? errorWidget;
+  final Color? backgroundColor;
+  final VoidCallback? onLoaded;
+
+  const NetImageShimmer({
+    super.key,
+    required this.imageUrl,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    this.borderRadius,
+    this.errorWidget,
+    this.backgroundColor,
+    this.onLoaded,
+  });
+
+  Widget _shimmerBox() {
+    return Shimmer.fromColors(
+      baseColor: ShimmerWidgets.baseColor,
+      highlightColor: ShimmerWidgets.highlightColor,
+      period: ShimmerWidgets.shimmerPeriod,
+      child: Container(
+        width: width,
+        height: height,
+        color: backgroundColor ?? Colors.white,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final img = CachedNetworkImage(
+      imageUrl: imageUrl,
+      width: width,
+      height: height,
+      fit: fit,
+      fadeInDuration: const Duration(milliseconds: 220),
+      fadeOutDuration: const Duration(milliseconds: 120),
+      placeholderFadeInDuration: const Duration(milliseconds: 80),
+      placeholder: (context, url) => _shimmerBox(),
+      errorWidget: (context, url, error) =>
+          errorWidget ??
+          Container(
+            width: width,
+            height: height,
+            color: Colors.grey.shade200,
+            alignment: Alignment.center,
+            child: const Icon(Icons.broken_image_outlined),
+          ),
+    );
+
+    if (borderRadius != null) {
+      return ClipRRect(borderRadius: borderRadius!, child: img);
+    }
+    return img;
+  }
+}
+
+/// ============================================================
+/// LANDING PAGE
+/// ============================================================
 class LandingPage extends StatefulWidget {
   const LandingPage({super.key});
 
@@ -32,29 +108,60 @@ class LandingPage extends StatefulWidget {
 }
 
 class _LandingPageState extends State<LandingPage> {
+  final GlobalKey homeKey = GlobalKey();
+  final GlobalKey siapaKamiKey = GlobalKey();
+  final GlobalKey pelayananKey = GlobalKey();
+  final GlobalKey portfolioKey = GlobalKey();
+  final GlobalKey persebaranKey = GlobalKey();
+  final GlobalKey kontakKey = GlobalKey();
+
+  bool _isStaffLoggedIn(AuthState s) {
+    return s is AuthAuthenticated ||
+        s is AuthPasswordChangeSuccess ||
+        s is AuthPasswordChangeFailure;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+
+    // ✅ FIX: delay sebentar biar splash screen bisa selese dulu
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
+
+      // ✅ Check if already authenticated - navigate to HomePage
+      final authState = context.read<AuthBloc>().state;
+      if (_isStaffLoggedIn(authState)) {
+        Navigator.of(
+          context,
+        ).pushReplacement(MaterialPageRoute(builder: (_) => const HomePage()));
+        return;
+      }
+
+      // ✅ FIX 3: safety - pastikan restore session jalan juga di landing
+      final a = context.read<AuthBloc>();
+      if (a.state is AuthInitial) a.add(AuthAppStarted());
+
+      final c = context.read<CustomerAuthBloc>();
+      if (c.state is CustomerAuthInitial) c.add(CustomerAuthAppStarted());
+    });
+  }
+
+  void scrollToSection(GlobalKey key) {
+    final ctx = key.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 800),
+        curve: Curves.easeInOut,
+        alignment: 0.0,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final sizes = AppSizes.of(context);
-
-    final GlobalKey homeKey = GlobalKey();
-    final GlobalKey siapaKamiKey = GlobalKey();
-    final GlobalKey pelayananKey = GlobalKey();
-    final GlobalKey portfolioKey = GlobalKey();
-    final GlobalKey persebaranKey = GlobalKey();
-    final GlobalKey kontakKey = GlobalKey();
-
-    void scrollToSection(GlobalKey key) {
-      final ctx = key.currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(
-          ctx,
-          duration: const Duration(milliseconds: 800),
-          curve: Curves.easeInOut,
-          alignment: 0.0,
-        );
-      }
-    }
-
     final bool useDrawer = !ResponsiveHelper.isDesktop(context);
 
     return Scaffold(
@@ -89,7 +196,6 @@ class _LandingPageState extends State<LandingPage> {
             Pelayanan(key: pelayananKey),
             SizedBox(height: sizes.gapXl),
 
-            // Portfolio
             PortfolioSectionDinoLand(key: portfolioKey),
             const PortfolioSectionHelloFarm(),
             const PortfolioSectionSnowLand(),
@@ -110,9 +216,9 @@ class _LandingPageState extends State<LandingPage> {
   }
 }
 
-// ============================================================
-// APP BAR
-// ============================================================
+/// ============================================================
+/// APP BAR
+/// ============================================================
 class CustomAppBar extends StatelessWidget {
   final VoidCallback onHomeTap;
   final VoidCallback onAboutTap;
@@ -131,13 +237,86 @@ class CustomAppBar extends StatelessWidget {
     required this.onContactTap,
   });
 
-  void _goJualTiket(BuildContext context) {
-    final authState = context.read<AuthBloc>().state;
+  bool _isStaffLoggedIn(AuthState s) {
+    return s is AuthAuthenticated ||
+        s is AuthPasswordChangeSuccess ||
+        s is AuthPasswordChangeFailure;
+  }
 
-    final bool isLoggedIn =
-        authState is AuthAuthenticated ||
-        authState is AuthPasswordChangeSuccess ||
-        authState is AuthPasswordChangeFailure;
+  bool _isCustomerLoggedIn(CustomerAuthState s) {
+    return s is CustomerAuthAuthenticated || s is CustomerAuthWarm;
+  }
+
+  bool _isStaffDecisionState(AuthState s) {
+    // state yang “final” untuk ambil keputusan
+    // (sesuaikan kalau class state kamu beda)
+    return s is AuthAuthenticated ||
+        s is AuthUnauthenticated ||
+        s is AuthFailure ||
+        s is AuthPasswordChangeSuccess ||
+        s is AuthPasswordChangeFailure;
+  }
+
+  bool _isCustomerDecisionState(CustomerAuthState s) {
+    return s is CustomerAuthAuthenticated ||
+        s is CustomerAuthUnauthenticated ||
+        s is CustomerAuthFailure ||
+        s is CustomerAuthWarm;
+  }
+
+  Future<AuthState> _waitForStaffAuthDecision(BuildContext context) async {
+    final bloc = context.read<AuthBloc>();
+    final current = bloc.state;
+
+    // ✅ kalau belum pernah restore session, trigger dulu
+    if (current is AuthInitial) {
+      bloc.add(AuthAppStarted());
+    }
+
+    if (_isStaffDecisionState(bloc.state)) return bloc.state;
+
+    // ✅ Wait with timeout - listen to stream
+    try {
+      return await bloc.stream
+          .firstWhere(_isStaffDecisionState)
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // ✅ Fallback: return current state if timeout
+      return bloc.state;
+    }
+  }
+
+  Future<CustomerAuthState> _waitForCustomerAuthDecision(
+    BuildContext context,
+  ) async {
+    final bloc = context.read<CustomerAuthBloc>();
+    final current = bloc.state;
+    if (_isCustomerDecisionState(current)) return current;
+
+    try {
+      return await bloc.stream
+          .firstWhere(_isCustomerDecisionState)
+          .timeout(const Duration(seconds: 6)); // ✅ FIX 4
+    } catch (_) {
+      return bloc.state;
+    }
+  }
+
+  Future<void> _goJualTiket(BuildContext context) async {
+    // ✅ trigger restore session staff dulu (pakai event baru yang reset _bootstrapped)
+    // ignore: avoid_print
+    print('[LandingPage] _goJualTiket - dispatching AuthRestoreRequested');
+    context.read<AuthBloc>().add(AuthRestoreRequested());
+
+    // ignore: avoid_print
+    print('[LandingPage] _goJualTiket - waiting for auth decision...');
+    final state = await _waitForStaffAuthDecision(context);
+    // ignore: avoid_print
+    print('[LandingPage] _goJualTiket - got state: $state');
+
+    final bool isLoggedIn = _isStaffLoggedIn(state);
+    // ignore: avoid_print
+    print('[LandingPage] _goJualTiket - isLoggedIn: $isLoggedIn');
 
     Navigator.push(
       context,
@@ -147,11 +326,14 @@ class CustomAppBar extends StatelessWidget {
     );
   }
 
-  void _goBeliTiket(BuildContext context) {
-    final st = context.read<CustomerAuthBloc>().state;
+  Future<void> _goBeliTiket(BuildContext context) async {
+    // ✅ trigger restore session customer dulu
+    context.read<CustomerAuthBloc>().add(
+      CustomerAuthAppStarted(),
+    ); // event customer kamu harus ada
 
-    final bool isLoggedIn =
-        st is CustomerAuthAuthenticated || st is CustomerAuthWarm;
+    final state = await _waitForCustomerAuthDecision(context);
+    final bool isLoggedIn = _isCustomerLoggedIn(state);
 
     Navigator.push(
       context,
@@ -178,7 +360,16 @@ class CustomAppBar extends StatelessWidget {
           horizontal: desktop ? sizes.hPadding : 16,
           vertical: 8,
         ),
-        child: CachedNetworkImage(imageUrl: Gambar.logo, height: 30),
+        child: SizedBox(
+          height: 30,
+          width: 140,
+          child: NetImageShimmer(
+            imageUrl: Gambar.logo,
+            height: 30,
+            width: 140,
+            fit: BoxFit.contain,
+          ),
+        ),
       ),
       centerTitle: !desktop,
       actions: desktop
@@ -193,6 +384,8 @@ class CustomAppBar extends StatelessWidget {
                     _navButton('Portofolio', onPressed: onPortofolio),
                     _navButton('Persebaran', onPressed: onPersebaran),
                     _navButton('Contact', onPressed: onContactTap),
+
+                    // ✅ tombol jadi async safe
                     _navButton(
                       'Jual Tiket',
                       onPressed: () => _goJualTiket(context),
@@ -220,9 +413,9 @@ class CustomAppBar extends StatelessWidget {
   }
 }
 
-// ============================================================
-// DRAWER
-// ============================================================
+/// ============================================================
+/// DRAWER
+/// ============================================================
 class DrawerMenu extends StatelessWidget {
   final VoidCallback onHomeTap;
   final VoidCallback onAboutTap;
@@ -241,14 +434,102 @@ class DrawerMenu extends StatelessWidget {
     required this.onContactTap,
   });
 
-  void _goJualTiket(BuildContext context) {
-    final authState = context.read<AuthBloc>().state;
-    Navigator.of(context).pop();
+  bool _isStaffLoggedIn(AuthState s) {
+    return s is AuthAuthenticated ||
+        s is AuthPasswordChangeSuccess ||
+        s is AuthPasswordChangeFailure;
+  }
 
-    final bool isLoggedIn =
-        authState is AuthAuthenticated ||
-        authState is AuthPasswordChangeSuccess ||
-        authState is AuthPasswordChangeFailure;
+  bool _isCustomerLoggedIn(CustomerAuthState s) {
+    return s is CustomerAuthAuthenticated || s is CustomerAuthWarm;
+  }
+
+  bool _isStaffDecisionState(AuthState s) {
+    return s is AuthAuthenticated ||
+        s is AuthUnauthenticated ||
+        s is AuthFailure ||
+        s is AuthPasswordChangeSuccess ||
+        s is AuthPasswordChangeFailure;
+  }
+
+  bool _isCustomerDecisionState(CustomerAuthState s) {
+    return s is CustomerAuthAuthenticated ||
+        s is CustomerAuthUnauthenticated ||
+        s is CustomerAuthFailure ||
+        s is CustomerAuthWarm;
+  }
+
+  /// ✅ Helper untuk check apakah user adalah superadmin
+  bool _isSuperAdmin(AuthState s) {
+    if (s is AuthAuthenticated) {
+      return s.user.role.name.toLowerCase() == 'superadmin' ||
+          s.user.hasPermission('superadmin');
+    }
+    if (s is AuthPasswordChangeSuccess && s.user != null) {
+      return s.user!.role.name.toLowerCase() == 'superadmin' ||
+          s.user!.hasPermission('superadmin');
+    }
+    if (s is AuthPasswordChangeFailure && s.user != null) {
+      return s.user!.role.name.toLowerCase() == 'superadmin' ||
+          s.user!.hasPermission('superadmin');
+    }
+    return false;
+  }
+
+  Future<AuthState> _waitForStaffAuthDecision(BuildContext context) async {
+    final bloc = context.read<AuthBloc>();
+    final current = bloc.state;
+
+    // ✅ kalau belum restore, trigger dulu
+    if (current is AuthInitial) {
+      bloc.add(AuthAppStarted());
+    }
+
+    if (_isStaffDecisionState(bloc.state)) return bloc.state;
+
+    // ✅ Wait with timeout - listen to stream
+    try {
+      return await bloc.stream
+          .firstWhere(_isStaffDecisionState)
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // ✅ Fallback: return current state if timeout
+      return bloc.state;
+    }
+  }
+
+  Future<CustomerAuthState> _waitForCustomerAuthDecision(
+    BuildContext context,
+  ) async {
+    final bloc = context.read<CustomerAuthBloc>();
+    final current = bloc.state;
+    if (_isCustomerDecisionState(current)) return current;
+    try {
+      return await bloc.stream
+          .firstWhere(_isCustomerDecisionState)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      return bloc.state;
+    }
+  }
+
+  Future<void> _goJualTiket(BuildContext context) async {
+    Navigator.of(context).pop(); // tutup drawer dulu
+
+    // ✅ trigger restore session staff dulu (pakai event baru yang reset _bootstrapped)
+    // ignore: avoid_print
+    print('[DrawerMenu] _goJualTiket - dispatching AuthRestoreRequested');
+    context.read<AuthBloc>().add(AuthRestoreRequested());
+
+    // ignore: avoid_print
+    print('[DrawerMenu] _goJualTiket - waiting for auth decision...');
+    final state = await _waitForStaffAuthDecision(context);
+    // ignore: avoid_print
+    print('[DrawerMenu] _goJualTiket - got state: $state');
+    
+    final bool isLoggedIn = _isStaffLoggedIn(state);
+    // ignore: avoid_print
+    print('[DrawerMenu] _goJualTiket - isLoggedIn: $isLoggedIn');
 
     Navigator.push(
       context,
@@ -258,12 +539,11 @@ class DrawerMenu extends StatelessWidget {
     );
   }
 
-  void _goBeliTiket(BuildContext context) {
-    final st = context.read<CustomerAuthBloc>().state;
+  Future<void> _goBeliTiket(BuildContext context) async {
     Navigator.of(context).pop();
 
-    final bool isLoggedIn =
-        st is CustomerAuthAuthenticated || st is CustomerAuthWarm;
+    final state = await _waitForCustomerAuthDecision(context);
+    final bool isLoggedIn = _isCustomerLoggedIn(state);
 
     Navigator.push(
       context,
@@ -272,6 +552,38 @@ class DrawerMenu extends StatelessWidget {
             isLoggedIn ? const CustomerDashboard() : const CustomerLoginPage(),
       ),
     );
+  }
+
+  /// ✅ Navigasi ke halaman dashboard sesuai role
+  Future<void> _goToDashboard(BuildContext context) async {
+    Navigator.of(context).pop();
+
+    final state = await _waitForStaffAuthDecision(context);
+    if (!_isStaffLoggedIn(state)) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginPage()),
+      );
+      return;
+    }
+
+    // Redirect ke halaman yang sesuai berdasarkan role
+    if (_isSuperAdmin(state)) {
+      // Superadmin ke SuperAdminDashboard atau halaman yang sesuai
+      Navigator.pushNamed(context, '/superadmin');
+    } else {
+      // Staff biasa ke HomePage
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const HomePage()),
+      );
+    }
+  }
+
+  /// ✅ Logout untuk staff
+  Future<void> _logoutStaff(BuildContext context) async {
+    Navigator.of(context).pop();
+    context.read<AuthBloc>().add(LogoutRequested());
   }
 
   @override
@@ -284,131 +596,294 @@ class DrawerMenu extends StatelessWidget {
         children: [
           DrawerHeader(
             decoration: const BoxDecoration(color: Colors.white),
-            child: CachedNetworkImage(imageUrl: Gambar.logo),
+            child: NetImageShimmer(
+              imageUrl: Gambar.logo,
+              height: 40,
+              fit: BoxFit.contain,
+            ),
           ),
-          ListTile(
-            title: const Text('Home'),
-            onTap: () {
-              onHomeTap();
-              Navigator.pop(context);
-            },
-          ),
-          ListTile(
-            title: const Text('About'),
-            onTap: () {
-              onAboutTap();
-              Navigator.pop(context);
-            },
-          ),
-          ListTile(
-            title: const Text('Services'),
-            onTap: () {
-              onServicesTap();
-              Navigator.pop(context);
-            },
-          ),
-          ListTile(
-            title: const Text('Portofolio'),
-            onTap: () {
-              onPortofolio();
-              Navigator.pop(context);
-            },
-          ),
-          ListTile(
-            title: const Text('Persebaran'),
-            onTap: () {
-              onPersebaran();
-              Navigator.pop(context);
-            },
-          ),
-          ListTile(
-            title: const Text('Contact'),
-            onTap: () {
-              onContactTap();
-              Navigator.pop(context);
+          // Navigation items untuk semua user
+          _buildNavItem(context, 'Home', onHomeTap),
+          _buildNavItem(context, 'About', onAboutTap),
+          _buildNavItem(context, 'Services', onServicesTap),
+          _buildNavItem(context, 'Portofolio', onPortofolio),
+          _buildNavItem(context, 'Persebaran', onPersebaran),
+          _buildNavItem(context, 'Contact', onContactTap),
+          // ✅ Menu untuk user yang sudah login (staff/superadmin)
+          BlocBuilder<AuthBloc, AuthState>(
+            builder: (context, authState) {
+              if (_isStaffLoggedIn(authState)) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Dashboard menu
+                    ListTile(
+                      leading: const Icon(Icons.dashboard, color: Colors.blue),
+                      title: const Text('Dashboard'),
+                      onTap: () => _goToDashboard(context),
+                    ),
+                    // ✅ Menu khusus superadmin
+                    if (_isSuperAdmin(authState)) ...[
+                      const Divider(),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          'SuperAdmin Menu',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue,
+                          ),
+                        ),
+                      ),
+                      _buildAdminNavItem(
+                        context,
+                        'Manajemen User',
+                        Icons.people,
+                        '/superadmin/users',
+                      ),
+                      _buildAdminNavItem(
+                        context,
+                        'Manajemen Role',
+                        Icons.security,
+                        '/superadmin/roles',
+                      ),
+                      _buildAdminNavItem(
+                        context,
+                        'Pengaturan',
+                        Icons.settings,
+                        '/superadmin/settings',
+                      ),
+                    ],
+                    const Divider(),
+                    ListTile(
+                      leading: Icon(Icons.logout, color: Colors.red.shade700),
+                      title: Text(
+                        'Keluar (${authState is AuthAuthenticated ? authState.user.name : 'User'})',
+                        style: TextStyle(color: Colors.red.shade700),
+                      ),
+                      onTap: () => _logoutStaff(context),
+                    ),
+                  ],
+                );
+              }
+              // Jika belum login, tampilkan tombol login
+              return Column(
+                children: [
+                  const Divider(),
+                  ListTile(
+                    // leading: const Icon(Icons.login, color: Colors.green),
+                    title: const Text('Jual Tiket'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const LoginPage()),
+                      );
+                    },
+                  ),
+                ],
+              );
             },
           ),
           const Divider(),
+          // Menu Beli Tiket (untuk customer)
           ListTile(
-            title: const Text('Jual Tiket'),
-            onTap: () => _goJualTiket(context),
-          ),
-          ListTile(
+            // leading: const Icon(Icons.shopping_cart, color: Colors.orange),
             title: const Text('Beli Tiket'),
             onTap: () => _goBeliTiket(context),
+          ),
+          // Menu Jual Tiket (untuk staff yang sudah login)
+          BlocBuilder<AuthBloc, AuthState>(
+            builder: (context, authState) {
+              if (_isStaffLoggedIn(authState)) {
+                return ListTile(
+                  leading: const Icon(
+                    Icons.point_of_sale,
+                    color: Colors.purple,
+                  ),
+                  title: const Text('Jual Tiket'),
+                  onTap: () => _goJualTiket(context),
+                );
+              }
+              return const SizedBox.shrink();
+            },
           ),
           SizedBox(height: sizes.gapLg),
         ],
       ),
     );
   }
+
+  /// ✅ Helper untuk build navigation item
+  Widget _buildNavItem(BuildContext context, String title, VoidCallback onTap) {
+    return ListTile(
+      title: Text(title, style: const TextStyle(color: Colors.black87)),
+      onTap: () {
+        onTap();
+        Navigator.pop(context);
+      },
+    );
+  }
+
+  /// ✅ Helper untuk build admin navigation item
+  Widget _buildAdminNavItem(
+    BuildContext context,
+    String title,
+    IconData icon,
+    String routeName,
+  ) {
+    return ListTile(
+      leading: Icon(icon, color: Colors.blue.shade700),
+      title: Text(title, style: const TextStyle(color: Colors.black87)),
+      trailing: const Icon(
+        Icons.arrow_forward_ios,
+        size: 16,
+        color: Colors.grey,
+      ),
+      onTap: () {
+        Navigator.of(context).pop();
+        Navigator.pushNamed(context, routeName);
+      },
+    );
+  }
 }
 
-// ============================================================
-// HERO SECTION
-// ============================================================
-class Home extends StatelessWidget {
+/// ============================================================
+/// HERO SECTION
+/// ============================================================
+class Home extends StatefulWidget {
   const Home({super.key});
+
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
+  bool _imageLoaded = false;
+  late AnimationController _animationController;
+  late Animation<Offset> _slideAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(
+      duration: const Duration(milliseconds: 1000),
+      vsync: this,
+    );
+    _slideAnimation =
+        Tween<Offset>(begin: const Offset(0, 0.5), end: Offset.zero).animate(
+          CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
+        );
+
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (mounted && !_imageLoaded) {
+        _setImageLoaded();
+      }
+    });
+  }
+
+  void _setImageLoaded() {
+    setState(() => _imageLoaded = true);
+    _animationController.forward();
+  }
+
+  @override
+  void dispose() {
+    _animationController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final sizes = AppSizes.of(context);
     final double h = MediaQuery.of(context).size.height;
 
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      height: h, // tetap 1 layar
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: CachedNetworkImageProvider(Gambar.bg),
-          fit: BoxFit.cover,
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: sizes.hPadding,
-          vertical: sizes.vPadding * 0.4,
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Selamat Datang di',
-              style: TextStyle(
-                fontSize: sizes.h2,
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
+      height: h,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          NetImageShimmer(
+            imageUrl: Gambar.bg,
+            height: h,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            onLoaded: () {
+              if (mounted && !_imageLoaded) {
+                _setImageLoaded();
+              }
+            },
+          ),
+          SlideTransition(
+            position: _slideAnimation,
+            child: FadeTransition(
+              opacity: _animationController,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: sizes.hPadding,
+                  vertical: sizes.vPadding * 0.4,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Selamat Datang di',
+                      style: TextStyle(
+                        fontSize: sizes.h2,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    SizedBox(height: sizes.gapSm),
+
+                    SizedBox(
+                      width: double.infinity,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'FUNDERLAND\nINDONESIA',
+                          textAlign: TextAlign.left,
+                          style: GoogleFonts.openSans(
+                            fontSize: sizes.h1 + 24,
+                            color: const Color(0xFF3B0A4C),
+                            fontWeight: FontWeight.w800,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    SizedBox(height: sizes.gapSm),
+
+                    Text(
+                      'Menghadirkan Hiburan Spektakuler untuk Semua',
+                      style: TextStyle(
+                        fontSize: sizes.body,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            Text(
-              'FUNDERLAND\nINDONESIA',
-              style: GoogleFonts.openSans(
-                fontSize: sizes.h1 + 24,
-                color: const Color(0xFF3B0A4C),
-                fontWeight: FontWeight.w800,
-                height: 1.0,
-              ),
-            ),
-            SizedBox(height: sizes.gapSm),
-            Text(
-              'Menghadirkan Hiburan Spektakuler untuk Semua',
-              style: TextStyle(
-                fontSize: sizes.body,
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
-// ============================================================
-// BLOB CLIPPER
-// ============================================================
+/// ============================================================
+/// BLOB CLIPPER
+/// ============================================================
 class BlobClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
@@ -452,9 +927,9 @@ class BlobClipper extends CustomClipper<Path> {
   bool shouldReclip(CustomClipper<Path> oldClipper) => false;
 }
 
-// ============================================================
-// SIAPA KAMI
-// ============================================================
+/// ============================================================
+/// SIAPA KAMI
+/// ============================================================
 class SiapaKami extends StatelessWidget {
   const SiapaKami({super.key});
 
@@ -553,22 +1028,18 @@ class SiapaKami extends StatelessWidget {
 
     return ClipPath(
       clipper: BlobClipper(),
-      child: CachedNetworkImage(
+      child: NetImageShimmer(
         imageUrl: Gambar.tz8,
         height: sizes.sectionImageHeight,
         fit: BoxFit.cover,
-        placeholder: (context, url) =>
-            const Center(child: CircularProgressIndicator()),
-        errorWidget: (context, url, error) =>
-            const Icon(Icons.broken_image_outlined),
       ),
     );
   }
 }
 
-// ============================================================
-// SERVICE CARD
-// ============================================================
+/// ============================================================
+/// SERVICE CARD
+/// ============================================================
 class ServiceCard extends StatelessWidget {
   final String imagePath;
   final String title;
@@ -584,6 +1055,7 @@ class ServiceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sizes = AppSizes.of(context);
+
     final bool isMobile =
         ResponsiveHelper.isMobile(context) ||
         ResponsiveHelper.isMobileSmall(context);
@@ -591,21 +1063,23 @@ class ServiceCard extends StatelessWidget {
     final double iconSize = isMobile ? 90 : 120;
 
     return Container(
-      width: sizes.cardWidth, // null di mobile -> full width
+      // ❌ jangan pakai width fixed (sizes.cardWidth) -> bikin sempit dan rawan overflow
+      width: double.infinity,
       padding: EdgeInsets.all(sizes.cardPadding),
-      // ❌ jangan pakai minHeight di mobile, bikin rawan overflow
-      constraints: isMobile
-          ? null
-          : BoxConstraints(minHeight: sizes.cardMinHeight),
+      // biar enak di desktop, kasih minimum height tapi tetap boleh nambah tinggi
+      constraints: BoxConstraints(
+        minHeight: isMobile ? 0 : sizes.cardMinHeight,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CachedNetworkImage(
+          NetImageShimmer(
             imageUrl: imagePath,
             height: iconSize,
             width: iconSize,
-            placeholder: (context, url) => const CircularProgressIndicator(),
-            errorWidget: (context, url, error) => const Icon(Icons.error),
+            fit: BoxFit.contain,
+            borderRadius: BorderRadius.circular(18),
+            backgroundColor: Colors.white,
           ),
           SizedBox(height: sizes.gapMd),
           Text(
@@ -633,9 +1107,9 @@ class ServiceCard extends StatelessWidget {
   }
 }
 
-// ============================================================
-// PELAYANAN
-// ============================================================
+/// ============================================================
+/// PELAYANAN
+/// ============================================================
 class Pelayanan extends StatelessWidget {
   const Pelayanan({super.key});
 
@@ -645,7 +1119,37 @@ class Pelayanan extends StatelessWidget {
 
     final bool isDesktop = ResponsiveHelper.isDesktop(context);
     final bool isTablet = ResponsiveHelper.isTablet(context);
-    final int gridCols = isDesktop ? 2 : (isTablet ? 2 : 1);
+
+    // 1 kolom untuk mobile, 2 kolom untuk tablet/desktop
+    final int cols = (isDesktop || isTablet) ? 2 : 1;
+
+    // Data card biar nggak copy paste
+    const items = <ServiceCard>[
+      ServiceCard(
+        imagePath: Gambar.balon,
+        title: 'Event Yang Tak Terlupakan',
+        description:
+            'Kami ciptakan event spektakuler untuk setiap kesempatan, memastikan momen yang tak terlupakan untuk Anda.',
+      ),
+      ServiceCard(
+        imagePath: Gambar.wahana,
+        title: 'Taman Bermain Kreatif',
+        description:
+            'Temukan taman bermain kreatif kami, dilengkapi dengan permainan untuk segala usia dan minat.',
+      ),
+      ServiceCard(
+        imagePath: Gambar.dino,
+        title: 'Sensasi Showcase Beragam',
+        description:
+            'Telusuri showcase yang menakjubkan dengan replika dinosaurus, animatronik, dan interaksi hewan eksotis yang mendidik.',
+      ),
+      ServiceCard(
+        imagePath: Gambar.love,
+        title: 'Pelayanan Profesional',
+        description:
+            'Tim kami siap membantu merencanakan dan melaksanakan setiap detail event Anda dengan pelayanan ramah dan profesional.',
+      ),
+    ];
 
     return Container(
       width: double.infinity,
@@ -695,74 +1199,36 @@ class Pelayanan extends StatelessWidget {
             ),
             SizedBox(height: sizes.gapXl),
 
-            // ✅ FIX UTAMA: MOBILE pakai Column, bukan GridView
-            if (gridCols == 1) ...[
-              const ServiceCard(
-                imagePath: Gambar.balon,
-                title: 'Event Yang Tak Terlupakan',
-                description:
-                    'Kami ciptakan event spektakuler untuk setiap kesempatan, memastikan momen yang tak terlupakan untuk Anda.',
-              ),
-              SizedBox(height: sizes.gapXl),
-              const ServiceCard(
-                imagePath: Gambar.wahana,
-                title: 'Taman Bermain Kreatif',
-                description:
-                    'Temukan taman bermain kreatif kami, dilengkapi dengan permainan untuk segala usia dan minat.',
-              ),
-              SizedBox(height: sizes.gapXl),
-              const ServiceCard(
-                imagePath: Gambar.dino,
-                title: 'Sensasi Showcase Beragam',
-                description:
-                    'Telusuri showcase yang menakjubkan dengan replika dinosaurus, animatronik, dan interaksi hewan eksotis yang mendidik.',
-              ),
-              SizedBox(height: sizes.gapXl),
-              const ServiceCard(
-                imagePath: Gambar.love,
-                title: 'Pelayanan Profesional',
-                description:
-                    'Tim kami siap membantu merencanakan dan melaksanakan setiap detail event Anda dengan pelayanan ramah dan profesional.',
-              ),
+            // ✅ Mobile: tetap column
+            if (cols == 1) ...[
+              for (int i = 0; i < items.length; i++) ...[
+                items[i],
+                if (i != items.length - 1) SizedBox(height: sizes.gapXl),
+              ],
             ] else ...[
-              // ✅ Tablet/Desktop tetap GridView
-              GridView.count(
-                crossAxisCount: gridCols,
-                crossAxisSpacing: sizes.gapXl,
-                mainAxisSpacing: sizes.gapXl,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
+              // ✅ Desktop/Tablet: Wrap 2 kolom -> tinggi item bebas, overflow hilang
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final double gap = sizes.gapXl;
+                  final double totalW = constraints.maxWidth;
 
-                // 🔥 bikin tile LEBIH TINGGI agar aman
-                // (angka kecil -> tile makin tinggi)
-                childAspectRatio: isDesktop ? 1.15 : 1.05,
+                  // lebar per kolom
+                  final double itemW = (totalW - gap) / 2;
 
-                children: const [
-                  ServiceCard(
-                    imagePath: Gambar.balon,
-                    title: 'Event Yang Tak Terlupakan',
-                    description:
-                        'Kami ciptakan event spektakuler untuk setiap kesempatan, memastikan momen yang tak terlupakan untuk Anda.',
-                  ),
-                  ServiceCard(
-                    imagePath: Gambar.wahana,
-                    title: 'Taman Bermain Kreatif',
-                    description:
-                        'Temukan taman bermain kreatif kami, dilengkapi dengan permainan untuk segala usia dan minat.',
-                  ),
-                  ServiceCard(
-                    imagePath: Gambar.dino,
-                    title: 'Sensasi Showcase Beragam',
-                    description:
-                        'Telusuri showcase yang menakjubkan dengan replika dinosaurus, animatronik, dan interaksi hewan eksotis yang mendidik.',
-                  ),
-                  ServiceCard(
-                    imagePath: Gambar.love,
-                    title: 'Pelayanan Profesional',
-                    description:
-                        'Tim kami siap membantu merencanakan dan melaksanakan setiap detail event Anda dengan pelayanan ramah dan profesional.',
-                  ),
-                ],
+                  // biar gak jadi “kecil banget” kalau layar sempit
+                  final double clampedW = itemW.clamp(320.0, 600.0);
+
+                  return Center(
+                    child: Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final card in items)
+                          SizedBox(width: clampedW, child: card),
+                      ],
+                    ),
+                  );
+                },
               ),
             ],
           ],
@@ -772,9 +1238,9 @@ class Pelayanan extends StatelessWidget {
   }
 }
 
-// ============================================================
-// PORTFOLIO SECTIONS (refactor minimal: padding & font ikut token)
-// ============================================================
+/// ============================================================
+/// PORTFOLIO SECTIONS
+/// ============================================================
 class PortfolioSectionDinoLand extends StatelessWidget {
   final List<String> portfolioImages = const [
     Gambar.dl1,
@@ -792,7 +1258,6 @@ class PortfolioSectionDinoLand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sizes = AppSizes.of(context);
-
     final int crossAxisCount = ResponsiveHelper.isDesktop(context) ? 4 : 2;
 
     return Container(
@@ -835,12 +1300,14 @@ class PortfolioSectionDinoLand extends StatelessWidget {
             ),
           ),
           SizedBox(height: sizes.gapLg),
-          CachedNetworkImage(
+
+          // ✅ shimmer header image
+          NetImageShimmer(
             imageUrl: Gambar.dinoland,
             height: sizes.sectionImageHeight * 0.35,
-            placeholder: (context, url) => const CircularProgressIndicator(),
-            errorWidget: (context, url, error) => const Icon(Icons.error),
+            fit: BoxFit.contain,
           ),
+
           SizedBox(height: sizes.gapXl),
           Padding(
             padding: EdgeInsets.symmetric(
@@ -859,19 +1326,10 @@ class PortfolioSectionDinoLand extends StatelessWidget {
                 childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
-                return ClipRRect(
+                return NetImageShimmer(
+                  imageUrl: portfolioImages[index],
+                  fit: BoxFit.cover,
                   borderRadius: BorderRadius.circular(sizes.radius),
-                  child: CachedNetworkImage(
-                    imageUrl: portfolioImages[index],
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Container(color: Colors.white),
-                    ),
-                    errorWidget: (context, url, error) =>
-                        const Icon(Icons.error),
-                  ),
                 );
               },
             ),
@@ -911,11 +1369,10 @@ class PortfolioSectionHelloFarm extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          CachedNetworkImage(
+          NetImageShimmer(
             imageUrl: Gambar.helloFarm,
             height: sizes.sectionImageHeight * 0.35,
-            placeholder: (context, url) => const CircularProgressIndicator(),
-            errorWidget: (context, url, error) => const Icon(Icons.error),
+            fit: BoxFit.contain,
           ),
           SizedBox(height: sizes.gapXl),
           Padding(
@@ -935,19 +1392,10 @@ class PortfolioSectionHelloFarm extends StatelessWidget {
                 childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
-                return ClipRRect(
+                return NetImageShimmer(
+                  imageUrl: portfolioImages[index],
+                  fit: BoxFit.cover,
                   borderRadius: BorderRadius.circular(sizes.radius),
-                  child: CachedNetworkImage(
-                    imageUrl: portfolioImages[index],
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Container(color: Colors.white),
-                    ),
-                    errorWidget: (context, url, error) =>
-                        const Icon(Icons.error),
-                  ),
                 );
               },
             ),
@@ -987,11 +1435,10 @@ class PortfolioSectionSnowLand extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          CachedNetworkImage(
+          NetImageShimmer(
             imageUrl: Gambar.snowLand,
             height: sizes.sectionImageHeight * 0.35,
-            placeholder: (context, url) => const CircularProgressIndicator(),
-            errorWidget: (context, url, error) => const Icon(Icons.error),
+            fit: BoxFit.contain,
           ),
           SizedBox(height: sizes.gapXl),
           Padding(
@@ -1011,19 +1458,10 @@ class PortfolioSectionSnowLand extends StatelessWidget {
                 childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
-                return ClipRRect(
+                return NetImageShimmer(
+                  imageUrl: portfolioImages[index],
+                  fit: BoxFit.cover,
                   borderRadius: BorderRadius.circular(sizes.radius),
-                  child: CachedNetworkImage(
-                    imageUrl: portfolioImages[index],
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Container(color: Colors.white),
-                    ),
-                    errorWidget: (context, url, error) =>
-                        const Icon(Icons.error),
-                  ),
                 );
               },
             ),
@@ -1063,11 +1501,10 @@ class PortfolioSectionTropicalZoo extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          CachedNetworkImage(
+          NetImageShimmer(
             imageUrl: Gambar.tropicalZoo,
             height: sizes.sectionImageHeight * 0.35,
-            placeholder: (context, url) => const CircularProgressIndicator(),
-            errorWidget: (context, url, error) => const Icon(Icons.error),
+            fit: BoxFit.contain,
           ),
           SizedBox(height: sizes.gapXl),
           Padding(
@@ -1087,19 +1524,10 @@ class PortfolioSectionTropicalZoo extends StatelessWidget {
                 childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
-                return ClipRRect(
+                return NetImageShimmer(
+                  imageUrl: portfolioImages[index],
+                  fit: BoxFit.cover,
                   borderRadius: BorderRadius.circular(sizes.radius),
-                  child: CachedNetworkImage(
-                    imageUrl: portfolioImages[index],
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Container(color: Colors.white),
-                    ),
-                    errorWidget: (context, url, error) =>
-                        const Icon(Icons.error),
-                  ),
                 );
               },
             ),
@@ -1139,11 +1567,10 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          CachedNetworkImage(
+          NetImageShimmer(
             imageUrl: Gambar.jungleZoo,
             height: sizes.sectionImageHeight * 0.35,
-            placeholder: (context, url) => const CircularProgressIndicator(),
-            errorWidget: (context, url, error) => const Icon(Icons.error),
+            fit: BoxFit.contain,
           ),
           SizedBox(height: sizes.gapXl),
           Padding(
@@ -1163,19 +1590,10 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
                 childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
-                return ClipRRect(
+                return NetImageShimmer(
+                  imageUrl: portfolioImages[index],
+                  fit: BoxFit.cover,
                   borderRadius: BorderRadius.circular(sizes.radius),
-                  child: CachedNetworkImage(
-                    imageUrl: portfolioImages[index],
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Container(color: Colors.white),
-                    ),
-                    errorWidget: (context, url, error) =>
-                        const Icon(Icons.error),
-                  ),
                 );
               },
             ),
@@ -1215,11 +1633,10 @@ class PortfolioSectionTropicalLand extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          CachedNetworkImage(
+          NetImageShimmer(
             imageUrl: Gambar.tropicalLand,
             height: sizes.sectionImageHeight * 0.35,
-            placeholder: (context, url) => const CircularProgressIndicator(),
-            errorWidget: (context, url, error) => const Icon(Icons.error),
+            fit: BoxFit.contain,
           ),
           SizedBox(height: sizes.gapXl),
           Padding(
@@ -1239,19 +1656,10 @@ class PortfolioSectionTropicalLand extends StatelessWidget {
                 childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
-                return ClipRRect(
+                return NetImageShimmer(
+                  imageUrl: portfolioImages[index],
+                  fit: BoxFit.cover,
                   borderRadius: BorderRadius.circular(sizes.radius),
-                  child: CachedNetworkImage(
-                    imageUrl: portfolioImages[index],
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Container(color: Colors.white),
-                    ),
-                    errorWidget: (context, url, error) =>
-                        const Icon(Icons.error),
-                  ),
                 );
               },
             ),
@@ -1291,11 +1699,10 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          CachedNetworkImage(
+          NetImageShimmer(
             imageUrl: Gambar.dinoFriend,
             height: sizes.sectionImageHeight * 0.35,
-            placeholder: (context, url) => const CircularProgressIndicator(),
-            errorWidget: (context, url, error) => const Icon(Icons.error),
+            fit: BoxFit.contain,
           ),
           SizedBox(height: sizes.gapXl),
           Padding(
@@ -1315,19 +1722,10 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
                 childAspectRatio: 1.0,
               ),
               itemBuilder: (context, index) {
-                return ClipRRect(
+                return NetImageShimmer(
+                  imageUrl: portfolioImages[index],
+                  fit: BoxFit.cover,
                   borderRadius: BorderRadius.circular(sizes.radius),
-                  child: CachedNetworkImage(
-                    imageUrl: portfolioImages[index],
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Shimmer.fromColors(
-                      baseColor: Colors.grey[300]!,
-                      highlightColor: Colors.grey[100]!,
-                      child: Container(color: Colors.white),
-                    ),
-                    errorWidget: (context, url, error) =>
-                        const Icon(Icons.error),
-                  ),
                 );
               },
             ),
@@ -1338,9 +1736,9 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
   }
 }
 
-// ============================================================
-// PERSEBARAN SECTION (refactor token)
-// ============================================================
+/// ============================================================
+/// PERSEBARAN SECTION
+/// ============================================================
 class PersebaranSection extends StatelessWidget {
   const PersebaranSection({super.key});
 
@@ -1411,19 +1809,16 @@ class PersebaranSection extends StatelessWidget {
             ),
           ),
           SizedBox(height: sizes.gapXl),
-          CachedNetworkImage(
+
+          // ✅ peta shimmer
+          NetImageShimmer(
             imageUrl: Gambar.peta,
             fit: BoxFit.contain,
-            placeholder: (context, url) => Shimmer.fromColors(
-              baseColor: Colors.grey[300]!,
-              highlightColor: Colors.grey[100]!,
-              child: Container(color: Colors.white),
-            ),
-            errorWidget: (context, url, error) => const Icon(Icons.error),
+            borderRadius: BorderRadius.circular(sizes.radius),
           ),
+
           SizedBox(height: sizes.gapXl),
 
-          // list event
           Container(
             width: double.infinity,
             padding: EdgeInsets.symmetric(
@@ -1492,9 +1887,9 @@ class PersebaranSection extends StatelessWidget {
   }
 }
 
-// ============================================================
-// CONTACT SECTION (token)
-// ============================================================
+/// ============================================================
+/// CONTACT SECTION
+/// ============================================================
 class ContactSection extends StatefulWidget {
   const ContactSection({super.key});
 
@@ -1508,6 +1903,23 @@ class _ContactSectionState extends State<ContactSection> {
   final String _mapUrl =
       'https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d63476.52001161643!2d106.74951400000002!3d-6.092596!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2e6a1ce0d0e5c85f%3A0xc60c3b36a3d513af!2sRukan%20Golf%20Island%2C%20Jl.%20Pulau%20Maju%20Bersama%20No.10%2C%20Kecamatan%20Penjaringan%2C%20Daerah%20Khusus%20Ibukota%20Jakarta%2014470%2C%20Indonesia!5e0!3m2!1sid!2sus!4v1760903326541!5m2!1sid!2sus';
 
+  bool get _isMobilePlatform {
+    if (kIsWeb) return false;
+    final p = defaultTargetPlatform;
+    return p == TargetPlatform.android || p == TargetPlatform.iOS;
+  }
+
+  bool get _isIOS {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.iOS;
+  }
+
+  bool get _isAndroidOrWindows {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.windows;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1515,7 +1927,7 @@ class _ContactSectionState extends State<ContactSection> {
   }
 
   Future<void> _initializeWebView() async {
-    if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
+    if (_isMobilePlatform) {
       try {
         _controller = WebViewController();
         _controller!.setJavaScriptMode(JavaScriptMode.unrestricted);
@@ -1551,16 +1963,19 @@ class _ContactSectionState extends State<ContactSection> {
 
   Widget _buildMapWidget() {
     if (kIsWeb) {
+      // ✅ Web: iframe (tidak ngeblok layout)
       return MapIframe(mapUrl: _mapUrl);
-    } else if (Platform.isIOS) {
-      if (_controller != null) {
-        return WebViewWidget(controller: _controller!);
-      }
-      return Container(
-        color: Colors.grey[200],
-        child: const Center(child: CircularProgressIndicator()),
+    } else if (_isIOS) {
+      if (_controller != null) return WebViewWidget(controller: _controller!);
+
+      // ✅ shimmer box untuk map loading
+      return Shimmer.fromColors(
+        baseColor: ShimmerWidgets.baseColor,
+        highlightColor: ShimmerWidgets.highlightColor,
+        period: ShimmerWidgets.shimmerPeriod,
+        child: Container(color: Colors.grey.shade200),
       );
-    } else if (Platform.isAndroid || Platform.isWindows) {
+    } else if (_isAndroidOrWindows) {
       return Container(
         color: Colors.grey[200],
         child: Column(
@@ -1730,9 +2145,9 @@ class _ContactSectionState extends State<ContactSection> {
   }
 }
 
-// ============================================================
-// FOOTER (token)
-// ============================================================
+/// ============================================================
+/// FOOTER
+/// ============================================================
 class FinalFooterSection extends StatelessWidget {
   const FinalFooterSection({super.key});
 
@@ -1779,7 +2194,7 @@ class FinalFooterSection extends StatelessWidget {
       width: double.infinity,
       color: Colors.white,
       padding: EdgeInsets.symmetric(
-        horizontal: desktop ? sizes.hPadding : sizes.hPadding,
+        horizontal: sizes.hPadding,
         vertical: sizes.vPadding * 0.5,
       ),
       child: desktop
@@ -1794,22 +2209,16 @@ class FinalFooterSection extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // =======================
-        // 1) KIRI: LOGO
-        // =======================
         Align(
           alignment: Alignment.topLeft,
-          child: CachedNetworkImage(
+          child: NetImageShimmer(
             imageUrl: Gambar.logo,
-            height: 42, // sesuaikan biar mirip screenshot
+            height: 42,
             fit: BoxFit.contain,
           ),
         ),
+        SizedBox(width: sizes.gapXl),
 
-        SizedBox(width: sizes.gapXl), // jarak logo ke tengah
-        // =======================
-        // 2) TENGAH: MARKETING OFFICE + INFO
-        // =======================
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1823,11 +2232,9 @@ class FinalFooterSection extends StatelessWidget {
                 ),
               ),
               SizedBox(height: sizes.gapMd),
-
               _buildContactInfoRow(
                 Icons.location_on,
-                'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H,\n'
-                'Kec. Penjaringan, DKI Jakarta 14470',
+                'Rukan Golf Island, Jl. Pulau Maju Bersama No. 10 Blok H,\nKec. Penjaringan, DKI Jakarta 14470',
                 fontSize: sizes.body,
               ),
               _buildContactInfoRow(
@@ -1844,9 +2251,6 @@ class FinalFooterSection extends StatelessWidget {
           ),
         ),
 
-        // =======================
-        // 3) KANAN: SOSMED TOP-RIGHT
-        // =======================
         Align(
           alignment: Alignment.topRight,
           child: Row(
@@ -1862,16 +2266,23 @@ class FinalFooterSection extends StatelessWidget {
                 onPressed: () => _launchUrl(
                   'https://www.instagram.com/funderlandindonesia/',
                 ),
-                icon: CachedNetworkImage(
+                icon: NetImageShimmer(
                   imageUrl: Gambar.instagram,
                   height: 22,
+                  width: 22,
+                  fit: BoxFit.contain,
                 ),
               ),
               SizedBox(width: sizes.gapSm),
               HoverIconButton(
                 onPressed: () =>
                     _launchUrl('https://www.tiktok.com/@funderlandindonesia'),
-                icon: CachedNetworkImage(imageUrl: Gambar.tiktok, height: 22),
+                icon: NetImageShimmer(
+                  imageUrl: Gambar.tiktok,
+                  height: 22,
+                  width: 22,
+                  fit: BoxFit.contain,
+                ),
               ),
             ],
           ),
@@ -1886,7 +2297,7 @@ class FinalFooterSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        CachedNetworkImage(imageUrl: Gambar.logo, height: 30),
+        NetImageShimmer(imageUrl: Gambar.logo, height: 30, fit: BoxFit.contain),
         SizedBox(height: sizes.gapMd),
         Text(
           'Marketing Office',
@@ -1914,20 +2325,34 @@ class FinalFooterSection extends StatelessWidget {
           fontSize: sizes.body,
         ),
         SizedBox(height: sizes.gapMd),
+
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             HoverIconButton(
-              onPressed: () => _launchUrl('https://www.facebook.com/yourpage'),
+              onPressed: () =>
+                  _launchUrl('https://web.facebook.com/funderlandindonesia/'),
               icon: const Icon(Icons.facebook, size: 28),
             ),
             HoverIconButton(
-              onPressed: () => _launchUrl('https://www.instagram.com/yourpage'),
-              icon: const Icon(Icons.camera_alt_outlined, size: 28),
+              onPressed: () =>
+                  _launchUrl('https://www.instagram.com/funderlandindonesia/'),
+              icon: NetImageShimmer(
+                imageUrl: Gambar.instagram,
+                height: 24,
+                width: 24,
+                fit: BoxFit.contain,
+              ),
             ),
             HoverIconButton(
-              onPressed: () => _launchUrl('https://www.tiktok.com/@yourpage'),
-              icon: CachedNetworkImage(imageUrl: Gambar.tiktok, height: 24),
+              onPressed: () =>
+                  _launchUrl('https://www.tiktok.com/@funderlandindonesia'),
+              icon: NetImageShimmer(
+                imageUrl: Gambar.tiktok,
+                height: 24,
+                width: 24,
+                fit: BoxFit.contain,
+              ),
             ),
           ],
         ),
@@ -1936,9 +2361,9 @@ class FinalFooterSection extends StatelessWidget {
   }
 }
 
-// ============================================================
-// HOVER ICON BUTTON (tetap)
-// ============================================================
+/// ============================================================
+/// HOVER ICON BUTTON
+/// ============================================================
 class HoverIconButton extends StatefulWidget {
   final VoidCallback onPressed;
   final Widget icon;

@@ -40,6 +40,20 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
 
       // 2) cek last login time
       final lastLogin = await SessionTime.getCustomerLastLogin();
+
+      // ✅ FIX: Jika token ada tapi lastLogin null, treat sebagai fresh session
+      // Ini menangani race condition di mana token sudah disimpan tapi lastLogin belum
+      if (lastLogin == null) {
+        await SessionTime.setCustomerLastLoginNow();
+        final user = await customerAuthRepository.tryAutoLogin();
+        if (user != null) {
+          emit(CustomerAuthAuthenticated(user));
+        } else {
+          emit(CustomerAuthUnauthenticated());
+        }
+        return;
+      }
+
       final isFresh = SessionTime.isFresh(
         lastLogin,
         maxAge: const Duration(days: 1),
@@ -73,9 +87,27 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
         password: event.password,
       );
       _justLoggedOut = false;
+      // ✅ FIX: Simpan last login time SEBELUM emit authenticated
+      // Ini mencegah race condition saat navigasi ke dashboard
       await SessionTime.setCustomerLastLoginNow();
       emit(CustomerAuthAuthenticated(user));
     } catch (e) {
+      // ✅ FIX: Cek apakah error karena /me gagal tapi user data tersedia
+      // Jika error message mengandung "User tidak ditemukan setelah login",
+      // coba ambil user data dari repository secara langsung
+      if (e.toString().contains('User tidak ditemukan setelah login')) {
+        try {
+          final currentUser = await customerAuthRepository.getCurrentUser();
+          if (currentUser != null) {
+            _justLoggedOut = false;
+            await SessionTime.setCustomerLastLoginNow();
+            emit(CustomerAuthAuthenticated(currentUser));
+            return;
+          }
+        } catch (_) {
+          // Jika getCurrentUser juga gagal, lanjut ke error asli
+        }
+      }
       emit(CustomerAuthFailure(e.toString()));
     }
   }
@@ -93,6 +125,8 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
         phone: event.phone,
         password: event.password,
       );
+      // ✅ FIX: Simpan last login time SEBELUM emit authenticated
+      await SessionTime.setCustomerLastLoginNow();
       emit(CustomerAuthAuthenticated(user));
     } catch (e) {
       emit(CustomerAuthFailure(e.toString()));
@@ -120,6 +154,7 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
           null,
         ),
       );
+      emit(CustomerAuthUnauthenticated());
       return;
     }
 
@@ -129,14 +164,23 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
         newPassword: event.newPassword,
         confirmNewPassword: event.confirmNewPassword,
       );
+
+      // untuk ditangkap dialog
       emit(
         CustomerAuthPasswordChangeSuccess(
           'Password customer berhasil diubah',
           currentUser,
         ),
       );
+
+      // ✅ PENTING: balikin ke authenticated biar dashboard gak loading
+      emit(CustomerAuthAuthenticated(currentUser));
     } catch (e) {
+      // untuk ditangkap dialog
       emit(CustomerAuthPasswordChangeFailure(e.toString(), currentUser));
+
+      // ✅ PENTING: balikin ke authenticated biar dashboard gak loading
+      emit(CustomerAuthAuthenticated(currentUser));
     }
   }
 }

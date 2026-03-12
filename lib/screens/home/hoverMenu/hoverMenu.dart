@@ -1,11 +1,14 @@
 // ignore_for_file: file_names
-
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 
 class HoverMenu extends StatelessWidget {
   final String selectedMenu;
-  final Function(String) onMenuSelected;
-  final String? userRole; // Add user role parameter
+  final ValueChanged<String> onMenuSelected;
+  // userRole tidak wajib, bisa dari AuthBloc
+  final String? userRole;
 
   const HoverMenu({
     super.key,
@@ -14,39 +17,97 @@ class HoverMenu extends StatelessWidget {
     this.userRole,
   });
 
+  // Ambil role dari AuthBloc atau dari parameter
+  String _getRole(BuildContext context) {
+    final fromParam = (userRole ?? '').trim();
+    if (fromParam.isNotEmpty) return fromParam.toLowerCase();
+
+    // Coba dari AuthBloc
+    final authState = context.read<AuthBloc>().state;
+    if (authState is AuthAuthenticated) {
+      return (authState.user.role.name).trim().toLowerCase();
+    }
+    return '';
+  }
+
+  bool _isKasir(BuildContext context) =>
+      _getRole(context).contains('kasir') ||
+      _getRole(context).contains('cashier');
+
+  bool _isSuperAdmin(BuildContext context) =>
+      _getRole(context).contains('super') &&
+      _getRole(context).contains('admin');
+
+  AuthAuthenticated? _auth(BuildContext context) {
+    final st = context.read<AuthBloc>().state;
+    return st is AuthAuthenticated ? st : null;
+  }
+
+  bool _can(BuildContext context, String perm) {
+    // Superadmin boleh semua
+    if (_isSuperAdmin(context)) return true;
+
+    final auth = _auth(context);
+    if (auth == null) return false;
+
+    return auth.user.hasPermission(perm);
+  }
+
   @override
   Widget build(BuildContext context) {
-    // For cashier role, show transaction submenu and settings menus
-    if (userRole?.toLowerCase() == 'kasir') {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              // ignore: deprecated_member_use
-              color: Colors.grey.withOpacity(0.2),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
+    final isKasir = _isKasir(context);
+    final isSuperAdmin = _isSuperAdmin(context);
+
+    // ✅ KASIR: hanya TRANSAKSI + LAPORAN + PENGATURAN + Ganti Password + Term & Condition
+    if (isKasir) {
+      return _wrapContainer(
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             _HoverMenuItem(
               title: "Transaksi",
               icon: Icons.payment,
-              submenu: ["Penjualan Tiket", "Riwayat Penjualan"],
+              submenu: const ["Penjualan Tiket", "Riwayat Penjualan"],
               selectedMenu: selectedMenu,
               onSelected: onMenuSelected,
             ),
             const SizedBox(width: 12),
             _HoverMenuItem(
+              title: "Laporan",
+              icon: Icons.bar_chart,
+              submenu: const [
+                "Laporan Penjualan",
+                "Laporan Per Shift",
+                "Laporan Rekap",
+                "Laporan Per Kasir",
+              ],
+              selectedMenu: selectedMenu,
+              onSelected: onMenuSelected,
+            ),
+            const SizedBox(width: 12),
+            // ✅ Pengaturan dimatikan
+            _HoverMenuItem(
               title: "Pengaturan",
               icon: Icons.settings,
-              submenu: ["Pengaturan", "Ganti password", "Term & Condition"],
+              submenu: null,
+              selectedMenu: selectedMenu,
+              onSelected: onMenuSelected,
+              enabled: true,
+            ),
+            const SizedBox(width: 12),
+            _HoverMenuItem(
+              title: "Ganti password",
+              icon: Icons.lock_rounded,
+              submenu: null,
+              selectedMenu: selectedMenu,
+              onSelected: onMenuSelected,
+            ),
+            const SizedBox(width: 12),
+            _HoverMenuItem(
+              title: "Term & Condition",
+              icon: Icons.description,
+              submenu: null,
               selectedMenu: selectedMenu,
               onSelected: onMenuSelected,
             ),
@@ -55,8 +116,8 @@ class HoverMenu extends StatelessWidget {
       );
     }
 
-    // For other roles, show all menus
-    final menus = [
+    // ✅ daftar menu non-kasir
+    final List<Map<String, dynamic>> menus = [
       {"title": "Dashboard", "icon": Icons.home},
       {
         "title": "Event",
@@ -78,16 +139,57 @@ class HoverMenu extends StatelessWidget {
           "Laporan Per Kasir",
         ],
       },
-      {
-        "title": "Pengguna",
-        "icon": Icons.people,
-        "submenu": ["Level Akses", "Hak Akses", "Ganti password"],
-      },
+
+      // ✅ PENGGUNA hanya muncul jika punya permission
+      ...() {
+        final submenu = <String>[];
+
+        if (isSuperAdmin || _can(context, 'role:manage')) {
+          submenu.add("Level Akses");
+        }
+        if (isSuperAdmin || _can(context, 'user:manage')) {
+          submenu.add("Hak Akses");
+        }
+
+        if (submenu.isEmpty) return <Map<String, dynamic>>[];
+
+        return [
+          {"title": "Pengguna", "icon": Icons.people, "submenu": submenu},
+        ];
+      }(),
+
       {"title": "Device", "icon": Icons.devices_other},
-      {"title": "Pengaturan", "icon": Icons.settings},
+
+      // ✅ khusus Super Admin
+      if (isSuperAdmin) {"title": "WhatsApp Login", "icon": Icons.qr_code_2},
+
+      {"title": "Pengaturan", "icon": Icons.settings, "enabled": true},
+      {"title": "Ganti password", "icon": Icons.lock_rounded},
       {"title": "Term & Condition", "icon": Icons.description},
     ];
 
+    return _wrapContainer(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: menus.map((menu) {
+          return Padding(
+            padding: const EdgeInsets.only(right: 12.0),
+            child: _HoverMenuItem(
+              title: menu["title"] as String,
+              icon: menu["icon"] as IconData?,
+              submenu: menu["submenu"] as List<String>?,
+              selectedMenu: selectedMenu,
+              onSelected: onMenuSelected,
+              enabled: menu["enabled"] as bool? ?? true,
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _wrapContainer({required Widget child}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
@@ -102,21 +204,7 @@ class HoverMenu extends StatelessWidget {
           ),
         ],
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: menus.map((menu) {
-          return Padding(
-            padding: const EdgeInsets.only(right: 12.0),
-            child: _HoverMenuItem(
-              title: menu["title"] as String,
-              icon: menu["icon"] as IconData?,
-              submenu: menu["submenu"] as List<String>?,
-              selectedMenu: selectedMenu,
-              onSelected: onMenuSelected,
-            ),
-          );
-        }).toList(),
-      ),
+      child: child,
     );
   }
 }
@@ -126,7 +214,8 @@ class _HoverMenuItem extends StatefulWidget {
   final IconData? icon;
   final List<String>? submenu;
   final String selectedMenu;
-  final Function(String) onSelected;
+  final ValueChanged<String> onSelected;
+  final bool enabled;
 
   const _HoverMenuItem({
     required this.title,
@@ -134,6 +223,7 @@ class _HoverMenuItem extends StatefulWidget {
     this.submenu,
     required this.selectedMenu,
     required this.onSelected,
+    this.enabled = true,
   });
 
   @override
@@ -147,12 +237,19 @@ class _HoverMenuItemState extends State<_HoverMenuItem> {
   Widget build(BuildContext context) {
     final bool hasSubmenu =
         widget.submenu != null && widget.submenu!.isNotEmpty;
+
     final bool isActive = hasSubmenu
         ? widget.submenu!.contains(widget.selectedMenu)
         : widget.selectedMenu == widget.title;
-    final Color activeColor = _isHovering || isActive
-        ? Theme.of(context).primaryColor
-        : Colors.black87;
+
+    // Disabled state - grey color
+    final bool isDisabled = !widget.enabled;
+    final Color disabledColor = Colors.grey.shade400;
+    final Color activeColor = isDisabled
+        ? disabledColor
+        : (_isHovering || isActive
+              ? Theme.of(context).primaryColor
+              : Colors.black87);
 
     if (!hasSubmenu) {
       return MouseRegion(
@@ -160,13 +257,17 @@ class _HoverMenuItemState extends State<_HoverMenuItem> {
         onExit: (_) => setState(() => _isHovering = false),
         child: Container(
           decoration: BoxDecoration(
-            color: _isHovering || isActive
-                ? Colors.orange.shade50
-                : Colors.transparent,
+            color: isDisabled
+                ? Colors.transparent
+                : (_isHovering || isActive
+                      ? Colors.orange.shade50
+                      : Colors.transparent),
             borderRadius: BorderRadius.circular(12),
           ),
           child: TextButton.icon(
-            onPressed: () => widget.onSelected(widget.title),
+            onPressed: isDisabled
+                ? null
+                : () => widget.onSelected(widget.title),
             icon: widget.icon != null
                 ? Icon(widget.icon, size: 18, color: activeColor)
                 : const SizedBox.shrink(),
@@ -190,13 +291,16 @@ class _HoverMenuItemState extends State<_HoverMenuItem> {
       onExit: (_) => setState(() => _isHovering = false),
       child: Container(
         decoration: BoxDecoration(
-          color: _isHovering || isActive
-              ? Colors.orange.shade50
-              : Colors.transparent,
+          color: isDisabled
+              ? Colors.transparent
+              : (_isHovering || isActive
+                    ? Colors.orange.shade50
+                    : Colors.transparent),
           borderRadius: BorderRadius.circular(12),
         ),
         child: PopupMenuButton<String>(
-          onSelected: (value) => widget.onSelected(value),
+          onSelected: isDisabled ? null : (value) => widget.onSelected(value),
+          enabled: !isDisabled,
           offset: const Offset(0, 45),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -206,9 +310,9 @@ class _HoverMenuItemState extends State<_HoverMenuItem> {
           color: Colors.white,
           itemBuilder: (context) => widget.submenu!.map((item) {
             final bool isSubmenuSelected = widget.selectedMenu == item;
-            return PopupMenuItem(
+            return PopupMenuItem<String>(
               value: item,
-              child: Container(
+              child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Text(
                   item,

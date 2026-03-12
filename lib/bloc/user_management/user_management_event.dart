@@ -16,7 +16,9 @@ class CreateUserRequested extends UserManagementEvent {
   final String phone;
   final String password;
   final int roleId;
-  final String? shift; // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
+
+  // Array lokasi yang ditugaskan ke user (opsional)
+  final List<int>? locationIds;
 
   const CreateUserRequested({
     required this.name,
@@ -25,7 +27,7 @@ class CreateUserRequested extends UserManagementEvent {
     required this.phone,
     required this.password,
     required this.roleId,
-    this.shift,
+    this.locationIds,
   });
 
   @override
@@ -36,7 +38,7 @@ class CreateUserRequested extends UserManagementEvent {
     phone,
     password,
     roleId,
-    shift,
+    locationIds,
   ];
 }
 
@@ -47,7 +49,12 @@ class UpdateUserRequested extends UserManagementEvent {
   final String email;
   final String phone;
   final int? roleId;
-  final String? shift; // Shift kerja untuk kasir ('pagi', 'siang', 'malam')
+
+  // Array lokasi yang ditugaskan ke user
+  // - null => jangan sync lokasi
+  // - []   => clear semua lokasi
+  // - [id] => set lokasi
+  final List<int>? locationIds;
 
   const UpdateUserRequested({
     required this.userId,
@@ -56,7 +63,7 @@ class UpdateUserRequested extends UserManagementEvent {
     required this.email,
     required this.phone,
     this.roleId,
-    this.shift,
+    this.locationIds,
   });
 
   @override
@@ -67,7 +74,7 @@ class UpdateUserRequested extends UserManagementEvent {
     email,
     phone,
     roleId,
-    shift,
+    locationIds,
   ];
 }
 

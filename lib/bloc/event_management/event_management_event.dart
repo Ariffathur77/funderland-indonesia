@@ -10,6 +10,7 @@ class LoadEvents extends EventManagementEvent {
   final String? query;
   final int? locationId;
   final String? sortBy;
+
   final int? page;
   final int? perPage;
 

@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart' as dio;
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,12 +23,8 @@ class ApiClient {
 
   // Base URL
   final String baseUrl = "https://itmsmartsafety.biz.id/api/v1";
-  final String whatsappQrUrl =
-      "https://itmsmartsafety.biz.id/api/v1/bookings/send-qr-only";
-
-  // final String baseUrl = "http://127.0.0.1:8000/api/v1";
-  // final String whatsappQrUrl =
-  //     "http://127.0.0.1:8000/api/v1/bookings/send-qr-only";
+  final String printnodeMiniBase =
+      "https://itmsmartsafety.biz.id/printnode-mini";
 
   // ===========================
   // STORAGE KEYS
@@ -50,19 +45,142 @@ class ApiClient {
   bool _isRefreshing = false;
   Completer<bool>? _refreshCompleter;
 
-  // ===========================
-  // LOG
-  // ===========================
-  void _log(String msg) {
-    if (debug) debugPrint('[ApiClient] $msg');
-  }
-
   String _mask(String? s) {
     if (s == null) return 'null';
     final t = s.trim();
     if (t.isEmpty) return '(empty)';
     if (t.length <= 12) return t;
     return '${t.substring(0, 12)}...(${t.length})';
+  }
+
+  // ======================================================
+  // ✅ PUBLIC HELPER: multipart bytes (dipakai repository)
+  // ======================================================
+  Future<dynamic> multipartPostBytes(
+    String endpoint, {
+    required Map<String, String> fields,
+    required String fileField,
+    required Uint8List bytes,
+    required String filename,
+    bool useCustomerToken = false,
+  }) async {
+    return multipartPost(
+      endpoint,
+      fields: fields,
+      useCustomerToken: useCustomerToken,
+      files: {
+        fileField: {'bytes': bytes, 'filename': filename},
+      },
+    );
+  }
+
+  Future<dynamic> multipartPutBytes(
+    String endpoint, {
+    required Map<String, String> fields,
+    required String fileField,
+    required Uint8List bytes,
+    required String filename,
+    bool useCustomerToken = false,
+  }) async {
+    return multipartPut(
+      endpoint,
+      fields: fields,
+      useCustomerToken: useCustomerToken,
+      files: {
+        fileField: {'bytes': bytes, 'filename': filename},
+      },
+    );
+  }
+
+  // ===========================
+  // ABSOLUTE URL HELPERS
+  // ===========================
+  Future<dynamic> getUrl(
+    String fullUrl, {
+    Map<String, dynamic>? queryParameters,
+    bool withAuth = false,
+    bool useCustomerToken = false,
+  }) async {
+    Uri url = Uri.parse(fullUrl);
+    if (queryParameters != null && queryParameters.isNotEmpty) {
+      url = url.replace(
+        queryParameters: queryParameters.map(
+          (k, v) => MapEntry(k, v.toString()),
+        ),
+      );
+    }
+
+    final endpointLabel = 'URL:$fullUrl';
+
+    Future<dynamic> doReq() async {
+      Map<String, String> headers = const {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      };
+
+      if (withAuth) {
+        headers = await _getHeaders(
+          endpoint: '/__external__',
+          useCustomerToken: useCustomerToken,
+        );
+      }
+
+      final response = await http.get(url, headers: headers).timeout(timeout);
+      return _handleResponse(
+        response,
+        useCustomerToken: useCustomerToken,
+        endpoint: endpointLabel,
+      );
+    }
+
+    if (!withAuth) return doReq();
+
+    return _requestWithAutoRefresh(
+      useCustomerToken: useCustomerToken,
+      endpoint: '/__external__',
+      request: () async => await doReq(),
+    );
+  }
+
+  Future<dynamic> postUrl(
+    String fullUrl, {
+    required Map<String, dynamic> body,
+    bool withAuth = false,
+    bool useCustomerToken = false,
+  }) async {
+    final url = Uri.parse(fullUrl);
+    final endpointLabel = 'URL:$fullUrl';
+
+    Future<dynamic> doReq() async {
+      Map<String, String> headers = const {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      };
+
+      if (withAuth) {
+        headers = await _getHeaders(
+          endpoint: '/__external__',
+          useCustomerToken: useCustomerToken,
+        );
+      }
+
+      final response = await http
+          .post(url, headers: headers, body: jsonEncode(body))
+          .timeout(timeout);
+      return _handleResponse(
+        response,
+        useCustomerToken: useCustomerToken,
+        endpoint: endpointLabel,
+      );
+    }
+
+    if (!withAuth) return doReq();
+
+    return _requestWithAutoRefresh(
+      useCustomerToken: useCustomerToken,
+      endpoint: '/__external__',
+      request: () async => await doReq(),
+    );
   }
 
   // ===========================
@@ -76,6 +194,12 @@ class ApiClient {
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final nowIso = DateTime.now().toIso8601String();
+    final locId = _pickLocationIdFromUserMap(user);
+    if (locId != null && locId > 0) {
+      await prefs.setInt('current_location_id', locId);
+      await prefs.setInt('location_id', locId);
+      await prefs.setInt('selected_location_id', locId);
+    }
 
     if (isCustomer) {
       await prefs.setString(_customerTokenKey, token.trim());
@@ -90,7 +214,40 @@ class ApiClient {
     }
   }
 
-  // Optional helper untuk UI/BLoC (cek masih fresh <= 1 hari)
+  int? _pickLocationIdFromUserMap(Map<String, dynamic> user) {
+    int? asInt(dynamic v) {
+      if (v == null) return null;
+      if (v is int) return v > 0 ? v : null;
+      if (v is num) return v.toInt() > 0 ? v.toInt() : null;
+      final n = int.tryParse(v.toString());
+      return (n != null && n > 0) ? n : null;
+    }
+
+    // coba beberapa kemungkinan key
+    final direct =
+        asInt(user['current_location_id']) ??
+        asInt(user['location_id']) ??
+        asInt(user['currentLocationId']) ??
+        asInt(user['locationId']);
+
+    if (direct != null) return direct;
+
+    // nested kemungkinan
+    final curLoc = user['currentLocation'];
+    if (curLoc is Map) {
+      final id = asInt(curLoc['id']);
+      if (id != null) return id;
+    }
+
+    final loc = user['location'];
+    if (loc is Map) {
+      final id = asInt(loc['id']);
+      if (id != null) return id;
+    }
+
+    return null;
+  }
+
   Future<bool> isSessionFresh({
     required bool isCustomer,
     Duration maxAge = const Duration(days: 1),
@@ -107,10 +264,62 @@ class ApiClient {
   }
 
   // ===========================
+  // ✅ SAFE /me
+  // ===========================
+  Future<bool> hasToken({bool useCustomerToken = false}) async {
+    final t = await _getToken(useCustomerToken: useCustomerToken);
+    return t != null && t.trim().isNotEmpty;
+  }
+
+  Future<Map<String, dynamic>?> safeGetMe({
+    bool useCustomerToken = false,
+  }) async {
+    if (!await hasToken(useCustomerToken: useCustomerToken)) {
+      return null;
+    }
+
+    final endpoint = useCustomerToken ? '/customer/auth/me' : '/auth/me';
+
+    try {
+      final res = await get(endpoint, useCustomerToken: useCustomerToken);
+
+      // Handle response - API returns { "success": true, "data": {...} }
+      if (res is Map) {
+        final r = Map<String, dynamic>.from(res);
+        final success = r['success'];
+        final data = r['data'];
+
+        if (success == true && data is Map) {
+          return Map<String, dynamic>.from(data);
+        }
+        if (data is Map) return Map<String, dynamic>.from(data);
+
+        if (r.containsKey('id')) return r;
+      }
+
+      return null;
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) {
+        await _clearSession(useCustomerToken: useCustomerToken);
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  // ===========================
+  // ENDPOINT HELPERS
+  // ===========================
+  String _normalizeEndpoint(String endpoint) {
+    final e = endpoint.trim();
+    if (e.isEmpty) return '/';
+    return e.startsWith('/') ? e : '/$e';
+  }
+
+  // ===========================
   // ENDPOINT RULES
   // ===========================
   bool _isPublicAuthEndpoint(String endpoint) {
-    // Admin/staff auth public
     if (endpoint.startsWith('/auth/login') ||
         endpoint.startsWith('/auth/register') ||
         endpoint.startsWith('/auth/register-customer') ||
@@ -120,7 +329,6 @@ class ApiClient {
       return true;
     }
 
-    // Customer auth public
     if (endpoint.startsWith('/customer/auth/login') ||
         endpoint.startsWith('/customer/auth/register') ||
         endpoint.startsWith('/customer/auth/refresh') ||
@@ -189,33 +397,36 @@ class ApiClient {
     }
   }
 
-  /// ✅ FIX: kalau request minta customer token tapi kosong, otomatis pakai admin
-  /// (khusus endpoint non-/customer)
+  /// ✅ FIX BENERAN:
+  /// - Kalau diminta customer tapi token customer kosong, fallback ke admin kalau ada
+  /// - Kalau diminta admin tapi token admin kosong, fallback ke customer kalau ada
   Future<bool> _resolveUseCustomerToken({
     required String endpoint,
     required bool requestedUseCustomer,
   }) async {
-    if (!requestedUseCustomer) return false;
+    // Hard rule: auth endpoints jangan pernah silang token
+    if (endpoint.startsWith('/auth')) return false; // staff/admin auth
+    if (endpoint.startsWith('/customer/auth')) return true; // customer auth
 
-    // kalau endpoint memang customer, jangan fallback
+    // Untuk endpoint /customer/*, wajib pakai customer token
     if (endpoint.startsWith('/customer')) return true;
 
-    final customerToken = await _getToken(useCustomerToken: true);
-    if (customerToken != null && customerToken.trim().isNotEmpty) {
-      return true;
+    // Ambil token yang diminta
+    final requestedToken = await _getToken(
+      useCustomerToken: requestedUseCustomer,
+    );
+    if (requestedToken != null && requestedToken.trim().isNotEmpty) {
+      return requestedUseCustomer;
     }
 
-    // customer token kosong -> coba fallback ke admin kalau ada
-    final adminToken = await _getToken(useCustomerToken: false);
-    if (adminToken != null && adminToken.trim().isNotEmpty) {
-      _log(
-        'AUTO FALLBACK: endpoint=$endpoint requested customer token but customer token empty -> use admin token',
-      );
-      return false;
+    // Fallback silang (sesuai komentar kamu)
+    final otherToken = await _getToken(useCustomerToken: !requestedUseCustomer);
+    if (otherToken != null && otherToken.trim().isNotEmpty) {
+      return !requestedUseCustomer;
     }
 
-    // dua-duanya kosong, biarkan customer (nanti error session habis)
-    return true;
+    // Kalau dua-duanya kosong, balikin yang diminta (biar errornya konsisten)
+    return requestedUseCustomer;
   }
 
   // ===========================
@@ -236,13 +447,11 @@ class ApiClient {
     if (isPublic) return headers;
 
     final token = await _getToken(useCustomerToken: useCustomerToken);
-    _log(
-      'HEADERS endpoint=$endpoint useCustomer=$useCustomerToken token=${_mask(token)}',
-    );
-
     if (token == null || token.isEmpty) {
       throw ApiException(
-        message: 'Sesi login sudah habis. Silakan login ulang.',
+        message: useCustomerToken
+            ? 'Customer belum login. Silakan login customer.'
+            : 'Sesi login sudah habis. Silakan login ulang.',
         statusCode: 401,
       );
     }
@@ -253,6 +462,30 @@ class ApiClient {
 
     headers['Authorization'] = 'Bearer $normalized';
     return headers;
+  }
+
+  String _pickErrorMessage(Map<String, dynamic> decoded) {
+    final msg = decoded['message'];
+    if (msg is String && msg.trim().isNotEmpty) return msg.trim();
+
+    if (msg is Map) {
+      final err = msg['error'];
+      if (err != null && err.toString().trim().isNotEmpty) {
+        return err.toString();
+      }
+      return msg.toString();
+    }
+
+    final err2 = decoded['error'];
+    if (err2 is String && err2.trim().isNotEmpty) return err2.trim();
+
+    final detail = decoded['detail'];
+    if (detail is String && detail.trim().isNotEmpty) return detail.trim();
+
+    final errors = decoded['errors'];
+    if (errors != null) return errors.toString();
+
+    return '';
   }
 
   // ===========================
@@ -285,25 +518,54 @@ class ApiClient {
       );
     }
 
+    // ✅ Guard: server balik JSON String seperti "user:list" bukan object
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (decoded is String) {
+        throw ApiException(
+          message:
+              'Server mengirim JSON String, bukan object: "$decoded"\nEndpoint: $endpoint',
+          statusCode: response.statusCode,
+        );
+      }
       return decoded;
     }
 
-    String errorMessage = 'Terjadi kesalahan';
+    String errorMessage = 'HTTP ${response.statusCode}';
+
+    // ✅ BEDAKAN 401 vs 403
+    if (response.statusCode == 401) {
+      // Token expired / invalid - akan di-handle oleh _requestWithAutoRefresh
+      // untuk logout
+      final picked = _pickErrorMessage(decoded);
+      throw ApiException(
+        message: picked.isNotEmpty
+            ? picked
+            : 'Sesi login sudah habis. Silakan login ulang.',
+        statusCode: 401,
+      );
+    }
+
+    if (response.statusCode == 403) {
+      // Permission denied - JANGAN logout user
+      final picked = _pickErrorMessage(decoded);
+      throw ApiException(
+        message: picked.isNotEmpty
+            ? picked
+            : 'Anda tidak memiliki izin untuk aksi ini.',
+        statusCode: 403,
+      );
+    }
 
     if (decoded is Map<String, dynamic>) {
-      final msg = decoded['message'];
-      if (msg is Map<String, dynamic>) {
-        errorMessage = msg['error']?.toString() ?? msg.toString();
-      } else if (msg is String && msg.trim().isNotEmpty) {
-        errorMessage = msg;
-      } else if (decoded['error'] is String) {
-        errorMessage = decoded['error'];
+      final picked = _pickErrorMessage(decoded);
+      if (picked.isNotEmpty) {
+        errorMessage = picked;
       } else {
-        errorMessage = 'HTTP ${response.statusCode}';
+        errorMessage =
+            'HTTP ${response.statusCode} (${decoded.keys.join(", ")})';
       }
     } else {
-      errorMessage = 'HTTP ${response.statusCode}';
+      errorMessage = 'HTTP ${response.statusCode}: ${decoded.toString()}';
     }
 
     throw ApiException(message: errorMessage, statusCode: response.statusCode);
@@ -330,9 +592,7 @@ class ApiClient {
   }
 
   Future<bool> _refreshAccessTokenOnce({required bool useCustomerToken}) async {
-    // kalau ada refresh berjalan, tunggu hasilnya
     if (_isRefreshing) {
-      _log('REFRESH WAIT (already refreshing)');
       return await (_refreshCompleter?.future ?? Future.value(false));
     }
 
@@ -344,12 +604,7 @@ class ApiClient {
         useCustomerToken: useCustomerToken,
       );
 
-      _log(
-        'REFRESH START useCustomer=$useCustomerToken refresh=${_mask(refreshToken)}',
-      );
-
       if (refreshToken == null || refreshToken.isEmpty) {
-        _log('REFRESH FAIL: no refresh token');
         _refreshCompleter!.complete(false);
         return false;
       }
@@ -359,11 +614,7 @@ class ApiClient {
           : '/auth/refresh';
       final url = Uri.parse('$baseUrl$endpoint');
 
-      // ✅ kalau backend kamu ternyata butuh key lain, ubah di sini:
-      // {'refreshToken': refreshToken} atau {'token': refreshToken}
       final payload = {'refresh_token': refreshToken};
-
-      _log('REFRESH -> POST $url payloadKeys=${payload.keys.toList()}');
 
       final res = await http
           .post(
@@ -376,8 +627,6 @@ class ApiClient {
           )
           .timeout(timeout);
 
-      _log('REFRESH RESP status=${res.statusCode} raw=${res.body}');
-
       if (res.statusCode < 200 || res.statusCode >= 300) {
         _refreshCompleter!.complete(false);
         return false;
@@ -387,13 +636,11 @@ class ApiClient {
       try {
         decoded = jsonDecode(res.body);
       } catch (e) {
-        _log('REFRESH FAIL: response not json: $e');
         _refreshCompleter!.complete(false);
         return false;
       }
 
       if (decoded is! Map<String, dynamic>) {
-        _log('REFRESH FAIL: json is not Map');
         _refreshCompleter!.complete(false);
         return false;
       }
@@ -403,7 +650,6 @@ class ApiClient {
         data = decoded['data'] as Map<String, dynamic>;
       }
 
-      // ambil dari data dulu, kalau kosong fallback ke root
       final newAccess = (data != null ? _pickTokenFromMap(data) : '').isNotEmpty
           ? _pickTokenFromMap(data!)
           : _pickTokenFromMap(decoded);
@@ -413,12 +659,7 @@ class ApiClient {
           ? _pickRefreshFromMap(data!)
           : _pickRefreshFromMap(decoded);
 
-      _log(
-        'REFRESH PARSE access=${_mask(newAccess)} refresh=${_mask(newRefresh)}',
-      );
-
       if (newAccess.isEmpty) {
-        _log('REFRESH FAIL: no new access token in response');
         _refreshCompleter!.complete(false);
         return false;
       }
@@ -430,12 +671,10 @@ class ApiClient {
       );
 
       final saved = await _getToken(useCustomerToken: useCustomerToken);
-      _log('REFRESH OK savedToken=${_mask(saved)}');
 
       _refreshCompleter!.complete(true);
       return true;
     } catch (e) {
-      _log('REFRESH ERROR: $e');
       _refreshCompleter!.complete(false);
       return false;
     } finally {
@@ -454,17 +693,19 @@ class ApiClient {
     try {
       return await request();
     } on ApiException catch (e) {
-      if (e.statusCode != 401) rethrow;
+      // ✅ 403: Permission denied - JANGAN logout, langsung lempar error
+      if (e.statusCode == 403) {
+        rethrow;
+      }
 
-      // endpoint public (login/refresh) jangan loop refresh
+      // ✅ 401: Token expired / invalid
+      if (e.statusCode != 401) rethrow;
       if (_isPublicAuthEndpoint(endpoint)) rethrow;
 
-      // ✅ FIX: kalau refresh token kosong, jangan coba refresh
       final refresh = await _getRefreshToken(
         useCustomerToken: useCustomerToken,
       );
       if (refresh == null || refresh.trim().isEmpty) {
-        _log('401 endpoint=$endpoint but no refresh token -> CLEAR + STOP');
         await _clearSession(useCustomerToken: useCustomerToken);
         throw ApiException(
           message: 'Sesi login sudah habis. Silakan login ulang.',
@@ -472,7 +713,6 @@ class ApiClient {
         );
       }
 
-      _log('401 endpoint=$endpoint -> TRY REFRESH');
       final ok = await _refreshAccessTokenOnce(
         useCustomerToken: useCustomerToken,
       );
@@ -485,13 +725,12 @@ class ApiClient {
         );
       }
 
-      _log('RETRY endpoint=$endpoint after refresh');
-      return await request(); // retry 1x
+      return await request();
     }
   }
 
   // ===========================
-  // HTTP METHODS (✅ already fallback)
+  // HTTP METHODS
   // ===========================
   Future<dynamic> get(
     String endpoint, {
@@ -507,7 +746,8 @@ class ApiClient {
       useCustomerToken: resolvedUseCustomer,
       endpoint: endpoint,
       request: () async {
-        Uri url = Uri.parse('$baseUrl$endpoint');
+        final ep = _normalizeEndpoint(endpoint);
+        Uri url = Uri.parse('$baseUrl$ep');
         if (queryParameters != null && queryParameters.isNotEmpty) {
           url = url.replace(
             queryParameters: queryParameters.map(
@@ -517,13 +757,11 @@ class ApiClient {
         }
 
         final headers = await _getHeaders(
-          endpoint: endpoint,
+          endpoint: ep,
           useCustomerToken: resolvedUseCustomer,
         );
 
-        _log('GET $url');
         final response = await http.get(url, headers: headers).timeout(timeout);
-        _log('RESP GET $endpoint status=${response.statusCode}');
 
         return _handleResponse(
           response,
@@ -548,18 +786,17 @@ class ApiClient {
       useCustomerToken: resolvedUseCustomer,
       endpoint: endpoint,
       request: () async {
-        final url = Uri.parse('$baseUrl$endpoint');
+        final ep = _normalizeEndpoint(endpoint);
+        final url = Uri.parse('$baseUrl$ep');
         final headers = await _getHeaders(
-          endpoint: endpoint,
+          endpoint: ep,
           useCustomerToken: resolvedUseCustomer,
         );
 
-        _log('POST $url bodyKeys=${body.keys.toList()}');
         final response = await http
             .post(url, headers: headers, body: jsonEncode(body))
             .timeout(timeout);
 
-        _log('RESP POST $endpoint status=${response.statusCode}');
         return _handleResponse(
           response,
           useCustomerToken: resolvedUseCustomer,
@@ -583,13 +820,13 @@ class ApiClient {
       useCustomerToken: resolvedUseCustomer,
       endpoint: endpoint,
       request: () async {
-        final url = Uri.parse('$baseUrl$endpoint');
+        final ep = _normalizeEndpoint(endpoint);
+        final url = Uri.parse('$baseUrl$ep');
         final headers = await _getHeaders(
-          endpoint: endpoint,
+          endpoint: ep,
           useCustomerToken: resolvedUseCustomer,
         );
 
-        _log('PUT $url');
         final response = await http
             .put(
               url,
@@ -598,7 +835,6 @@ class ApiClient {
             )
             .timeout(timeout);
 
-        _log('RESP PUT $endpoint status=${response.statusCode}');
         return _handleResponse(
           response,
           useCustomerToken: resolvedUseCustomer,
@@ -622,13 +858,13 @@ class ApiClient {
       useCustomerToken: resolvedUseCustomer,
       endpoint: endpoint,
       request: () async {
-        final url = Uri.parse('$baseUrl$endpoint');
+        final ep = _normalizeEndpoint(endpoint);
+        final url = Uri.parse('$baseUrl$ep');
         final headers = await _getHeaders(
-          endpoint: endpoint,
+          endpoint: ep,
           useCustomerToken: resolvedUseCustomer,
         );
 
-        _log('PATCH $url');
         final response = await http
             .patch(
               url,
@@ -637,7 +873,6 @@ class ApiClient {
             )
             .timeout(timeout);
 
-        _log('RESP PATCH $endpoint status=${response.statusCode}');
         return _handleResponse(
           response,
           useCustomerToken: resolvedUseCustomer,
@@ -660,18 +895,17 @@ class ApiClient {
       useCustomerToken: resolvedUseCustomer,
       endpoint: endpoint,
       request: () async {
-        final url = Uri.parse('$baseUrl$endpoint');
+        final ep = _normalizeEndpoint(endpoint);
+        final url = Uri.parse('$baseUrl$ep');
         final headers = await _getHeaders(
-          endpoint: endpoint,
+          endpoint: ep,
           useCustomerToken: resolvedUseCustomer,
         );
 
-        _log('DELETE $url');
         final response = await http
             .delete(url, headers: headers)
             .timeout(timeout);
 
-        _log('RESP DELETE $endpoint status=${response.statusCode}');
         return _handleResponse(
           response,
           useCustomerToken: resolvedUseCustomer,
@@ -682,12 +916,18 @@ class ApiClient {
   }
 
   // ===========================
-  // MULTIPART (Dio) + AUTO REFRESH (✅ fallback + stop refresh if none)
+  // MULTIPART (Dio) - WEB SAFE
+  //
+  // files:
+  // - dio.MultipartFile (langsung)
+  // - Uint8List / List<int> (bytes)
+  // - Map {bytes, filename}
+  // - String URL (web: GET bytes)
   // ===========================
   Future<dynamic> multipartPost(
     String endpoint, {
     required Map<String, String> fields,
-    Map<String, String>? files,
+    Map<String, dynamic>? files,
     bool useCustomerToken = false,
   }) async {
     return _multipart(
@@ -702,7 +942,7 @@ class ApiClient {
   Future<dynamic> multipartPut(
     String endpoint, {
     required Map<String, String> fields,
-    Map<String, String>? files,
+    Map<String, dynamic>? files,
     bool useCustomerToken = false,
   }) async {
     return _multipart(
@@ -718,7 +958,7 @@ class ApiClient {
     required String method,
     required String endpoint,
     required Map<String, String> fields,
-    Map<String, String>? files,
+    Map<String, dynamic>? files,
     required bool useCustomerToken,
   }) async {
     final resolvedUseCustomer = await _resolveUseCustomerToken(
@@ -729,18 +969,83 @@ class ApiClient {
     final url = '$baseUrl$endpoint';
     final isPublic = _isPublicAuthEndpoint(endpoint);
 
+    String _guessFilenameFromUrl(String url) {
+      try {
+        final u = Uri.parse(url);
+        final seg = u.pathSegments.isNotEmpty ? u.pathSegments.last : 'upload';
+        if (seg.trim().isEmpty) return 'upload.bin';
+        return seg;
+      } catch (_) {
+        return 'upload.bin';
+      }
+    }
+
+    Future<dio.MultipartFile?> _toMultipartFile(
+      dio.Dio dioClient,
+      String fieldName,
+      dynamic value,
+    ) async {
+      try {
+        if (value == null) return null;
+
+        if (value is dio.MultipartFile) return value;
+
+        // bytes direct
+        if (value is Uint8List) {
+          return dio.MultipartFile.fromBytes(value, filename: 'upload.bin');
+        }
+        if (value is List<int>) {
+          return dio.MultipartFile.fromBytes(value, filename: 'upload.bin');
+        }
+
+        // Map descriptor: {bytes, filename}
+        if (value is Map) {
+          final bytes = value['bytes'];
+          final filename = (value['filename'] ?? 'upload.bin').toString();
+
+          if (bytes is Uint8List) {
+            return dio.MultipartFile.fromBytes(bytes, filename: filename);
+          }
+          if (bytes is List<int>) {
+            return dio.MultipartFile.fromBytes(bytes, filename: filename);
+          }
+        }
+
+        // URL string
+        if (value is String) {
+          final s = value.trim();
+          if (s.isEmpty) return null;
+
+          final res = await dioClient.get<List<int>>(
+            s,
+            options: dio.Options(responseType: dio.ResponseType.bytes),
+          );
+          final status = res.statusCode ?? 0;
+          if (status >= 200 && status < 300) {
+            return dio.MultipartFile.fromBytes(
+              res.data ?? <int>[],
+              filename: _guessFilenameFromUrl(s),
+            );
+          }
+          return null;
+        }
+
+        return null;
+      } catch (e) {
+        return null;
+      }
+    }
+
     Future<dynamic> doUpload() async {
       final headers = <String, dynamic>{'Accept': 'application/json'};
 
       if (!isPublic) {
         final token = await _getToken(useCustomerToken: resolvedUseCustomer);
-        _log(
-          'DIO HEADERS endpoint=$endpoint useCustomer=$resolvedUseCustomer token=${_mask(token)}',
-        );
-
         if (token == null || token.isEmpty) {
           throw ApiException(
-            message: 'Sesi login sudah habis. Silakan login ulang.',
+            message: useCustomerToken
+                ? 'Customer belum login. Silakan login customer.'
+                : 'Sesi login sudah habis. Silakan login ulang.',
             statusCode: 401,
           );
         }
@@ -765,44 +1070,8 @@ class ApiClient {
 
       if (files != null && files.isNotEmpty) {
         for (final entry in files.entries) {
-          try {
-            if (kIsWeb) {
-              final res = await dioClient.get<List<int>>(
-                entry.value,
-                options: dio.Options(responseType: dio.ResponseType.bytes),
-              );
-              if ((res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300) {
-                formData.files.add(
-                  MapEntry(
-                    entry.key,
-                    dio.MultipartFile.fromBytes(
-                      res.data ?? <int>[],
-                      filename: 'upload.bin',
-                    ),
-                  ),
-                );
-              }
-            } else {
-              final file = File(entry.value);
-              if (await file.exists()) {
-                formData.files.add(
-                  MapEntry(
-                    entry.key,
-                    await dio.MultipartFile.fromFile(
-                      entry.value,
-                      filename: entry.value.split('/').last,
-                    ),
-                  ),
-                );
-              } else {
-                throw ApiException(
-                  message: 'File tidak ditemukan: ${entry.value}',
-                );
-              }
-            }
-          } catch (e) {
-            _log('Skip file ${entry.key}: $e');
-          }
+          final mf = await _toMultipartFile(dioClient, entry.key, entry.value);
+          if (mf != null) formData.files.add(MapEntry(entry.key, mf));
         }
       }
 
@@ -833,12 +1102,10 @@ class ApiClient {
     } on ApiException catch (e) {
       if (e.statusCode != 401 || isPublic) rethrow;
 
-      // ✅ stop refresh kalau refresh token kosong
       final refresh = await _getRefreshToken(
         useCustomerToken: resolvedUseCustomer,
       );
       if (refresh == null || refresh.trim().isEmpty) {
-        _log('MULTIPART 401 but no refresh token -> CLEAR + STOP');
         await _clearSession(useCustomerToken: resolvedUseCustomer);
         throw ApiException(
           message: 'Sesi login sudah habis. Silakan login ulang.',
@@ -846,7 +1113,6 @@ class ApiClient {
         );
       }
 
-      _log('MULTIPART 401 endpoint=$endpoint -> TRY REFRESH');
       final ok = await _refreshAccessTokenOnce(
         useCustomerToken: resolvedUseCustomer,
       );
@@ -859,7 +1125,6 @@ class ApiClient {
         );
       }
 
-      _log('MULTIPART RETRY endpoint=$endpoint after refresh');
       return await doUpload();
     } on dio.DioException catch (e) {
       final status = e.response?.statusCode;
@@ -870,12 +1135,10 @@ class ApiClient {
           : (e.message ?? 'Upload error');
 
       if (status == 401 && !isPublic) {
-        // ✅ stop refresh kalau refresh token kosong
         final refresh = await _getRefreshToken(
           useCustomerToken: resolvedUseCustomer,
         );
         if (refresh == null || refresh.trim().isEmpty) {
-          _log('DIO 401 but no refresh token -> CLEAR + STOP');
           await _clearSession(useCustomerToken: resolvedUseCustomer);
           throw ApiException(
             message: 'Sesi login sudah habis. Silakan login ulang.',
@@ -883,13 +1146,11 @@ class ApiClient {
           );
         }
 
-        _log('DIO 401 endpoint=$endpoint -> TRY REFRESH msg=$msg');
         final ok = await _refreshAccessTokenOnce(
           useCustomerToken: resolvedUseCustomer,
         );
 
         if (ok) {
-          _log('DIO RETRY endpoint=$endpoint after refresh');
           return await doUpload();
         }
 
@@ -912,7 +1173,6 @@ class ApiClient {
     required String message,
     bool useCustomerToken = true,
   }) async {
-    // endpoint non-customer -> bisa fallback admin
     return post(
       '/bookings/send-whatsapp',
       useCustomerToken: useCustomerToken,
@@ -920,42 +1180,322 @@ class ApiClient {
     );
   }
 
+  /// ✅ Send WhatsApp message with QR code image (base64)
+  /// For ticket notifications: used, already used, expired
+  Future<dynamic> sendWhatsAppWithQR({
+    required String phoneNumber,
+    required String message,
+    required String qrBase64, // Base64 QR code image
+    String? caption,
+    bool useCustomerToken = false,
+  }) async {
+    const endpoint = '/bookings/send-whatsapp-qr';
+
+    return post(
+      endpoint,
+      useCustomerToken: useCustomerToken,
+      body: {
+        'phone_number': phoneNumber,
+        'message': message,
+        'qr_image': qrBase64,
+        if (caption != null) 'caption': caption,
+      },
+    );
+  }
+
+  /// ✅ Send ticket used notification with QR code
+  Future<dynamic> sendTicketUsedNotification({
+    required String phoneNumber,
+    required String qrCode,
+    required String qrBase64,
+    required String usedAt,
+    bool useCustomerToken = false,
+  }) async {
+    const endpoint = '/tickets/notify-used';
+
+    return post(
+      endpoint,
+      useCustomerToken: useCustomerToken,
+      body: {
+        'phone_number': phoneNumber,
+        'qr_code': qrCode,
+        'qr_image': qrBase64,
+        'used_at': usedAt,
+      },
+    );
+  }
+
+  /// ✅ Send ticket already used notification with QR code
+  Future<dynamic> sendTicketAlreadyUsedNotification({
+    required String phoneNumber,
+    required String qrCode,
+    required String qrBase64,
+    required String usedAt,
+    bool useCustomerToken = false,
+  }) async {
+    const endpoint = '/tickets/notify-already-used';
+
+    return post(
+      endpoint,
+      useCustomerToken: useCustomerToken,
+      body: {
+        'phone_number': phoneNumber,
+        'qr_code': qrCode,
+        'qr_image': qrBase64,
+        'used_at': usedAt,
+      },
+    );
+  }
+
+  /// ✅ Send ticket expired notification with QR code
+  Future<dynamic> sendTicketExpiredNotification({
+    required String phoneNumber,
+    required String qrCode,
+    required String qrBase64,
+    required String eventName,
+    bool useCustomerToken = false,
+  }) async {
+    const endpoint = '/tickets/notify-expired';
+
+    return post(
+      endpoint,
+      useCustomerToken: useCustomerToken,
+      body: {
+        'phone_number': phoneNumber,
+        'qr_code': qrCode,
+        'qr_image': qrBase64,
+        'event_name': eventName,
+      },
+    );
+  }
+
   Future<dynamic> sendWhatsAppQR({
     required String phoneNumber,
     required String qrData,
-    String? eventName,
-    bool useCustomerToken = true,
+    required String eventName,
+    bool useCustomerToken = true, // terserah kamu mau butuh auth atau tidak
   }) async {
-    final endpoint = '/bookings/send-qr-only';
+    const endpoint = '/bookings/send-qr-payload';
 
+    return post(
+      endpoint,
+      useCustomerToken: useCustomerToken,
+      body: {
+        'phone_number': phoneNumber,
+        'qr_data': qrData,
+        'event_name': eventName,
+      },
+    );
+  }
+
+  Future<dynamic> sendWhatsAppQrOnly({
+    String? orderId,
+    String? bookingId,
+    bool useCustomerToken = false,
+  }) async {
+    const endpoint = '/bookings/send-qr-only';
+
+    final body = <String, dynamic>{};
+    if (orderId != null && orderId.trim().isNotEmpty) {
+      body['order_id'] = orderId.trim();
+    }
+    if (bookingId != null && bookingId.trim().isNotEmpty) {
+      body['booking_id'] = bookingId.trim();
+    }
+
+    return post(endpoint, useCustomerToken: useCustomerToken, body: body);
+  }
+
+  // ===========================
+  // WhatsApp SuperAdmin (via backend proxy)
+  // ===========================
+  Future<Map<String, dynamic>> waAdminStatus() async {
+    final res = await get('/whatsapp/status', useCustomerToken: false);
+    return (res is Map<String, dynamic>) ? res : <String, dynamic>{'raw': res};
+  }
+
+  Future<Map<String, dynamic>> waAdminQr() async {
+    final res = await get('/whatsapp/qr', useCustomerToken: false);
+    return (res is Map<String, dynamic>) ? res : <String, dynamic>{'raw': res};
+  }
+
+  Future<Map<String, dynamic>> waAdminLogout() async {
+    final res = await post(
+      '/whatsapp/logout',
+      body: {},
+      useCustomerToken: false,
+    );
+    return (res is Map<String, dynamic>) ? res : <String, dynamic>{'raw': res};
+  }
+
+  // ===========================
+  // Midtrans Webhook Notification (called by Midtrans server)
+  // Configure this URL in Midtrans Dashboard:
+  // Settings → Webhooks → Add URL:
+  // https://itmsmartsafety.biz.id/api/v1/bookings/payment/notification
+  // ===========================
+  Future<Map<String, dynamic>> midtransWebhookNotification({
+    required String orderId,
+    required String transactionStatus,
+    required String paymentType,
+    required String grossAmount,
+    String? fraudStatus,
+  }) async {
+    final endpoint = '/bookings/payment/notification';
+
+    final body = <String, dynamic>{
+      'order_id': orderId,
+      'transaction_status': transactionStatus,
+      'payment_type': paymentType,
+      'gross_amount': grossAmount,
+      if (fraudStatus != null) 'fraud_status': fraudStatus,
+    };
+
+    return await post(endpoint, body: body, useCustomerToken: false);
+  }
+
+  // ===========================
+  // Midtrans Sync (PUBLIC - with optional auth)
+  // ===========================
+  Future<Map<String, dynamic>> midtransSyncPublic(
+    String orderId, {
+    bool useCustomerToken = false,
+  }) async {
+    final url = "$baseUrl/bookings/payment/sync";
+
+    // Get auth headers for this request
+    final headers = await _getHeaders(
+      endpoint: '/bookings/payment/sync',
+      useCustomerToken: useCustomerToken,
+    );
+
+    final res = await http
+        .post(
+          Uri.parse(url),
+          headers: headers,
+          body: jsonEncode({'order_id': orderId}),
+        )
+        .timeout(timeout);
+
+    final decoded = _handleResponse(
+      res,
+      useCustomerToken: useCustomerToken,
+      endpoint: '/bookings/payment/sync',
+    );
+
+    return (decoded is Map<String, dynamic>)
+        ? decoded
+        : <String, dynamic>{'raw': decoded};
+  }
+
+  // ===========================
+  // Ticket Gate / Scanning
+  // ===========================
+
+  /// ✅ CEK STATUS TIKET (GET - tidak update status)
+  /// Endpoint: /api/v1/ticket?key=XXX&code=YYY&gate=ZZZ
+  Future<Map<String, dynamic>> checkTicketStatus({
+    required String key,
+    required String code,
+    required String gate,
+  }) async {
+    final url = "$baseUrl/ticket";
+
+    final res = await http
+        .get(
+          Uri.parse(
+            url,
+          ).replace(queryParameters: {'key': key, 'code': code, 'gate': gate}),
+          headers: const {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+          },
+        )
+        .timeout(timeout);
+
+    final decoded = _handleResponse(
+      res,
+      useCustomerToken: false,
+      endpoint: '/ticket (GET)',
+    );
+
+    return (decoded is Map<String, dynamic>)
+        ? decoded
+        : <String, dynamic>{'raw': decoded};
+  }
+
+  /// ✅ PAKAI/GUNAKAN TIKET (POST - update status + trigger WhatsApp)
+  /// Endpoint: /api/v1/ticket
+  /// Body: { "key": "XXX", "code": "YYY", "gate": "ZZZ" }
+  Future<Map<String, dynamic>> useTicket({
+    required String key,
+    required String code,
+    required String gate,
+  }) async {
+    const endpoint = '/ticket';
+
+    final res = await post(
+      endpoint,
+      useCustomerToken: false,
+      body: {'key': key, 'code': code, 'gate': gate},
+    );
+
+    return (res is Map<String, dynamic>) ? res : <String, dynamic>{'raw': res};
+  }
+
+  /// ✅ KIRIM NOTIFIKASI TIKET EXPIRED
+  /// Endpoint: /api/v1/tickets/notify-expired
+  /// Kirim notifikasi ke semua tiket yang sudah expired (bisa via cron)
+  Future<Map<String, dynamic>> notifyExpiredTickets() async {
+    const endpoint = '/tickets/notify-expired';
+
+    final res = await post(endpoint, useCustomerToken: false, body: {});
+
+    return (res is Map<String, dynamic>) ? res : <String, dynamic>{'raw': res};
+  }
+
+  // ===========================
+  // DOWNLOAD BYTES (for reports)
+  // ===========================
+  Future<Uint8List> getBytes(
+    String endpoint, {
+    Map<String, dynamic>? queryParameters,
+    bool useCustomerToken = false,
+  }) async {
     final resolvedUseCustomer = await _resolveUseCustomerToken(
       endpoint: endpoint,
       requestedUseCustomer: useCustomerToken,
     );
 
-    final body = {
-      'phone_number': phoneNumber,
-      'qr_data': qrData,
-      if (eventName != null) 'event_name': eventName,
-    };
-
     return _requestWithAutoRefresh(
       useCustomerToken: resolvedUseCustomer,
       endpoint: endpoint,
       request: () async {
+        final ep = _normalizeEndpoint(endpoint);
+        Uri url = Uri.parse('$baseUrl$ep');
+        if (queryParameters != null && queryParameters.isNotEmpty) {
+          url = url.replace(
+            queryParameters: queryParameters.map(
+              (k, v) => MapEntry(k, v.toString()),
+            ),
+          );
+        }
+
         final headers = await _getHeaders(
-          endpoint: endpoint,
+          endpoint: ep,
           useCustomerToken: resolvedUseCustomer,
         );
+        // Override accept header for binary response
+        headers['Accept'] =
+            'application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, */*';
 
-        final response = await http
-            .post(
-              Uri.parse(whatsappQrUrl),
-              headers: headers,
-              body: jsonEncode(body),
-            )
-            .timeout(timeout);
+        final response = await http.get(url, headers: headers).timeout(timeout);
 
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          return response.bodyBytes;
+        }
+
+        // Handle error response
         return _handleResponse(
           response,
           useCustomerToken: resolvedUseCustomer,

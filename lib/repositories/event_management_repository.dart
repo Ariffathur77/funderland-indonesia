@@ -1,5 +1,8 @@
 import 'package:funderland_indonesia/api/api_client.dart';
+import 'package:funderland_indonesia/models/add_on_draft.dart';
+import 'package:funderland_indonesia/models/event_add_on.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
+import 'package:funderland_indonesia/repositories/event_addon_repository.dart';
 
 class EventManagementRepository {
   final ApiClient _apiClient;
@@ -59,29 +62,20 @@ class EventManagementRepository {
     return {};
   }
 
-  /// Mapping sort UI -> query param backend
   void _applySortParams(Map<String, String> queryParams, String sortBy) {
     final s = sortBy.trim();
-
-    // ✅ UI kamu kirim: price_desc / price_asc
     if (s == 'price_desc') {
-      // opsi A: umum di backend Laravel
       queryParams['sort_by'] = 'ticket_price';
       queryParams['sort_dir'] = 'desc';
-
-      // opsi B: kalau backend kamu pakai single param "sort"
       queryParams['sort'] = 'price_desc';
       return;
     }
-
     if (s == 'price_asc') {
       queryParams['sort_by'] = 'ticket_price';
       queryParams['sort_dir'] = 'asc';
       queryParams['sort'] = 'price_asc';
       return;
     }
-
-    // fallback: kalau ternyata backend kamu memang menerima sort_by langsung
     queryParams['sort_by'] = s;
   }
 
@@ -91,6 +85,7 @@ class EventManagementRepository {
     String? sortBy,
     int page = 1,
     int perPage = 20,
+    bool useCustomerToken = false,
   }) async {
     final queryParams = <String, String>{
       'page': page.toString(),
@@ -99,33 +94,27 @@ class EventManagementRepository {
 
     final q = query?.trim();
     if (q != null && q.isNotEmpty) {
-      // ⚠️ pilih salah satu sebenarnya cukup.
-      // aku tetap kirim 2 untuk kompatibilitas, tapi kalau backend kamu jadi aneh,
-      // hapus salah satu (biasanya cukup 'search' atau 'q').
       queryParams['q'] = q;
       queryParams['search'] = q;
     }
 
-    // lokasi
     if (locationId != null) {
       queryParams['location_id'] = locationId.toString();
-      // kompatibilitas tambahan (kalau backend kamu beda naming)
       queryParams['location'] = locationId.toString();
     }
 
-    // sort
     final s = sortBy?.trim();
-    if (s != null && s.isNotEmpty) {
-      _applySortParams(queryParams, s);
-    }
+    if (s != null && s.isNotEmpty) _applySortParams(queryParams, s);
 
-    // Debug params biar kamu bisa lihat benar2 kepakai
     // ignore: avoid_print
-    print("[EventManagementRepository] GET /events params=$queryParams");
+    print(
+      "[EventManagementRepository] GET /events params=$queryParams useCustomerToken=$useCustomerToken",
+    );
 
     final response = await _apiClient.get(
       '/events',
       queryParameters: queryParams,
+      useCustomerToken: useCustomerToken,
     );
 
     final list = _extractList(response);
@@ -146,13 +135,14 @@ class EventManagementRepository {
       '/events/active',
       useCustomerToken: useCustomerToken,
     );
-    final list = _extractList(response);
 
-    return list
-        .map((e) => _asMap(e))
-        .where((e) => e != null)
-        .map((e) => EventManagement.fromJson(e!))
-        .toList();
+    final list = _extractList(response);
+    final events = <EventManagement>[];
+    for (final item in list) {
+      final m = _asMap(item);
+      if (m != null) events.add(EventManagement.fromJson(m));
+    }
+    return events;
   }
 
   Future<EventManagement> getEventById(int eventId) async {
@@ -165,20 +155,33 @@ class EventManagementRepository {
   }
 
   Future<EventManagement> createEvent(EventManagement event) async {
-    final hasImage =
-        event.bannerImage != null &&
-        event.bannerImage!.trim().isNotEmpty &&
-        !event.bannerImage!.startsWith('http');
-
-    if (hasImage) {
+    // ✅ jika ada bytes (web) → upload bytes
+    if (event.bannerBytes != null && event.bannerBytes!.isNotEmpty) {
       final fields = <String, String>{
         'name': event.name,
         'description': event.description ?? '',
-        'ticket_price': event.ticketPrice.toString(),
-        'weekend_price': event.weekendPrice.toString(),
-        'companion_ticket_price': event.companionTicketPrice.toString(),
-        'companion_weekend_price': event.companionWeekendPrice.toString(),
+        'ticket_price': (event.ticketPrice ?? 0).toString(),
+        'weekend_price': (event.weekendPrice ?? (event.ticketPrice ?? 0))
+            .toString(),
+        'companion_ticket_price': (event.companionTicketPrice ?? 0).toString(),
+        'companion_weekend_price':
+            (event.companionWeekendPrice ?? (event.companionTicketPrice ?? 0))
+                .toString(),
         'free_companion': event.freeCompanion.toString(),
+        // ✅ WAJIB - selalu kirim meskipun false
+        'cash_enabled': event.cashEnabled.toString(),
+        'midtrans_enabled': event.midtransEnabled.toString(),
+        'promo_enabled': event.promoEnabled.toString(),
+        // ✅ FIXED: Hanya kirim promo_price jika > 0
+        if (event.promoEnabled && (event.promoPrice ?? 0) > 0)
+          'promo_price': event.promoPrice.toString(),
+        if (event.promoEnabled && (event.promoWeekendPrice ?? 0) > 0)
+          'promo_weekend_price': event.promoWeekendPrice.toString(),
+        // ✅ promo period
+        if (event.promoEnabled && event.promoStartDate != null)
+          'promo_start_date': event.promoStartDate!.toIso8601String(),
+        if (event.promoEnabled && event.promoEndDate != null)
+          'promo_end_date': event.promoEndDate!.toIso8601String(),
         'start_date': event.startDate.toIso8601String(),
         'end_date': event.endDate.toIso8601String(),
         'category_id': event.category.id.toString(),
@@ -188,12 +191,12 @@ class EventManagementRepository {
             : '',
       };
 
-      final files = {'banner_image': event.bannerImage!.trim()};
-
-      final response = await _apiClient.multipartPost(
+      final response = await _apiClient.multipartPostBytes(
         '/events',
         fields: fields,
-        files: files,
+        fileField: 'banner_image',
+        bytes: event.bannerBytes!,
+        filename: event.bannerFileName ?? 'banner.jpg',
       );
 
       final root = _asMap(response);
@@ -203,6 +206,7 @@ class EventManagementRepository {
       return EventManagement.fromJson(data ?? root);
     }
 
+    // ✅ normal JSON (tanpa upload file)
     final body = <String, dynamic>{
       'name': event.name,
       'description': event.description,
@@ -211,6 +215,25 @@ class EventManagementRepository {
       'companion_ticket_price': event.companionTicketPrice,
       'companion_weekend_price': event.companionWeekendPrice,
       'free_companion': event.freeCompanion,
+      // ✅ WAJIB - selalu kirim meskipun false
+      'cash_enabled': event.cashEnabled,
+      'midtrans_enabled': event.midtransEnabled,
+      'promo_enabled': event.promoEnabled,
+      // ✅ FIXED: Hanya kirim promo_price jika > 0
+      'promo_price': (event.promoEnabled && (event.promoPrice ?? 0) > 0)
+          ? event.promoPrice
+          : null,
+      'promo_weekend_price':
+          (event.promoEnabled && (event.promoWeekendPrice ?? 0) > 0)
+          ? event.promoWeekendPrice
+          : null,
+      // ✅ promo period
+      'promo_start_date': event.promoEnabled
+          ? event.promoStartDate?.toIso8601String()
+          : null,
+      'promo_end_date': event.promoEnabled
+          ? event.promoEndDate?.toIso8601String()
+          : null,
       'start_date': event.startDate.toIso8601String(),
       'end_date': event.endDate.toIso8601String(),
       'banner_image': event.bannerImage,
@@ -232,20 +255,33 @@ class EventManagementRepository {
     int eventId,
     EventManagement event,
   ) async {
-    final hasNewImage =
-        event.bannerImage != null &&
-        event.bannerImage!.trim().isNotEmpty &&
-        !event.bannerImage!.startsWith('http');
-
-    if (hasNewImage) {
+    // ✅ jika ada bytes (web) → upload bytes
+    if (event.bannerBytes != null && event.bannerBytes!.isNotEmpty) {
       final fields = <String, String>{
         'name': event.name,
         'description': event.description ?? '',
-        'ticket_price': event.ticketPrice.toString(),
-        'weekend_price': event.weekendPrice.toString(),
-        'companion_ticket_price': event.companionTicketPrice.toString(),
-        'companion_weekend_price': event.companionWeekendPrice.toString(),
+        'ticket_price': (event.ticketPrice ?? 0).toString(),
+        'weekend_price': (event.weekendPrice ?? (event.ticketPrice ?? 0))
+            .toString(),
+        'companion_ticket_price': (event.companionTicketPrice ?? 0).toString(),
+        'companion_weekend_price':
+            (event.companionWeekendPrice ?? (event.companionTicketPrice ?? 0))
+                .toString(),
         'free_companion': event.freeCompanion.toString(),
+        // ✅ WAJIB - selalu kirim meskipun false
+        'cash_enabled': event.cashEnabled.toString(),
+        'midtrans_enabled': event.midtransEnabled.toString(),
+        'promo_enabled': event.promoEnabled.toString(),
+        // ✅ FIXED: Hanya kirim promo_price jika > 0
+        if (event.promoEnabled && (event.promoPrice ?? 0) > 0)
+          'promo_price': event.promoPrice.toString(),
+        if (event.promoEnabled && (event.promoWeekendPrice ?? 0) > 0)
+          'promo_weekend_price': event.promoWeekendPrice.toString(),
+        // ✅ promo period
+        if (event.promoEnabled && event.promoStartDate != null)
+          'promo_start_date': event.promoStartDate!.toIso8601String(),
+        if (event.promoEnabled && event.promoEndDate != null)
+          'promo_end_date': event.promoEndDate!.toIso8601String(),
         'start_date': event.startDate.toIso8601String(),
         'end_date': event.endDate.toIso8601String(),
         'category_id': event.category.id.toString(),
@@ -255,12 +291,17 @@ class EventManagementRepository {
             : '',
       };
 
-      final files = {'banner_image': event.bannerImage!.trim()};
+      print(
+        '[updateEvent] id=$eventId bytes=${event.bannerBytes?.length} '
+        'file=${event.bannerFileName} bannerImage=${event.bannerImage}',
+      );
 
-      final response = await _apiClient.multipartPut(
+      final response = await _apiClient.multipartPutBytes(
         '/events/$eventId',
         fields: fields,
-        files: files,
+        fileField: 'banner_image',
+        bytes: event.bannerBytes!,
+        filename: event.bannerFileName ?? 'banner.jpg',
       );
 
       final root = _asMap(response);
@@ -270,6 +311,7 @@ class EventManagementRepository {
       return EventManagement.fromJson(data ?? root);
     }
 
+    // ✅ normal update JSON
     final body = <String, dynamic>{
       'name': event.name,
       'description': event.description,
@@ -278,6 +320,21 @@ class EventManagementRepository {
       'companion_ticket_price': event.companionTicketPrice,
       'companion_weekend_price': event.companionWeekendPrice,
       'free_companion': event.freeCompanion,
+      // ✅ WAJIB - selalu kirim meskipun false
+      'cash_enabled': event.cashEnabled,
+      'midtrans_enabled': event.midtransEnabled,
+      'promo_enabled': event.promoEnabled,
+      'promo_price': event.promoEnabled ? event.promoPrice : null,
+      'promo_weekend_price': event.promoEnabled
+          ? event.promoWeekendPrice
+          : null,
+      // ✅ promo period
+      'promo_start_date': event.promoEnabled
+          ? event.promoStartDate?.toIso8601String()
+          : null,
+      'promo_end_date': event.promoEnabled
+          ? event.promoEndDate?.toIso8601String()
+          : null,
       'start_date': event.startDate.toIso8601String(),
       'end_date': event.endDate.toIso8601String(),
       'category_id': event.category.id,
@@ -300,5 +357,77 @@ class EventManagementRepository {
 
   Future<void> deleteEvent(int eventId) async {
     await _apiClient.delete('/events/$eventId');
+  }
+}
+
+/// Extension for managing Event Add-Ons
+extension EventWithAddOns on EventManagementRepository {
+  /// Save Event (create/update) + Sync Add-Ons in 1 flow
+  Future<EventManagement> saveEventWithAddOns({
+    required EventManagement event,
+    required List<AddOnDraft> addOns,
+    required EventAddOnRepository addOnRepo,
+  }) async {
+    // 1) Save event first
+    final bool isEdit = event.id > 0;
+    final EventManagement saved = isEdit
+        ? await updateEvent(event.id, event)
+        : await createEvent(event);
+
+    final eventId = saved.id;
+    if (eventId <= 0) {
+      throw Exception('Event id tidak valid setelah disimpan.');
+    }
+
+    // 2) Sync add-ons
+    await syncAddOns(eventId: eventId, drafts: addOns, addOnRepo: addOnRepo);
+
+    return saved;
+  }
+
+  /// Sync add-ons:
+  /// - Create for drafts with id == null
+  /// - Update for drafts with id != null
+  /// - Delete items that existed on server but removed from drafts
+  Future<void> syncAddOns({
+    required int eventId,
+    required List<AddOnDraft> drafts,
+    required EventAddOnRepository addOnRepo,
+  }) async {
+    // Ambil data server untuk tahu mana yang harus dihapus
+    final serverList = await addOnRepo.listAddOns(eventId);
+    final serverIds = serverList.map((e) => e.id).toSet();
+
+    final draftIds = drafts
+        .where((d) => d.id != null)
+        .map((d) => d.id!)
+        .toSet();
+
+    // 1) Delete yang ada di server tapi user hapus di form
+    final toDelete = serverIds.difference(draftIds);
+    for (final id in toDelete) {
+      await addOnRepo.deleteAddOn(eventId, id);
+    }
+
+    // 2) Create/Update
+    for (final d in drafts) {
+      final payload = EventAddOn(
+        id: d.id ?? 0,
+        eventId: eventId,
+        name: d.name,
+        price: d.price,
+        promoPrice: d.promoPrice,
+        promoStartDate: d.promoStartDate,
+        promoEndDate: d.promoEndDate,
+        isActive: d.isActive,
+      );
+
+      if (d.id == null) {
+        final created = await addOnRepo.createAddOn(eventId, payload);
+        d.id = created.id; // Penting biar state lokal kebaca "sudah tersimpan"
+      } else {
+        await addOnRepo.updateAddOn(eventId, d.id!, payload);
+      }
+    }
   }
 }
