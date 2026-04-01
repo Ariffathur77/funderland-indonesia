@@ -2,18 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:funderland_indonesia/bloc/print/print_bloc.dart';
 import 'package:funderland_indonesia/bloc/print/print_event.dart';
 import 'package:funderland_indonesia/bloc/print/print_state.dart';
 
-/// Widget untuk Print API section (https://print.itmsmartsafety.biz.id/api/agent/me)
-/// Hanya menampilkan PC saat ini dan printer yang online saja
 class PrintNodeSection extends StatefulWidget {
   const PrintNodeSection({super.key});
 
@@ -32,9 +28,9 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
   bool _popupShown = false; // Track if popup has been shown
 
   // New Print API URL
-  static const String _printApiBase = 'https://print.itmsmartsafety.biz.id';
+  static const String _printApiBase = 'https://print.funderlandindonesia.com';
   static const String _agentDownloadUrl =
-      'https://drive.google.com/file/d/1epWcQdEmzuL2Ge7tw0-CZdumEeXAjsop/view?usp=sharing';
+      'https://drive.google.com/file/d/1-YW38wl8Hdf0Zi06l3zq4lYWk7i5UvMV/view?usp=sharing';
 
   @override
   void initState() {
@@ -170,47 +166,6 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
         ],
       ),
     );
-  }
-
-  // Save selected printer
-  Future<void> _saveSelectedPrinter(String printerName) async {
-    if (_agentInfo == null) return;
-
-    final agentId = _agentInfo!['id'] ?? '';
-
-    // Update state to reflect selection
-    setState(() {
-      _selectedPrinter = printerName;
-    });
-
-    // Save to bloc
-    if (mounted) {
-      context.read<PrintBloc>().add(
-        SelectPrinterEvent(printerKey: printerName, printerName: printerName),
-      );
-    }
-
-    // Save to SharedPreferences
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      'selected_printer',
-      jsonEncode({
-        'agent_id': agentId,
-        'printer_key': printerName,
-        'printer_name': printerName,
-        'saved_at': DateTime.now().toIso8601String(),
-      }),
-    );
-
-    // Show success message
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('✅ Printer "$printerName" dipilih'),
-          backgroundColor: Colors.green,
-        ),
-      );
-    }
   }
 
   // Test print function
@@ -383,7 +338,6 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
       }
 
       // Driver installed - show printer info
-      final printers = _agentInfo!['printers'] as List? ?? [];
       final defaultPrinter = _agentInfo!['default_printer'] as String?;
       final isOnline = _agentInfo!['online'] == true;
 

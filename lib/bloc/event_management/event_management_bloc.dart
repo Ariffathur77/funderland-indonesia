@@ -44,7 +44,7 @@ class EventManagementBloc
     u = u.replaceFirst('/uploads/uploads/', '/uploads/');
 
     if (u.startsWith('/uploads/')) {
-      u = 'https://itmsmartsafety.biz.id$u';
+      u = 'https://funderlandindonesia.com';
     }
 
     return u;

@@ -1217,7 +1217,7 @@ class _KategoriEventContentState extends State<KategoriEventContent> {
     }
 
     if (isEditing) {
-      await _updateCategory(category!.id, code, name);
+      await _updateCategory(category.id, code, name);
     } else {
       await _addCategory(code, name);
     }

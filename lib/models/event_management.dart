@@ -121,7 +121,7 @@ class EventManagement extends Equatable {
     final saleEventsData = json['sale_events'] ?? json['saleEvents'];
     if (saleEventsData != null && saleEventsData is List) {
       try {
-        saleEventsList = (saleEventsData as List)
+        saleEventsList = (saleEventsData)
             .map((item) => SaleEvent.fromJson(item as Map<String, dynamic>))
             .toList();
       } catch (_) {

@@ -26,26 +26,6 @@ LoginData _$LoginDataFromJson(Map<String, dynamic> json) => LoginData(
   user: User.fromJson(json['user'] as Map<String, dynamic>),
 );
 
-Map<String, dynamic> _$LoginDataToJson(LoginData instance) => <String, dynamic>{
-  'token': instance.token,
-  'refresh_token': instance.refreshToken,
-  'user': instance.user,
-};
-
-AccessibleLocation _$AccessibleLocationFromJson(Map<String, dynamic> json) =>
-    AccessibleLocation(
-      id: (json['id'] as num).toInt(),
-      name: json['name'] as String,
-      address: json['address'] as String?,
-    );
-
-Map<String, dynamic> _$AccessibleLocationToJson(AccessibleLocation instance) =>
-    <String, dynamic>{
-      'id': instance.id,
-      'name': instance.name,
-      'address': instance.address,
-    };
-
 User _$UserFromJson(Map<String, dynamic> json) => User(
   id: (json['id'] as num).toInt(),
   name: json['name'] as String,
@@ -68,23 +48,6 @@ User _$UserFromJson(Map<String, dynamic> json) => User(
           json['current_location'] as Map<String, dynamic>,
         ),
 );
-
-Map<String, dynamic> _$UserToJson(User instance) => <String, dynamic>{
-  'id': instance.id,
-  'name': instance.name,
-  'username': instance.username,
-  'email': instance.email,
-  'phone': instance.phone,
-  'role': instance.role,
-  'is_active': instance.isActive,
-  'shift': instance.shift,
-  'shift_start': instance.shiftStart,
-  'shift_end': instance.shiftEnd,
-  'current_shift': instance.currentShift,
-  'shift_name': instance.shiftName,
-  'accessible_locations': instance.accessibleLocations,
-  'current_location': instance.currentLocation,
-};
 
 AuthRole _$AuthRoleFromJson(Map<String, dynamic> json) => AuthRole(
   id: (json['id'] as num).toInt(),

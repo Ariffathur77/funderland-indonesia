@@ -83,7 +83,7 @@ class PrinterItem {
   @JsonKey(name: 'display_name', defaultValue: '')
   final String displayName;
 
-  @JsonKey(defaultValue: const {})
+  @JsonKey(defaultValue: PrinterMeta.empty)
   final PrinterMeta meta;
 
   // New API fields (direct from /api/agent/me)
@@ -152,6 +152,8 @@ class PrinterMeta {
   @JsonKey(name: 'work_offline')
   @BoolFromAnyConverter()
   final bool? workOffline;
+
+  static const PrinterMeta empty = PrinterMeta(port: '', driver: '');
 
   const PrinterMeta({
     required this.port,

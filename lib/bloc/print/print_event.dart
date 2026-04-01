@@ -28,7 +28,6 @@ class LoadPrintersByAgentGrouped extends PrintEvent {
   const LoadPrintersByAgentGrouped();
 }
 
-/// Load printers from new Print API (https://print.itmsmartsafety.biz.id/api/agent/me)
 class LoadPrintersFromNewApi extends PrintEvent {
   const LoadPrintersFromNewApi();
 }
@@ -127,4 +126,35 @@ class SaveAgentKey extends PrintEvent {
 
   @override
   List<Object?> get props => [agentKey];
+}
+
+// ─────────────────────────────────────────────────────────────
+// WebSocket events (dipanggil dari PengaturanContent)
+// ─────────────────────────────────────────────────────────────
+
+/// Server mengirim daftar printer lengkap via WS
+class PrintersUpdatedFromWs extends PrintEvent {
+  /// Raw list dari WS — sama bentuknya dengan response /api/agent/me printers
+  final List<dynamic> printers;
+
+  const PrintersUpdatedFromWs({required this.printers});
+
+  @override
+  List<Object?> get props => [printers];
+}
+
+/// Server mengirim perubahan status satu printer via WS
+class PrinterStatusChanged extends PrintEvent {
+  final String printerKey;
+  final String status; // e.g. "online", "offline"
+
+  const PrinterStatusChanged({required this.printerKey, required this.status});
+
+  @override
+  List<Object?> get props => [printerKey, status];
+}
+
+/// Agent terputus / offline — dikirim server via WS
+class AgentDisconnected extends PrintEvent {
+  const AgentDisconnected();
 }

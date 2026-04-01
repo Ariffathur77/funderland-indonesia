@@ -1,12 +1,9 @@
 // lib/screens/content/transaksi/sales_detail_screen.dart
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:cross_file/cross_file.dart'; // ✅ safe import for XFile
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,18 +17,12 @@ import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/customer_sales_history/customer_sales_history_state.dart';
 import 'package:http/http.dart' as http; // ✅ For PrintNode API
-import 'package:funderland_indonesia/bloc/print/print_bloc.dart' as print_node;
-import 'package:funderland_indonesia/bloc/print/print_event.dart' as print_node;
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
 import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
-import 'package:funderland_indonesia/models/print_request.dart';
 import 'package:funderland_indonesia/repositories/customer_auth_repository.dart';
-import 'package:funderland_indonesia/screens/content/pengaturan_content.dart';
-import 'package:funderland_indonesia/screens/content/transaksi/widgets/receipt.dart';
-import 'package:funderland_indonesia/services/ticketPrintAPI.dart';
 import 'package:funderland_indonesia/utils/datetime_wib.dart' as wib;
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -288,62 +279,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     return '-';
   }
 
-  Future<void> _ensureBackendPrinterActiveOrOpenSettings({
-    required int locationId,
-  }) async {
-    final dio = context.read<Dio>();
-    final auth = context.read<AuthBloc>().state;
-    if (auth is AuthAuthenticated) {
-      dio.options.headers['Authorization'] = 'Bearer ${auth.token}';
-    }
-
-    final res = await dio.get(
-      '/api/v1/printing/selected/status',
-      queryParameters: {'location_id': locationId},
-    );
-
-    final data = (res.data is Map) ? res.data['data'] : null;
-    final st = (data is Map)
-        ? Map<String, dynamic>.from(data)
-        : <String, dynamic>{};
-
-    final requiresReselect = st['requires_reselect'] == true;
-    if (!requiresReselect) return;
-
-    final reason = (st['reason'] ?? '').toString();
-
-    if (!mounted) return;
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Printer tidak aktif'),
-        content: Text(
-          'Printer tidak aktif / tidak terhubung.\n\nAlasan: $reason\n\nSilakan pilih ulang printer di Pengaturan.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Tutup'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => PengaturanContent(locationId: locationId),
-                ),
-              );
-            },
-            child: const Text('Ke Pengaturan'),
-          ),
-        ],
-      ),
-    );
-
-    throw StateError('PRINTER_RESELECT_REQUIRED');
-  }
-
   // =========================
   // RESPONSIVE
   // =========================
@@ -465,7 +400,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     final phone = _getSafePhoneFromCustomer(tx);
     if (phone.isEmpty) return '-';
 
-    final name = (tx.displayCustomerName ?? '').trim();
+    final name = (tx.displayCustomerName).trim();
     final lc = name.toLowerCase();
     if (name.isEmpty || name == '-' || lc == 'null') return 'Customer';
     return name;
@@ -494,34 +429,32 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   }
 
   // ============================================================
-  // ✅ Load printer from SharedPreferences
-  // ============================================================
-  Future<Map<String, String>?> _getSavedPrinter() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString('selected_printer');
-      if (saved != null && saved.isNotEmpty) {
-        final data = jsonDecode(saved);
-        return {
-          'agent_id': data['agent_id'] as String? ?? '',
-          'printer_key': data['printer_key'] as String? ?? '',
-          'printer_name': data['printer_name'] as String? ?? '',
-        };
-      }
-    } catch (e) {
-      debugPrint('[PRINT] Error loading saved printer: $e');
-    }
-    return null;
-  }
-
-  // ============================================================
   // ✅ Print QR using PrintNode API (direct HTTP call)
   // Auto-detects agent by IP address - no manual selection needed
   // ============================================================
   // PrintNode API Constants
-  static const String _printApiBase = 'https://print.itmsmartsafety.biz.id';
-  static const String _printApiKey =
+  static const String _printApiBase = 'https://print.funderlandindonesia.com';
+
+  // Get API key from SharedPreferences or use default
+  static const String _printApiKeyPrefsKey = 'print_api_key';
+
+  // Default API key (pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0)
+  static const String _defaultPrintApiKey =
       'pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0';
+
+  Future<String> _getPrintApiKey() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedKey = prefs.getString(_printApiKeyPrefsKey);
+      if (savedKey != null && savedKey.isNotEmpty) {
+        return savedKey;
+      }
+    } catch (e) {
+      debugPrint('[PRINT] Error loading API key: $e');
+    }
+    // Return default API key
+    return _defaultPrintApiKey;
+  }
 
   // Get current agent info from API (auto-detected by IP)
   Future<String?> _getCurrentAgentName() async {
@@ -548,8 +481,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required String eventName,
     required List<CustomerTicket> tickets,
     required String customerName,
-    int locationId = 0,
-    CustomerSaleEvent? saleEvent,
     int copies = 1,
   }) async {
     // Get current agent (auto-detected by IP)
@@ -561,6 +492,22 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
         const SnackBar(
           content: Text(
             '❌ Agent printer tidak terdeteksi. Pastikan PrintBridgeAgent sudah terinstall dan berjalan.',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    // Get API key from SharedPreferences
+    final apiKey = await _getPrintApiKey();
+
+    if (apiKey.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '❌ API Key belum dikonfigurasi. Silakan atur di Pengaturan > Printer.',
           ),
           backgroundColor: Colors.red,
         ),
@@ -606,7 +553,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             headers: {
               'Accept': 'application/json',
               'Content-Type': 'application/json',
-              'X-API-Key': _printApiKey,
+              'X-API-Key': apiKey,
             },
             body: jsonEncode({
               'paper': 'thermal_80mm',
@@ -825,7 +772,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
         );
       }
 
-      int companionPrice = d.companionPriceAtTransaction ?? 0;
+      int companionPrice = d.companionPriceAtTransaction;
       if (companionPrice <= 0) {
         companionPrice = ticketPrice;
       }
@@ -956,7 +903,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   Widget _buildDetailFromStaff(BuildContext context, Transaction tx) {
     final isDesktop = _isDesktopLike(context);
 
-    final status = (tx.paymentStatus ?? '').toString();
+    final status = (tx.paymentStatus).toString();
     final total = tx.grandTotal ?? 0;
 
     final d0 = tx.details.isNotEmpty ? tx.details.first : null;
@@ -982,7 +929,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     );
 
     final totalTicketRp = tx.details.fold<int>(0, (sum, d) {
-      int ticketPrice = d.priceAtTransaction ?? 0;
+      int ticketPrice = d.priceAtTransaction;
       if (ticketPrice <= 0) {
         ticketPrice = _fallbackTicketPrice(
           effectiveDate: effectiveDate,
@@ -990,7 +937,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
         );
       }
 
-      int companionPrice = d.companionPriceAtTransaction ?? 0;
+      int companionPrice = d.companionPriceAtTransaction;
       if (companionPrice <= 0) {
         companionPrice = ticketPrice;
       }
@@ -2301,13 +2248,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       DeviceSize.tablet => 13.5,
       DeviceSize.mobile => 13.0,
       DeviceSize.mobileSmall => 12.5,
-    };
-
-    final subtitleSize = switch (device) {
-      DeviceSize.desktop => 11.5,
-      DeviceSize.tablet => 11.5,
-      DeviceSize.mobile => 11.0,
-      DeviceSize.mobileSmall => 11.0,
     };
 
     final pad = isDesktopLike ? 14.0 : 12.0;

@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:barcode/barcode.dart';
-import 'package:funderland_indonesia/models/print_queue_item';
+import 'package:funderland_indonesia/models/print_queue_item.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';

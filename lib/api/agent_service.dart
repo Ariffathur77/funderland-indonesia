@@ -6,9 +6,16 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AgentService {
-  // VPS base
-  static const String apiBase = 'https://itmsmartsafety.biz.id';
+  // VPS base - Updated to print server
+  static const String apiBase = 'https://print.funderlandindonesia.com';
   static const String miniBase = '$apiBase/printnode-mini';
+
+  // Agent Token (pb_global_12e3ee98ab4b216ef2f90cfa21302ba5)
+  static const String agentToken = 'pb_global_12e3ee98ab4b216ef2f90cfa21302ba5';
+
+  // API Key (pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0)
+  static const String apiKey =
+      'pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0';
 
   // Local Windows agent
   static const String localHealth = 'http://127.0.0.1:9109/health';

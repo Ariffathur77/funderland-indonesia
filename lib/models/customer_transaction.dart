@@ -117,18 +117,6 @@ DateTime _dateFromJson(dynamic v) {
   return dt.toUtc();
 }
 
-String _stringFromJson(dynamic v, {String fallback = ''}) {
-  if (v == null) return fallback;
-  return v.toString();
-}
-
-String _ticketStatusFromJson(dynamic v) {
-  final s = (v ?? 'available').toString().trim().toLowerCase();
-  if (s == 'available' || s == 'used' || s == 'expired') return s;
-  if (s == 'valid') return 'available';
-  return 'available';
-}
-
 String _idFromJson(dynamic v) {
   if (v == null) return '';
   return v.toString(); // int -> "123", "booking-81" tetap ok
@@ -164,13 +152,6 @@ CustomerLocation? _locationFromJson(dynamic v) {
   if (name.isEmpty && address.isEmpty) return null;
 
   return CustomerLocation.fromJson(v);
-}
-
-bool _hasTimezone(String s) {
-  final v = s.trim();
-  if (v.endsWith('Z')) return true;
-  // match +07:00 / -05:30 / +0700 / -0530
-  return RegExp(r'([+-]\d{2}:\d{2}|[+-]\d{4})$').hasMatch(v);
 }
 
 // =====================
@@ -274,7 +255,7 @@ class CustomerTransaction {
 
     // Prioritas 3: Check details for any event info
     for (final detail in details) {
-      final detailEventName = detail.saleEvent?.name ?? '';
+      final detailEventName = detail.saleEvent.name;
       if (detailEventName.trim().isNotEmpty &&
           detailEventName.trim() != 'Unknown Event') {
         return detailEventName;

@@ -6,7 +6,6 @@ import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
-import 'package:funderland_indonesia/screens/auth/register.dart';
 import 'package:funderland_indonesia/screens/auth/reset_password_simple.dart';
 import 'package:funderland_indonesia/screens/home/home_page.dart';
 

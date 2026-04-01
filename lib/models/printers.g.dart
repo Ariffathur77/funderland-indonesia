@@ -20,14 +20,6 @@ Map<String, dynamic> _$PrintersToJson(Printers instance) => <String, dynamic>{
   'printers': instance.printers.map((e) => e.toJson()).toList(),
 };
 
-BackendPrinter _$BackendPrinterFromJson(Map<String, dynamic> json) =>
-    BackendPrinter(
-      id: const IntFromAnyConverter().fromJson(json['id']),
-      agentId: json['agent_id'] as String? ?? '',
-      printerKey: json['printer_key'] as String? ?? '',
-      displayName: json['display_name'] as String? ?? '',
-      meta: PrinterMeta.fromJson(json['meta'] as Map<String, dynamic>),
-    );
 
 Map<String, dynamic> _$BackendPrinterToJson(BackendPrinter instance) =>
     <String, dynamic>{

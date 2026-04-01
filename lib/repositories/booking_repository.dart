@@ -3,17 +3,12 @@ import 'package:funderland_indonesia/models/booking.dart';
 import 'package:funderland_indonesia/models/dashboard.dart';
 import 'package:funderland_indonesia/models/eventaddon.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
-import 'package:funderland_indonesia/utils/datetime_wib.dart' as wib;
-import 'package:flutter/foundation.dart';
+import 'dart:convert';
 
 class BookingRepository {
   final ApiClient _apiClient;
 
   BookingRepository({required ApiClient apiClient}) : _apiClient = apiClient;
-
-  DateTime _parseToJakartaTime(String? dateTimeString) {
-    return wib.parseApiToWib(dateTimeString);
-  }
 
   Map<String, dynamic>? _asMap(dynamic v) {
     if (v is Map<String, dynamic>) return v;
@@ -511,109 +506,301 @@ class BookingRepository {
     return filtered;
   }
 
+  /// Fetch ALL paid transactions using pagination (workaround for server 500 limit)
+  /// OPTIMIZED: Uses parallel requests for much faster download
+  Future<List<Transaction>> getAllPaidTransactionsWithPagination({
+    String? searchQuery,
+    int? locationId,
+    int maxTotal = 5000, // Maximum total to fetch
+    int pageSize = 500, // Server limit per page
+    String? startDate,
+    String? endDate,
+    String? startTime,
+    String? endTime,
+    int? userId,
+  }) async {
+    // Calculate how many pages we need
+    final int totalPages = (maxTotal / pageSize).ceil();
+
+    // Create all page requests in parallel for faster download
+    final List<Future<List<Transaction>>> pageFutures = [];
+
+    for (int page = 1; page <= totalPages; page++) {
+      pageFutures.add(
+        getPaidTransactions(
+          searchQuery: searchQuery,
+          locationId: locationId,
+          limit: pageSize,
+          page: page,
+          startDate: startDate,
+          endDate: endDate,
+          startTime: startTime,
+          endTime: endTime,
+          userId: userId,
+        ),
+      );
+    }
+
+    // Execute all requests in parallel - this is MUCH faster!
+    final List<List<Transaction>> results = await Future.wait(pageFutures);
+
+    // Combine all results into one list
+    final allTransactions = <Transaction>[];
+    for (final pageResult in results) {
+      allTransactions.addAll(pageResult);
+    }
+
+    // Limit to maxTotal
+    if (allTransactions.length > maxTotal) {
+      return allTransactions.sublist(0, maxTotal);
+    }
+
+    return allTransactions;
+  }
+
   Future<List<Transaction>> getPaidTransactions({
     String? searchQuery,
     int? locationId,
     int limit = 50,
+    // Params baru untuk /reports/transactions
+    String? startDate,
+    String? endDate,
+    String? startTime,
+    String? endTime,
+    int? userId,
+    int page = 1,
   }) async {
     try {
+      // Ganti ke endpoint baru: /reports/transactions
       final qp = <String, String>{
         'limit': limit.toString(),
+        'page': page.toString(),
         if (locationId != null) 'location_id': locationId.toString(),
         if (searchQuery != null && searchQuery.trim().isNotEmpty)
           'q': searchQuery.trim(),
+        // Params baru
+        if (startDate != null && startDate.isNotEmpty) 'start_date': startDate,
+        if (endDate != null && endDate.isNotEmpty) 'end_date': endDate,
+        if (startTime != null && startTime.isNotEmpty) 'start_time': startTime,
+        if (endTime != null && endTime.isNotEmpty) 'end_time': endTime,
+        if (userId != null) 'user_id': userId.toString(),
       };
 
       final response = await _apiClient.get(
-        '/transactions/paid',
+        '/reports/transactions',
         useCustomerToken: false,
         queryParameters: qp,
       );
 
-      final list = _extractList(response);
-      if (list.isEmpty) return const [];
+      // Format baru: { success: true, data: { data: { report: [...], pagination: {...} } } }
+      // Struktur API: response -> data -> data -> report
+      final root = _asMap(response);
+      if (root == null) {
+        return const [];
+      }
+
+      // Ambil array dari nested data.data.report
+      List<dynamic> list = [];
+
+      // Langsung cari field 'report' di berbagai level
+      final responseData = root['data'];
+
+      if (responseData is Map) {
+        final dataMap = Map<String, dynamic>.from(responseData);
+
+        // Cek langsung di data['data']['report']
+        final nestedData = dataMap['data'];
+
+        if (nestedData is Map) {
+          final reportData = (nestedData)['report'];
+          if (reportData is List) {
+            list = reportData;
+          }
+        }
+
+        // Fallback: cek langsung di data['report']
+        if (list.isEmpty) {
+          final reportData = dataMap['report'];
+          if (reportData is List) {
+            list = reportData;
+          }
+        }
+      }
+
+      // Fallback akhir ke method lama
+      if (list.isEmpty) {
+        list = _extractList(response);
+      }
+
+      // FIX: Get total from pagination if available, otherwise use list length
+      int totalCount = list.length;
+      try {
+        final responseData = root['data'];
+        if (responseData is Map) {
+          final dataMap = Map<String, dynamic>.from(responseData);
+          final nestedData = dataMap['data'];
+          if (nestedData is Map) {
+            final pagination = (nestedData)['pagination'];
+            if (pagination is Map) {
+              final paginationTotal = pagination['total'];
+              if (paginationTotal is int && paginationTotal > 0) {
+                totalCount = paginationTotal;
+              }
+            }
+          }
+          // Fallback: check directly in data['pagination']
+          if (totalCount == list.length) {
+            final pagination = dataMap['pagination'];
+            if (pagination is Map) {
+              final paginationTotal = pagination['total'];
+              if (paginationTotal is int && paginationTotal > 0) {
+                totalCount = paginationTotal;
+              }
+            }
+          }
+        }
+      } catch (_) {
+        // Ignore pagination parsing errors, use list length as fallback
+      }
+
+      if (list.isEmpty) {
+        return const [];
+      }
 
       final result = <Transaction>[];
       for (final item in list) {
         final m = _asMap(item);
         if (m == null) continue;
 
+        // ✅ Mapping field dari format API baru ke format lama
         final normalized = Map<String, dynamic>.from(m);
+
+        // date + time → transactionDate
+        final dateStr = m['date'] as String? ?? '';
+        final timeStr = m['time'] as String? ?? '00:00:00';
+        if (dateStr.isNotEmpty) {
+          try {
+            // Format: 2026-03-12 + 20:28:26 → 2026-03-12T20:28:26 (harus pakai T, bukan spasi)
+            final dtStr = '${dateStr}T$timeStr';
+            normalized['transactionDate'] = DateTime.parse(
+              dtStr,
+            ).toIso8601String();
+          } catch (_) {
+            normalized['transactionDate'] = DateTime.now().toIso8601String();
+          }
+        }
+
+        // cashier_name → cashierDisplay
+        if (m.containsKey('cashier_name')) {
+          normalized['cashierDisplay'] = m['cashier_name'] ?? '-';
+        }
+
+        // grand_total → grandTotal
+        if (m.containsKey('grand_total')) {
+          normalized['grandTotal'] = m['grand_total'] ?? 0;
+        }
+
+        // ticket_quantity → qty
+        if (m.containsKey('ticket_quantity')) {
+          normalized['qty'] = m['ticket_quantity'] ?? 0;
+        }
+
+        // companion_quantity → companionQty
+        if (m.containsKey('companion_quantity')) {
+          normalized['companionQty'] = m['companion_quantity'] ?? 0;
+        }
+
+        // payment_method → paymentMethod
+        if (m.containsKey('payment_method')) {
+          normalized['paymentMethod'] = m['payment_method'] ?? '';
+        }
+
+        // payment_status → paymentStatus
+        if (m.containsKey('payment_status')) {
+          normalized['paymentStatus'] = m['payment_status'] ?? '';
+        }
+
+        // order_id → orderId
+        if (m.containsKey('order_id')) {
+          normalized['orderId'] = m['order_id'] ?? '';
+        }
+
+        // location_name → lokasiName
+        if (m.containsKey('location_name')) {
+          normalized['lokasiName'] = m['location_name'] ?? '-';
+        }
+
+        // transaction_type → transactionType
+        if (m.containsKey('transaction_type')) {
+          normalized['transactionType'] = m['transaction_type'] ?? 'booking';
+        }
+
+        // created_at
+        if (m.containsKey('created_at')) {
+          normalized['createdAt'] = m['created_at'];
+        }
+
+        // Scan count - dari API: scanned_count
+        // Transaction model pakai usedQty, jadi perlu set keduanya
+        if (m.containsKey('scanned_count')) {
+          final scannedCount = m['scanned_count'] ?? 0;
+          normalized['usedTicketCount'] = scannedCount;
+          normalized['usedQty'] = scannedCount; // Untuk Transaction.fromJson
+          normalized['used_qty'] = scannedCount; // Untuk Transaction.fromJson
+        } else {
+          normalized['usedTicketCount'] = 0;
+          normalized['usedQty'] = 0;
+          normalized['used_qty'] = 0;
+        }
+
+        // ✅ Parse add-ons from API: add_ons field (JSON string or array)
+        // Example: "[{\"name\" : \"Gelang\", \"qty\" : 2, \"price\" : 1, \"total\" : 2}]""
+        // Also handles case where add_ons is already a List
+        int addOnsTotal = 0;
+        if (m.containsKey('add_ons') && m['add_ons'] != null) {
+          final addOnsValue = m['add_ons'];
+          List<dynamic>? parsedList;
+
+          if (addOnsValue is String && addOnsValue.trim().isNotEmpty) {
+            try {
+              // Parse JSON string to list
+              final parsed = jsonDecode(addOnsValue);
+              if (parsed is List) {
+                parsedList = parsed;
+              }
+            } catch (_) {
+              // If parsing fails, try treating as direct array
+            }
+          } else if (addOnsValue is List) {
+            // If add_ons is already a List
+            parsedList = addOnsValue;
+          }
+
+          // Calculate total from parsed list
+          if (parsedList != null) {
+            for (final item in parsedList) {
+              if (item is Map) {
+                // Get total from each add-on item
+                final total = item['total'];
+                if (total != null) {
+                  addOnsTotal += (total is int)
+                      ? total
+                      : int.tryParse(total.toString()) ?? 0;
+                }
+              }
+            }
+          }
+        }
+        // Set addOnsTotalFromApi so Transaction model can use it
+        // Always set it (even if 0) so we know the field was processed
+        normalized['addOnsTotalFromApi'] = addOnsTotal;
+
+        // Set default values
         normalized['details'] = normalized['details'] ?? [];
 
         if (normalized['event_name'] == null &&
             normalized['eventName'] == null) {
-          normalized['event_name'] = normalized['sale_event_name'];
-        }
-        if (normalized['event_location_name'] == null &&
-            normalized['eventLocationName'] == null) {
-          normalized['event_location_name'] = normalized['location_name'];
-        }
-        if (normalized['event_location_address'] == null &&
-            normalized['eventLocationAddress'] == null) {
-          normalized['event_location_address'] = normalized['location_address'];
-        }
-
-        // ✅ Extract location from nested details[0].sale_event.location
-        if (normalized['details'] != null &&
-            normalized['details'] is List &&
-            (normalized['details'] as List).isNotEmpty) {
-          final firstDetail = normalized['details'][0];
-          if (firstDetail is Map<String, dynamic>) {
-            final saleEvent =
-                firstDetail['sale_event'] ?? firstDetail['saleEvent'];
-            if (saleEvent is Map<String, dynamic>) {
-              // Get location object from sale_event
-              final loc = saleEvent['location'];
-              if (loc is Map<String, dynamic>) {
-                // Extract location name
-                if ((normalized['location_name'] == null ||
-                        normalized['location_name'].toString().isEmpty) &&
-                    (loc['name'] ?? '').toString().isNotEmpty) {
-                  normalized['location_name'] = loc['name'];
-                }
-                // Also set event_location_name for Transaction model
-                if ((normalized['event_location_name'] == null ||
-                        normalized['event_location_name'].toString().isEmpty) &&
-                    (loc['name'] ?? '').toString().isNotEmpty) {
-                  normalized['event_location_name'] = loc['name'];
-                }
-                // Extract location address
-                if ((normalized['location_address'] == null ||
-                        normalized['location_address'].toString().isEmpty) &&
-                    (loc['address'] ?? '').toString().isNotEmpty) {
-                  normalized['location_address'] = loc['address'];
-                }
-                // Also set event_location_address for Transaction model
-                if ((normalized['event_location_address'] == null ||
-                        normalized['event_location_address']
-                            .toString()
-                            .isEmpty) &&
-                    (loc['address'] ?? '').toString().isNotEmpty) {
-                  normalized['event_location_address'] = loc['address'];
-                }
-                // Extract location_id
-                if ((normalized['location_id'] == null) && loc['id'] != null) {
-                  normalized['location_id'] = loc['id'];
-                }
-              }
-              // Also get from sale_event.location_name and sale_event.location_id directly
-              if ((normalized['location_name'] == null ||
-                      normalized['location_name'].toString().isEmpty) &&
-                  (saleEvent['location_name'] ?? '').toString().isNotEmpty) {
-                normalized['location_name'] = saleEvent['location_name'];
-              }
-              if ((normalized['event_location_name'] == null ||
-                      normalized['event_location_name'].toString().isEmpty) &&
-                  (saleEvent['location_name'] ?? '').toString().isNotEmpty) {
-                normalized['event_location_name'] = saleEvent['location_name'];
-              }
-              if ((normalized['location_id'] == null) &&
-                  saleEvent['location_id'] != null) {
-                normalized['location_id'] = saleEvent['location_id'];
-              }
-            }
-          }
+          normalized['event_name'] = normalized['sale_event_name'] ?? '-';
         }
 
         result.add(Transaction.fromJson(normalized));
@@ -911,11 +1098,8 @@ class BookingRepository {
 
         return Transaction.fromJson(normalized);
       }
-    } catch (e, st) {
-      // ignore: avoid_print
-      print('getTransactionById ERROR: $e');
-      // ignore: avoid_print
-      print('$st');
+    } catch (e) {
+      // Error handling
     }
 
     throw Exception('Transaksi tidak ditemukan');
@@ -1006,55 +1190,6 @@ class BookingRepository {
     } catch (e) {
       throw Exception('Gagal mengirim struk: ${_extractErrorMessage(e)}');
     }
-  }
-
-  Future<Transaction> _getTransactionFromDashboard(String id) async {
-    final response = await _apiClient.get(
-      '/dashboard/recent-transactions',
-      useCustomerToken: true,
-    );
-    final list = _extractList(response);
-
-    for (final item in list) {
-      final m = _asMap(item);
-      if (m == null) continue;
-
-      try {
-        final recent = RecentTransaction.fromJson(m);
-
-        final orderId = recent.orderId?.toString();
-        if (orderId != null && orderId == id) {
-          final txDate =
-              recent.transactionDate ?? recent.createdAt ?? DateTime.now();
-
-          return Transaction(
-            id: orderId,
-            orderId: orderId,
-            transactionDate: txDate,
-            paymentStatus: (recent.status ?? 'unknown').toString(),
-            paymentStatusText: Transaction.getPaymentStatusText(
-              recent.status ?? 'unknown',
-            ),
-            paymentMethod: recent.paymentMethod?.toString(),
-            customerPhone: recent.customerPhone?.toString(),
-            customerName: recent.customerName?.toString(),
-            grandTotal: recent.totalAmount?.toInt(),
-            cashierName:
-                (recent.cashier?['name'] ?? recent.cashier?['username'])
-                    ?.toString(),
-            transactionType: 'booking',
-          );
-        }
-      } catch (_) {}
-
-      final oid = m['order_id']?.toString() ?? m['orderId']?.toString();
-      if (oid == id) {
-        final normalized = Map<String, dynamic>.from(m);
-        return Transaction.fromJson(normalized);
-      }
-    }
-
-    throw Exception('Transaksi tidak ditemukan');
   }
 
   Future<DashboardSummary> getDashboardSummary() async {

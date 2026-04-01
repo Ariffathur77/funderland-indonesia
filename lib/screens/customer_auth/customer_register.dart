@@ -37,7 +37,6 @@ class _CustomerRegisterPageState extends State<CustomerRegisterPage> {
 
   // ===== color tokens (customer)
   Color get _primary => Colors.blue.shade600;
-  Color get _primaryDark => Colors.blue.shade700;
 
   @override
   void dispose() {

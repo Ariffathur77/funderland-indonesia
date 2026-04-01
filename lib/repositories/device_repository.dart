@@ -4,12 +4,6 @@ import 'package:funderland_indonesia/models/cashier_option.dart';
 
 class DeviceRepository {
   final ApiClient _apiClient;
-
-  /// Asumsi ApiClient.baseUrl = https://domain.com/api/v1
-  /// sehingga endpoint devices jadi: "devices", "devices/8", dst.
-  ///
-  /// Jika ApiClient.baseUrl kamu ternyata sudah ".../api/v1/devices",
-  /// ubah _base menjadi "" (kosong).
   static const String _base = '/devices';
 
   DeviceRepository({required ApiClient apiClient}) : _apiClient = apiClient;
@@ -164,7 +158,6 @@ class DeviceRepository {
   // -----------------------
 
   Future<List<Map<String, dynamic>>> scanPrinters() async {
-    // endpoint sanic kamu: GET /api/v1/devices/scan/printers
     final response = await _apiClient.get(_path('scan/printers'));
 
     try {
@@ -190,8 +183,6 @@ class DeviceRepository {
     Map<String, dynamic>? connectionDetails,
     int? locationId,
   }) async {
-    // Cara yang cocok dengan backend CRUD yang kita buat:
-    // POST /api/v1/devices dengan type=printer + connection_details
     final created = await createDevice(
       name: name,
       description: description,

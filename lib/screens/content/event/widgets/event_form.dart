@@ -206,8 +206,8 @@ class _EventFormState extends State<EventForm> {
     try {
       // ignore: unused_local_variable
       final _ = event;
-      _payCash = (event as dynamic?)?.cashEnabled ?? true;
-      _payMidtrans = (event as dynamic?)?.midtransEnabled ?? true;
+      _payCash = (event as dynamic)?.cashEnabled ?? true;
+      _payMidtrans = (event as dynamic)?.midtransEnabled ?? true;
     } catch (_) {
       _payCash = true;
       _payMidtrans = true;
@@ -376,7 +376,7 @@ class _EventFormState extends State<EventForm> {
     u = u.replaceFirst('/uploads/uploads/', '/uploads/');
 
     if (u.startsWith('/uploads/')) {
-      u = 'https://itmsmartsafety.biz.id$u';
+      u = 'https://funderlandindonesia.com$u';
     }
     return u;
   }
@@ -1094,7 +1094,7 @@ class _EventFormState extends State<EventForm> {
                           ),
                           padding: sizes.buttonPadding,
                         ),
-                      ), 
+                      ),
                     ],
                   ),
                 ),
@@ -1780,8 +1780,8 @@ class _EventFormState extends State<EventForm> {
                       } else {
                         final idx2 = _draftAddOns.indexWhere(
                           (x) =>
-                              x.name == (editing?.name ?? '') &&
-                              x.price == (editing?.price ?? 0),
+                              x.name == (editing.name) &&
+                              x.price == (editing.price),
                         );
                         if (idx2 >= 0) {
                           _draftAddOns[idx2] = newAddOn;

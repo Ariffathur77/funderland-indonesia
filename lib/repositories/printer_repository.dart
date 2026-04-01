@@ -23,7 +23,7 @@ class PrinterRepository {
   static String getAgentUrl() => _agentOrigin;
 
   // ===== Printnode-mini (VPS) =====
-  static String _miniBase = 'https://itmsmartsafety.biz.id/printnode-mini';
+  static String _miniBase = 'https://funderlandindonesia.com/printnode-mini';
 
   static void setMiniBase(String url) => _miniBase = _normalizeBase(url);
   static String getMiniBase() => _miniBase;

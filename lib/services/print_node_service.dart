@@ -8,35 +8,14 @@ import 'package:funderland_indonesia/models/print_request.dart';
 import 'package:funderland_indonesia/models/printers_by_agent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Service untuk PrintNode API
-/// - localhost:9110 = PrintNode Mini (agents & printers)
-/// - localhost:8000 = Backend API (outlet mapping & print operations)
 class PrintNodeService {
-  // PrintNode Mini (agents & printers)
-  // Untuk VPS: gunakan reverse proxy nginx
-  // Contoh: 'https://itmsmartsafety.biz.id/printnode' (tanpa port)
-  //
-  // Setup nginx reverse proxy:
-  // location /printnode/ {
-  //   proxy_pass http://printnode:9110/;
-  // }
-  static const String printNodeBase = 'https://itmsmartsafety.biz.id/printnode';
-
-  // New Print API (agent info & printers)
-  static const String printApiBase = 'https://print.itmsmartsafety.biz.id';
-
-  // Key untuk menyimpan agent key di SharedPreferences
+  static const String printNodeBase =
+      'https://funderlandindonesia.com/printnode';
+  static const String printApiBase = 'https://print.funderlandindonesia.com';
   static const String agentKeyPrefsKey = 'printnode_agent_key';
-
-  // Backend API (outlet mapping & print)
   static const String backendBase = 'http://localhost:8000';
-
   static const String apiVersion = '/api/v1';
-
-  /// Timeout untuk request
   static const Duration timeout = Duration(seconds: 30);
-
-  /// Get agent key dari SharedPreferences
   static Future<String> getAgentKey() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(agentKeyPrefsKey) ?? '';
@@ -211,9 +190,6 @@ class PrintNodeService {
   }
 
   // ================= BACKEND API (localhost:8000) =================
-
-  /// Buat mapping outlet
-  /// POST /api/v1/print/outlets
   Future<OutletMappingResponse> createOutletMapping({
     required String outletId,
     required String agentId,
@@ -250,8 +226,6 @@ class PrintNodeService {
     }
   }
 
-  /// Ambil semua outlet mapping
-  /// GET /api/v1/print/outlets
   Future<OutletMappingsResponse> fetchOutletMappings() async {
     try {
       final res = await http
@@ -272,8 +246,6 @@ class PrintNodeService {
     }
   }
 
-  /// Print receipt (struk)
-  /// POST /api/v1/print/receipt
   Future<PrintResponse> printReceipt(ReceiptPrintRequest request) async {
     try {
       final res = await http
@@ -300,8 +272,6 @@ class PrintNodeService {
     }
   }
 
-  /// Print QR Code + Teks Event
-  /// POST /api/v1/print/qr
   Future<PrintResponse> printQR(QRPrintRequest request) async {
     try {
       final res = await http
@@ -326,8 +296,6 @@ class PrintNodeService {
     }
   }
 
-  /// Print teks biasa
-  /// POST /api/v1/print/text
   Future<PrintResponse> printText(TextPrintRequest request) async {
     try {
       final res = await http
@@ -354,11 +322,6 @@ class PrintNodeService {
     }
   }
 
-  // ================= NEW PRINT API (https://print.itmsmartsafety.biz.id) =================
-
-  /// Ambil informasi agent dan printer dari API baru
-  /// GET /api/agent/me
-  /// Endpoint ini mengembalikan informasi agent PC yang sedang aktif
   Future<AgentInfo> fetchAgentInfo() async {
     try {
       // Get agent key from SharedPreferences

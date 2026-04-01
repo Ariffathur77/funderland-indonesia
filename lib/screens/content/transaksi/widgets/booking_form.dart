@@ -48,9 +48,7 @@ class _BookingFormState extends State<BookingForm> {
 
   String? _customerName;
 
-  // Backend kamu yang kirim WhatsApp otomatis.
-  // Flutter jangan pernah buka WA link, biar tidak redirect.
-  bool _isPrinting = false; // hanya kalau manual print kamu aktifkan
+  bool _isPrinting = false;
 
   int _ticketQuantity = 1;
   int _companionQuantity = 0;
@@ -64,15 +62,12 @@ class _BookingFormState extends State<BookingForm> {
 
   String? _pendingOrderId;
 
-  // ✅ Add-ons (untuk TUNAI & NON-TUNAI)
+  // Add-ons (untuk TUNAI & NON-TUNAI)
   List<dynamic> _addOns = [];
   final Map<int, int> _addonQty = {};
   bool _loadingAddOns = false;
 
-  // ✅ Anti double print (kalau suatu saat kamu aktifkan manual print)
-  String? _printedOrderId;
-
-  // ✅ Anti double handle success
+  // Anti double handle success
   String? _handledSuccessOrderId;
 
   // =========================
@@ -103,7 +98,7 @@ class _BookingFormState extends State<BookingForm> {
   }
 
   // ============================================================
-  // ✅ Print via PrintNode (BATCH - all tickets in 1 request)
+  // Print via PrintNode (BATCH - all tickets in 1 request)
   // ============================================================
   Future<void> _printWithPrintNodeDirect({
     required List<String> qrCodes,
@@ -115,7 +110,7 @@ class _BookingFormState extends State<BookingForm> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('❌ Tidak ada QR code untuk dicetak'),
+          content: Text('Tidak ada QR code untuk dicetak'),
           backgroundColor: Colors.red,
         ),
       );
@@ -125,10 +120,9 @@ class _BookingFormState extends State<BookingForm> {
     setState(() => _isPrinting = true);
 
     try {
-      // Call PrintNode API to get agent info (auto-detect by IP)
       final agentResponse = await http
           .get(
-            Uri.parse('https://print.itmsmartsafety.biz.id/api/agent/me'),
+            Uri.parse('https://print.funderlandindonesia.com/api/agent/me'),
             headers: {'Accept': 'application/json'},
           )
           .timeout(const Duration(seconds: 30));
@@ -138,7 +132,7 @@ class _BookingFormState extends State<BookingForm> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              '❌ Printer agent tidak terdeteksi. Pastikan driver sudah terinstall.',
+              'Printer agent tidak terdeteksi. Pastikan driver sudah terinstall.',
             ),
             backgroundColor: Colors.red,
           ),
@@ -155,7 +149,7 @@ class _BookingFormState extends State<BookingForm> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('❌ Nama agent tidak ditemukan'),
+            content: Text('Nama agent tidak ditemukan'),
             backgroundColor: Colors.red,
           ),
         );
@@ -166,9 +160,7 @@ class _BookingFormState extends State<BookingForm> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              '❌ Printer agent offline. Pastikan komputer menyala.',
-            ),
+            content: Text('Printer agent offline. Pastikan komputer menyala.'),
             backgroundColor: Colors.red,
           ),
         );
@@ -180,7 +172,7 @@ class _BookingFormState extends State<BookingForm> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              '❌ Printer belum terhubung. Pastikan printer dalam keadaan menyala.',
+              'Printer belum terhubung. Pastikan printer dalam keadaan menyala.',
             ),
             backgroundColor: Colors.orange,
           ),
@@ -188,20 +180,17 @@ class _BookingFormState extends State<BookingForm> {
         return;
       }
 
-      // ✅ BATCH PRINTING: Build items array with all QR codes
       final List<Map<String, dynamic>> items = [];
       for (final qrCode in qrCodes) {
         final cleanQrCode = qrCode.replaceAll('(', '').replaceAll(')', '');
         items.add({'qr_code': '($cleanQrCode)'});
       }
 
-      // Format order time
       final orderTime = DateFormat('yyyy-MM-dd HH:mm').format(bookingDate);
 
-      // ✅ Send BATCH request (1 request for all tickets)
       final response = await http
           .post(
-            Uri.parse('https://print.itmsmartsafety.biz.id/api/jobs/multi'),
+            Uri.parse('https://print.funderlandindonesia.com/api/jobs/multi'),
             headers: {
               'Accept': 'application/json',
               'Content-Type': 'application/json',
@@ -228,7 +217,7 @@ class _BookingFormState extends State<BookingForm> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '✅ Print ${qrCodes.length} QR dikirim ke $defaultPrinter',
+              'Print ${qrCodes.length} QR dikirim ke $defaultPrinter',
             ),
             backgroundColor: Colors.green,
           ),
@@ -236,7 +225,7 @@ class _BookingFormState extends State<BookingForm> {
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ Gagal print QR: ${response.statusCode}'),
+            content: Text('Gagal print QR: ${response.statusCode}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -244,17 +233,13 @@ class _BookingFormState extends State<BookingForm> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('❌ Error: $e'), backgroundColor: Colors.red),
+        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
       );
     } finally {
       if (mounted) setState(() => _isPrinting = false);
     }
   }
 
-  // ============================================================
-  // Wrapper method to print booking using PrintNode (auto-detect)
-  // Ambil QR codes dari transaction details, lalu print
-  // ============================================================
   Future<void> _printBookingWithPrintNode(dynamic booking) async {
     if (!mounted) return;
     if (_isPrinting) return;
@@ -262,15 +247,12 @@ class _BookingFormState extends State<BookingForm> {
     final String orderId = _getOrderId(booking);
     if (orderId.isEmpty) return;
 
-    // Show loading indicator
     setState(() => _isPrinting = true);
 
     try {
-      // Get transaction details to fetch QR codes
       final repo = RepositoryProvider.of<BookingRepository>(context);
       final tx = await repo.getTransactionByOrderId(orderId);
 
-      // Get all QR codes from tickets
       final List<String> qrCodes = [];
       for (final detail in tx.details) {
         for (final ticket in detail.tickets) {
@@ -285,14 +267,13 @@ class _BookingFormState extends State<BookingForm> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('❌ QR code tidak ditemukan untuk booking ini'),
+            content: Text('QR code tidak ditemukan untuk booking ini'),
             backgroundColor: Colors.red,
           ),
         );
         return;
       }
 
-      // Print all QR codes
       await _printWithPrintNodeDirect(
         qrCodes: qrCodes,
         eventName: widget.event.name,
@@ -304,7 +285,7 @@ class _BookingFormState extends State<BookingForm> {
       debugPrint('Error getting QR codes: $e');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('❌ Gagal mengambil QR code: $e'),
+          content: Text('Gagal mengambil QR code: $e'),
           backgroundColor: Colors.red,
         ),
       );
@@ -328,17 +309,12 @@ class _BookingFormState extends State<BookingForm> {
         .replaceAll(RegExp(r'\s+'), '-');
   }
 
-  /// ✅ effective payment method:
-  /// - staff: MIDTRANS tidak dipakai -> dipaksa jadi NON-TUNAI
-  /// - customer: MIDTRANS hanya kalau memang MIDTRANS
   String get _effectivePaymentMethod {
     final m = _normalizePaymentMethod(widget.paymentMethod);
-
     if (_isStaffLogin) {
       if (m == 'TUNAI') return 'TUNAI';
       return 'NON-TUNAI';
     }
-
     if (m == 'MIDTRANS') return 'MIDTRANS';
     if (m == 'TUNAI') return 'TUNAI';
     return 'NON-TUNAI';
@@ -351,54 +327,7 @@ class _BookingFormState extends State<BookingForm> {
   bool get _isMidtransPayment =>
       _effectivePaymentMethod == 'MIDTRANS' && _isCustomerLogin;
 
-  /// ✅ Auto print - now works for all users with Tunai/Non-Tunai payment
   bool get _shouldAutoPrintNow => _isTunaiOrNonTunai;
-
-  /// ✅ Auto open WA - AKTIFKAN untuk Kirim WhatsApp setelah booking sukses
-  // bool get _shouldAutoOpenWhatsApp => true;
-
-  /// Normalisasi nomor HP ke format 62xxx
-  String _normalizePhoneTo62(String raw) {
-    var d = raw.replaceAll(RegExp(r'[^0-9]'), '');
-    if (d.isEmpty) return '';
-    if (d.startsWith('0')) d = '62${d.substring(1)}';
-    if (d.startsWith('8')) d = '62$d';
-    return d;
-  }
-
-  /// Buka WhatsApp dengan pesan teks
-  Future<void> _openWhatsAppWithText({
-    required String phoneRaw,
-    required String message,
-  }) async {
-    final phone = _normalizePhoneTo62(phoneRaw);
-    if (phone.isEmpty) return;
-
-    // Coba WhatsApp app dulu
-    final waAppUri = Uri.parse(
-      'whatsapp://send?phone=$phone&text=${Uri.encodeComponent(message)}',
-    );
-
-    final canOpenApp = await canLaunchUrl(waAppUri);
-    if (canOpenApp) {
-      final ok = await launchUrl(
-        waAppUri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (ok) return;
-    }
-
-    // Fallback ke WhatsApp Web
-    final waWebUri = Uri.parse(
-      'https://wa.me/$phone?text=${Uri.encodeComponent(message)}',
-    );
-
-    final okWeb = await launchUrl(
-      waWebUri,
-      mode: LaunchMode.externalApplication,
-    );
-    if (!okWeb) throw Exception('Gagal buka WhatsApp');
-  }
 
   @override
   void initState() {
@@ -406,7 +335,6 @@ class _BookingFormState extends State<BookingForm> {
 
     String initialPhone = '';
 
-    // detect customer login
     try {
       final st = context.read<CustomerAuthBloc>().state;
       if (st is CustomerAuthAuthenticated) {
@@ -416,7 +344,6 @@ class _BookingFormState extends State<BookingForm> {
       }
     } catch (_) {}
 
-    // detect staff/admin login
     try {
       final st = context.read<AuthBloc>().state;
       if (st is AuthAuthenticated) {
@@ -426,7 +353,6 @@ class _BookingFormState extends State<BookingForm> {
 
     _phoneController = TextEditingController(text: initialPhone);
 
-    // tanggal default (clamp ke range event)
     final now = DateTime.now();
     if (now.isBefore(widget.event.startDate)) {
       _selectedDate = widget.event.startDate;
@@ -436,14 +362,13 @@ class _BookingFormState extends State<BookingForm> {
       _selectedDate = now;
     }
 
-    // Guard cashEnabled hanya untuk TUNAI (NON-TUNAI tetap boleh)
     if (_effectivePaymentMethod == 'TUNAI' &&
         widget.event.cashEnabled != true) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('❌ Event ini tidak mengizinkan pembayaran tunai.'),
+            content: Text('Event ini tidak mengizinkan pembayaran tunai.'),
             backgroundColor: Colors.red,
           ),
         );
@@ -452,11 +377,8 @@ class _BookingFormState extends State<BookingForm> {
       return;
     }
 
-    // TUNAI/NON-TUNAI: load add-ons
     if (_isTunaiOrNonTunai) {
       _loadAddOns();
-
-      // staff: default phone kosong (opsional)
       if (!_isCustomerLogin) {
         _phoneController.text = '';
       }
@@ -464,16 +386,13 @@ class _BookingFormState extends State<BookingForm> {
 
     _recalculateTotal();
 
-    // info kalau staff dapat MIDTRANS dari parent
     if (_isStaffLogin &&
         _normalizePaymentMethod(widget.paymentMethod) == 'MIDTRANS') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'ℹ️ Mode staff: Midtrans nonaktif. Dipakai NON-TUNAI.',
-            ),
+            content: Text('Mode staff: Midtrans nonaktif. Dipakai NON-TUNAI.'),
           ),
         );
       });
@@ -486,15 +405,12 @@ class _BookingFormState extends State<BookingForm> {
     super.dispose();
   }
 
-  // ENTER = submit (tidak dobel saat loading)
   void _submitByEnter() {
     if (!mounted) return;
     if (_isPrinting) return;
-
     final st = context.read<BookingBloc>().state;
     final isLoading = st is BookingLoading || st is BookingPayLoading;
     if (isLoading) return;
-
     _submitBooking();
   }
 
@@ -511,9 +427,7 @@ class _BookingFormState extends State<BookingForm> {
     try {
       final repo = RepositoryProvider.of<BookingRepository>(context);
       final list = await repo.getEventAddOns(widget.event.id);
-
       if (!mounted) return;
-
       setState(() {
         _addOns = list;
         for (final a in list) {
@@ -522,7 +436,6 @@ class _BookingFormState extends State<BookingForm> {
         }
         _loadingAddOns = false;
       });
-
       _recalculateTotal();
     } catch (_) {
       if (!mounted) return;
@@ -536,10 +449,8 @@ class _BookingFormState extends State<BookingForm> {
       final id = _asInt((a as dynamic).id);
       final qty = _addonQty[id] ?? 0;
       if (qty <= 0) continue;
-
       final eff = _asInt((a as dynamic).effectivePrice);
       final normal = _asInt((a as dynamic).price);
-
       final unitPrice = (eff > 0) ? eff : normal;
       total += qty * unitPrice;
     }
@@ -590,7 +501,6 @@ class _BookingFormState extends State<BookingForm> {
   int _regularPrice(DateTime date) {
     final e = widget.event;
     final base = _regularBasePrice(e, date);
-
     if (_promoActive(e, date)) {
       final pNormal = e.promoPrice ?? 0;
       final pWeekend = e.promoWeekendPrice ?? 0;
@@ -602,28 +512,55 @@ class _BookingFormState extends State<BookingForm> {
     return base;
   }
 
-  int _companionPrice(DateTime date) {
+  /// Harga satuan pendamping (per 1 tiket, tanpa logika gratis)
+  int _companionUnitPrice(DateTime date) {
     final e = widget.event;
-
     if (e.freeCompanion == true) return 0;
-
     final isW = _isWeekend(date);
     final weekday = e.companionTicketPrice ?? 0;
     final weekend = e.companionWeekendPrice ?? 0;
-
     return isW
         ? (weekend > 0 ? weekend : weekday)
         : (weekday > 0 ? weekday : weekend);
   }
 
+  /// =====================================================
+  /// LOGIKA UTAMA: 1 tiket utama = 1 pendamping GRATIS
+  ///
+  /// Contoh:
+  ///   5 tiket utama + 10 pendamping:
+  ///     - gratis  = 5 (1 per tiket utama)
+  ///     - bayar   = 5 pendamping
+  ///     - total bayar = 5 tiket utama + 5 pendamping
+  ///
+  ///   1 tiket utama + 2 pendamping:
+  ///     - gratis  = 1
+  ///     - bayar   = 1 pendamping
+  ///     - total bayar = 1 tiket utama + 1 pendamping
+  ///
+  ///   5 tiket utama + 3 pendamping:
+  ///     - gratis  = 3 (semua gratis, tidak melebihi tiket utama)
+  ///     - bayar   = 0 pendamping
+  ///     - total bayar = 5 tiket utama saja
+  /// =====================================================
+  int _calcCompanionTotal(DateTime date, int companionQty, int ticketQty) {
+    // Jika event setting semua pendamping gratis
+    if (widget.event.freeCompanion == true) return 0;
+    if (companionQty <= 0) return 0;
+
+    // Gratis sejumlah tiket utama, sisanya bayar normal
+    final freeCount = ticketQty;
+    final paidCount = (companionQty - freeCount).clamp(0, companionQty);
+
+    final unitPrice = _companionUnitPrice(date);
+    return paidCount * unitPrice;
+  }
+
   int _calcTotalPrice(DateTime date, int ticketQty, int companionQty) {
     final ticketPrice = _regularPrice(date);
-    final companionPrice = _companionPrice(date);
+    final companionTotal = _calcCompanionTotal(date, companionQty, ticketQty);
     final addOnTotal = _calcAddOnTotal();
-
-    return (ticketQty * ticketPrice) +
-        (companionQty * companionPrice) +
-        addOnTotal;
+    return (ticketQty * ticketPrice) + companionTotal + addOnTotal;
   }
 
   void _recalculateTotal() {
@@ -643,14 +580,13 @@ class _BookingFormState extends State<BookingForm> {
   Future<void> _submitTunaiOrNonTunai() async {
     if (!mounted) return;
     FocusScope.of(context).unfocus();
-
     if (_formKey.currentState?.validate() != true) return;
 
     if (_selectedDate.isBefore(widget.event.startDate) ||
         _selectedDate.isAfter(widget.event.endDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("❌ Tanggal booking tidak valid"),
+          content: Text("Tanggal booking tidak valid"),
           backgroundColor: Colors.red,
         ),
       );
@@ -658,7 +594,6 @@ class _BookingFormState extends State<BookingForm> {
     }
 
     final phone = _phoneController.text.trim();
-
     final bookingData = BookingData(
       eventId: widget.event.id,
       bookingDate: _selectedDate,
@@ -668,7 +603,6 @@ class _BookingFormState extends State<BookingForm> {
       companionQuantity: _companionQuantity,
       paymentMethod: _effectivePaymentMethod,
       addOns: _getAddOnSelections(),
-      // ✅ ini yang bikin backend kirim WA otomatis
       sendWhatsapp: phone.isNotEmpty,
     );
 
@@ -679,14 +613,13 @@ class _BookingFormState extends State<BookingForm> {
   Future<void> _submitBooking() async {
     if (!mounted) return;
     FocusScope.of(context).unfocus();
-
     if (_formKey.currentState?.validate() != true) return;
 
     if (_selectedDate.isBefore(widget.event.startDate) ||
         _selectedDate.isAfter(widget.event.endDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("❌ Tanggal booking tidak valid"),
+          content: Text("Tanggal booking tidak valid"),
           backgroundColor: Colors.red,
         ),
       );
@@ -710,9 +643,8 @@ class _BookingFormState extends State<BookingForm> {
         companionQuantity: _companionQuantity,
         paymentMethod: 'MIDTRANS',
         cashierName: 'Biantika',
-        sendWhatsapp: true, // ✅ backend kirim WA customer
+        sendWhatsapp: true,
       );
-
       _payTriggered = false;
       context.read<BookingBloc>().add(SubmitBooking(bookingData));
       return;
@@ -745,30 +677,24 @@ class _BookingFormState extends State<BookingForm> {
     );
 
     if (!mounted) return;
-
     if (picked != null && picked != _selectedDate) {
       setState(() => _selectedDate = picked);
       _recalculateTotal();
     }
   }
 
-  /// ✅ ONLY for Midtrans. Block WA URL 100% to prevent redirect.
   Future<bool> _openExternal(String url) async {
     try {
       final u = url.trim().toLowerCase();
-
-      // 🚫 hard block WA so it never redirects again
       if (u.startsWith('whatsapp:') ||
           u.contains('wa.me') ||
           u.contains('api.whatsapp.com')) {
         debugPrint('Blocked WhatsApp redirect URL: $url');
         return false;
       }
-
       final uri = Uri.parse(url);
       final can = await canLaunchUrl(uri);
       if (!can) return false;
-
       return await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
       return false;
@@ -779,33 +705,27 @@ class _BookingFormState extends State<BookingForm> {
     final m = msg.toLowerCase();
     if (m.contains('belum terdaftar') ||
         m.contains('register terlebih dahulu') ||
-        m.contains('silakan register')) {
+        m.contains('silakan register'))
       return true;
-    }
     if (m.contains('tidak ditemukan di sistem') ||
-        (m.contains('nomor whatsapp') && m.contains('tidak ditemukan'))) {
+        (m.contains('nomor whatsapp') && m.contains('tidak ditemukan')))
       return true;
-    }
     return false;
   }
 
   String? _validatePhone(String? v) {
     if (_isTunaiOrNonTunai && !_isCustomerLogin) return null;
-
     if (_isMidtransPayment) {
       final raw = (v ?? '').trim();
       if (raw.isEmpty) return 'No. HP wajib diisi';
-
       final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
       if (digits.length < 9) return 'No. HP terlalu pendek';
-
       final ok =
           digits.startsWith('08') ||
           digits.startsWith('8') ||
           digits.startsWith('62');
       if (!ok) return 'Format No. HP tidak valid (contoh: 08xxxx / 628xxxx)';
     }
-
     return null;
   }
 
@@ -841,11 +761,29 @@ class _BookingFormState extends State<BookingForm> {
     return "${_formatCurrency(price)} ($dayType)";
   }
 
+  /// Tampilkan info pendamping secara dinamis sesuai qty yang dipilih
   String _getCompanionPriceDisplay() {
     if (widget.event.freeCompanion == true) return "Gratis";
-    final price = _companionPrice(_selectedDate);
+
+    final unitPrice = _companionUnitPrice(_selectedDate);
     final dayType = _isWeekend(_selectedDate) ? "weekend" : "weekday";
-    return "${_formatCurrency(price)} ($dayType)";
+
+    if (_companionQuantity == 0) {
+      // Belum ada pendamping dipilih, tampilkan info dasar
+      return "1 gratis/tiket utama, selanjutnya ${_formatCurrency(unitPrice)} ($dayType)";
+    }
+
+    final freeCount = _ticketQuantity.clamp(0, _companionQuantity);
+    final paidCount = (_companionQuantity - freeCount).clamp(
+      0,
+      _companionQuantity,
+    );
+
+    if (paidCount == 0) {
+      return "$freeCount gratis semua";
+    }
+
+    return "$freeCount gratis + $paidCount bayar × ${_formatCurrency(unitPrice)}";
   }
 
   String _formatCurrency(int amount) {
@@ -967,7 +905,6 @@ class _BookingFormState extends State<BookingForm> {
       symbol: 'Rp ',
       decimalDigits: 0,
     );
-
     final methodLabel = _effectivePaymentMethod;
 
     return BlocListener<BookingBloc, BookingState>(
@@ -976,81 +913,31 @@ class _BookingFormState extends State<BookingForm> {
 
         if (state is BookingFailure) {
           final msg = state.message;
-
           if (_isMidtransPayment && _looksLikeUnregisteredCustomerError(msg)) {
             _showUnregisteredDialog(msg);
             return;
           }
-
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text("❌ $msg"), backgroundColor: Colors.red),
+            SnackBar(content: Text("$msg"), backgroundColor: Colors.red),
           );
           return;
         }
 
         Future<void> handleStaffSuccess(dynamic booking) async {
           final String orderId = _getOrderId(booking);
-
           if (orderId.isNotEmpty && _handledSuccessOrderId == orderId) return;
           if (orderId.isNotEmpty) _handledSuccessOrderId = orderId;
-
           _pendingOrderId = orderId.isNotEmpty ? orderId : null;
 
           if (_shouldAutoPrintNow) {
-            // Use new PrintNode direct print method
             await _printBookingWithPrintNode(booking);
           }
-
-          // ✅ WhatsApp sudah dikirim otomatis oleh backend via sendWhatsapp: true/false
-          // Tidak perlu pemanggilan manual lagi (mencegah double sending)
-
-          // ✅ BUKA WHATSAPP OTOMATIS DENGAN QR CODE (langsung, tanpa redirect)
-          // if (_shouldAutoOpenWhatsApp) {
-          //   final phoneRaw = _phoneController.text.trim();
-          //   if (phoneRaw.isNotEmpty) {
-          //     // Ambil QR code dari transaction
-          //     String qrInfo = '';
-          //     try {
-          //       if (orderId.isNotEmpty) {
-          //         final repo = RepositoryProvider.of<BookingRepository>(
-          //           context,
-          //         );
-          //         final tx = await repo.getTransactionByOrderId(orderId);
-          //         if (tx.details.isNotEmpty) {
-          //           final detail = tx.details.first;
-          //           if (detail.tickets.isNotEmpty) {
-          //             final qrCode = detail.tickets.first.qrCodeSafe;
-          //             if (qrCode.isNotEmpty) {
-          //               qrInfo = '\n\n🎫 QR Code:\n$qrCode';
-          //             }
-          //           }
-          //         }
-          //       }
-          //     } catch (e) {
-          //       debugPrint('Gagal ambil QR: $e');
-          //     }
-
-          //     final msg =
-          //         'Terima kasih telah booking! 🎟️\n\n'
-          //         '📋 Order ID: ${orderId.isNotEmpty ? orderId : '-'}'
-          //         '$qrInfo\n\n'
-          //         'Jika ada pertanyaan, hubungi kasir.';
-
-          //     WidgetsBinding.instance.addPostFrameCallback((_) async {
-          //       try {
-          //         await _openWhatsAppWithText(phoneRaw: phoneRaw, message: msg);
-          //       } catch (e) {
-          //         debugPrint('Gagal buka WhatsApp: $e');
-          //       }
-          //     });
-          //   }
-          // }
 
           if (!mounted) return;
 
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text("✅ Transaksi berhasil dibuat"),
+              content: Text("Transaksi berhasil dibuat"),
               backgroundColor: Colors.green,
             ),
           );
@@ -1058,7 +945,6 @@ class _BookingFormState extends State<BookingForm> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             Navigator.of(context, rootNavigator: true).pop();
-
             context.read<SalesHistoryBloc>().add(
               const ClearSalesHistoryCache(),
             );
@@ -1082,13 +968,11 @@ class _BookingFormState extends State<BookingForm> {
           final orderId = state.booking.orderId;
           final redirectUrl = state.booking.redirectUrl;
 
-          // STAFF (TUNAI/NON-TUNAI)
           if (_isTunaiOrNonTunai) {
             await handleStaffSuccess(state.booking);
             return;
           }
 
-          // CUSTOMER MIDTRANS
           if (_isMidtransPayment) {
             _pendingOrderId = orderId;
 
@@ -1105,18 +989,14 @@ class _BookingFormState extends State<BookingForm> {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (!mounted) return;
                   Navigator.of(context, rootNavigator: true).pop();
-
-                  // ✅ Untuk customer: refresh riwayat penjualan setelah pembayaran
                   if (_isCustomerLogin && _pendingOrderId != null) {
-                    // Refresh customer sales history
                     context.read<CustomerSalesHistoryBloc>().add(
                       const LoadCustomerSalesHistory(searchQuery: null),
                     );
-
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text(
-                          '✅ Pembayaran selesai. Silakan check WhatsApp untuk QR Tiket.',
+                          'Pembayaran selesai. Silakan check WhatsApp untuk QR Tiket.',
                         ),
                         backgroundColor: Colors.green,
                       ),
@@ -1130,35 +1010,29 @@ class _BookingFormState extends State<BookingForm> {
 
         if (state is BookingPaySuccess) {
           if (!_isMidtransPayment) return;
-
           final url = state.redirectUrl;
           final ok = await _openExternal(url);
-
           if (!ok) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text("❌ Gagal buka browser: $url"),
+                content: Text("Gagal buka browser: $url"),
                 backgroundColor: Colors.red,
               ),
             );
             return;
           }
-
           if (!mounted) return;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             Navigator.of(context, rootNavigator: true).pop();
-
-            // ✅ Untuk customer: refresh riwayat penjualan setelah pembayaran
             if (_isCustomerLogin && _pendingOrderId != null) {
               context.read<CustomerSalesHistoryBloc>().add(
                 const LoadCustomerSalesHistory(searchQuery: null),
               );
-
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text(
-                    '✅ Pembayaran selesai. Silakan check WhatsApp untuk QR Tiket.',
+                    'Pembayaran selesai. Silakan check WhatsApp untuk QR Tiket.',
                   ),
                   backgroundColor: Colors.green,
                 ),
@@ -1250,9 +1124,10 @@ class _BookingFormState extends State<BookingForm> {
                                   value: _getTicketPriceDisplay(),
                                   sizes: sizes,
                                 ),
+                                // Pendamping: label dinamis sesuai qty
                                 _buildInfoRow(
                                   context,
-                                  label: "Harga Pendamping",
+                                  label: "Pendamping",
                                   value: _getCompanionPriceDisplay(),
                                   sizes: sizes,
                                 ),
@@ -1355,6 +1230,13 @@ class _BookingFormState extends State<BookingForm> {
                                     _recalculateTotal();
                                   },
                                 ),
+
+                                // Breakdown gratis/bayar muncul kalau ada pendamping
+                                if (_companionQuantity > 0 &&
+                                    widget.event.freeCompanion != true) ...[
+                                  const SizedBox(height: 8),
+                                  _buildCompanionBreakdown(bodyFontSize),
+                                ],
 
                                 if (_isTunaiOrNonTunai) ...[
                                   SizedBox(height: fieldGap),
@@ -1475,6 +1357,63 @@ class _BookingFormState extends State<BookingForm> {
   }
 
   // =========================
+  // Widget: Rincian pendamping gratis/bayar
+  // =========================
+  Widget _buildCompanionBreakdown(double bodyFontSize) {
+    final freeCount = _ticketQuantity.clamp(0, _companionQuantity);
+    final paidCount = (_companionQuantity - freeCount).clamp(
+      0,
+      _companionQuantity,
+    );
+    final unitPrice = _companionUnitPrice(_selectedDate);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.green.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.green.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.info_outline, size: 14, color: Colors.green.shade700),
+              const SizedBox(width: 6),
+              Text(
+                'Rincian Pendamping',
+                style: TextStyle(
+                  fontSize: bodyFontSize - 1,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.green.shade800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$freeCount pendamping gratis (1 gratis per tiket utama)',
+            style: TextStyle(
+              fontSize: bodyFontSize - 1,
+              color: Colors.green.shade700,
+            ),
+          ),
+          if (paidCount > 0)
+            Text(
+              '$paidCount pendamping bayar × ${_formatCurrency(unitPrice)} = ${_formatCurrency(paidCount * unitPrice)}',
+              style: TextStyle(
+                fontSize: bodyFontSize - 1,
+                color: Colors.orange.shade800,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // =========================
   // Helper UI
   // =========================
   Widget _buildInfoRow(
@@ -1492,25 +1431,33 @@ class _BookingFormState extends State<BookingForm> {
       DeviceSize.desktop => sizes.body + 2,
     };
 
-    final labelStyle = TextStyle(
-      fontSize: bodyFontSize,
-      fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500,
-      color: Colors.grey.shade800,
-    );
-
-    final valueStyle = TextStyle(
-      fontSize: bodyFontSize,
-      fontWeight: isTotal ? FontWeight.w800 : FontWeight.w600,
-      color: isTotal ? Colors.orange.shade800 : Colors.grey.shade900,
-    );
-
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(label, style: labelStyle)),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: bodyFontSize,
+                fontWeight: isTotal ? FontWeight.w700 : FontWeight.w500,
+                color: Colors.grey.shade800,
+              ),
+            ),
+          ),
           const SizedBox(width: 12),
-          Text(value, style: valueStyle),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: bodyFontSize,
+                fontWeight: isTotal ? FontWeight.w800 : FontWeight.w600,
+                color: isTotal ? Colors.orange.shade800 : Colors.grey.shade900,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1607,8 +1554,6 @@ class _BookingFormState extends State<BookingForm> {
       DeviceSize.desktop => 26,
     };
 
-    final double numberSize = bodyFontSize + 2;
-
     final ctrl = TextEditingController(text: value.toString());
 
     return InputDecorator(
@@ -1633,7 +1578,7 @@ class _BookingFormState extends State<BookingForm> {
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               style: TextStyle(
-                fontSize: numberSize,
+                fontSize: bodyFontSize + 2,
                 fontWeight: FontWeight.w800,
               ),
               decoration: const InputDecoration(
@@ -1732,13 +1677,11 @@ class _BookingFormState extends State<BookingForm> {
           ..._addOns.map((a) {
             final id = _asInt((a as dynamic).id);
             final qty = _addonQty[id] ?? 0;
-
             final normalPrice = _asInt((a as dynamic).price);
             final effectivePrice = _asInt((a as dynamic).effectivePrice);
             final showPrice = (effectivePrice > 0)
                 ? effectivePrice
                 : normalPrice;
-
             final inPromo =
                 ((a as dynamic).isInPromoPeriod == true) &&
                 effectivePrice > 0 &&

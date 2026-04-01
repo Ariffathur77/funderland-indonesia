@@ -9,9 +9,9 @@ part of 'printers_by_agent.dart';
 PrintersByAgentResponse _$PrintersByAgentResponseFromJson(
   Map<String, dynamic> json,
 ) => PrintersByAgentResponse(
-  ok: json['ok'] as bool? ?? false,
-  totalAgents: json['total_agents'] as int? ?? 0,
-  totalPrinters: json['total_printers'] as int? ?? 0,
+  ok: json['ok'] as bool,
+  totalAgents: (json['total_agents'] as num).toInt(),
+  totalPrinters: (json['total_printers'] as num).toInt(),
   agents:
       (json['agents'] as List<dynamic>?)
           ?.map((e) => AgentWithPrinters.fromJson(e as Map<String, dynamic>))
@@ -41,7 +41,7 @@ AgentWithPrinters _$AgentWithPrintersFromJson(Map<String, dynamic> json) =>
               ?.map((e) => PrinterItem.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
-      printerCount: json['printer_count'] as int? ?? 0,
+      printerCount: (json['printer_count'] as num).toInt(),
     );
 
 Map<String, dynamic> _$AgentWithPrintersToJson(AgentWithPrinters instance) =>
@@ -57,12 +57,16 @@ Map<String, dynamic> _$AgentWithPrintersToJson(AgentWithPrinters instance) =>
     };
 
 PrinterItem _$PrinterItemFromJson(Map<String, dynamic> json) => PrinterItem(
-  id: json['id'] as int? ?? 0,
+  id: (json['id'] as num).toInt(),
   printerKey: json['printer_key'] as String? ?? '',
   displayName: json['display_name'] as String? ?? '',
   meta: json['meta'] == null
       ? const PrinterMeta(port: '', driver: '')
       : PrinterMeta.fromJson(json['meta'] as Map<String, dynamic>),
+  name: json['name'] as String? ?? '',
+  type: json['type'] as String? ?? '',
+  ready: const BoolFromAnyConverter().fromJson(json['ready']),
+  connected: const BoolFromAnyConverter().fromJson(json['connected']),
 );
 
 Map<String, dynamic> _$PrinterItemToJson(PrinterItem instance) =>
@@ -70,8 +74,23 @@ Map<String, dynamic> _$PrinterItemToJson(PrinterItem instance) =>
       'id': instance.id,
       'printer_key': instance.printerKey,
       'display_name': instance.displayName,
-      'meta': instance.meta.toJson(),
+      'meta': instance.meta,
+      'name': instance.name,
+      'type': instance.type,
+      'ready': _$JsonConverterToJson<Object?, bool>(
+        instance.ready,
+        const BoolFromAnyConverter().toJson,
+      ),
+      'connected': _$JsonConverterToJson<Object?, bool>(
+        instance.connected,
+        const BoolFromAnyConverter().toJson,
+      ),
     };
+
+Json? _$JsonConverterToJson<Json, Value>(
+  Value? value,
+  Json? Function(Value value) toJson,
+) => value == null ? null : toJson(value);
 
 PrinterMeta _$PrinterMetaFromJson(Map<String, dynamic> json) => PrinterMeta(
   port: json['port'] as String? ?? '',
@@ -84,16 +103,18 @@ Map<String, dynamic> _$PrinterMetaToJson(PrinterMeta instance) =>
     <String, dynamic>{
       'port': instance.port,
       'driver': instance.driver,
-      'work_online': const BoolFromAnyConverter().toJson(
-        instance.workOnline ?? false,
+      'work_online': _$JsonConverterToJson<Object?, bool>(
+        instance.workOnline,
+        const BoolFromAnyConverter().toJson,
       ),
-      'work_offline': const BoolFromAnyConverter().toJson(
-        instance.workOffline ?? false,
+      'work_offline': _$JsonConverterToJson<Object?, bool>(
+        instance.workOffline,
+        const BoolFromAnyConverter().toJson,
       ),
     };
 
 AgentInfo _$AgentInfoFromJson(Map<String, dynamic> json) => AgentInfo(
-  id: json['id'] as String? ?? '',
+  id: json['id'] as String,
   name: json['name'] as String? ?? '',
   userId: json['user_id'] as String?,
   hostname: json['hostname'] as String? ?? '',
@@ -108,11 +129,11 @@ AgentInfo _$AgentInfoFromJson(Map<String, dynamic> json) => AgentInfo(
       [],
   defaultPrinter: json['default_printer'] as String?,
   status: json['status'] as String? ?? '',
-  lastSeen: json['last_seen'] as int?,
-  jobsToday: json['jobs_today'] as int?,
-  createdAt: json['created_at'] as int?,
-  online: json['online'] as bool? ?? false,
-  detectedBy: json['detected_by'] as String? ?? '',
+  lastSeen: (json['last_seen'] as num?)?.toInt(),
+  jobsToday: (json['jobs_today'] as num?)?.toInt(),
+  createdAt: (json['created_at'] as num?)?.toInt(),
+  online: json['online'] as bool,
+  detectedBy: json['detectedBy'] as String? ?? '',
 );
 
 Map<String, dynamic> _$AgentInfoToJson(AgentInfo instance) => <String, dynamic>{
@@ -131,5 +152,5 @@ Map<String, dynamic> _$AgentInfoToJson(AgentInfo instance) => <String, dynamic>{
   'jobs_today': instance.jobsToday,
   'created_at': instance.createdAt,
   'online': instance.online,
-  'detected_by': instance.detectedBy,
+  'detectedBy': instance.detectedBy,
 };

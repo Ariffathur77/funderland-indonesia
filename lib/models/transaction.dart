@@ -1,4 +1,6 @@
 // lib/models/transaction.dart
+import 'dart:convert';
+
 import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:intl/intl.dart';
 
@@ -56,6 +58,10 @@ class Transaction {
   // ===== optional addon totals from API (if any) =====
   final int? addOnsTotalFromApi;
 
+  // ===== optional add-ons JSON string from API (if any) =====
+  // API returns: add_ons: "[{\"name\": \"Gelang\", \"qty\": 2, \"price\": 1, \"total\": 2}]"
+  final String? addOnsJson;
+
   // ===== new fields from /transactions/paid API =====
   final int? qty;
   final int? companionQty;
@@ -89,6 +95,7 @@ class Transaction {
     this.eventLocationName,
     this.eventLocationAddress,
     this.addOnsTotalFromApi,
+    this.addOnsJson,
     this.qty,
     this.companionQty,
     this.usedQty,
@@ -171,16 +178,15 @@ class Transaction {
     if (details.isNotEmpty) {
       int total = 0;
       for (final item in details) {
-        final lineTotal = item.total ?? 0;
+        final lineTotal = item.total;
         if (lineTotal > 0) {
           total += lineTotal;
           continue;
         }
 
         int? linePrice = item.priceAtTransaction;
-        linePrice ??= item.saleEvent?.price;
 
-        if (linePrice != null && linePrice > 0) {
+        if (linePrice > 0) {
           final qty = item.qty > 0 ? item.qty : 1;
           final companionQty = item.companionQty;
 
@@ -213,6 +219,36 @@ class Transaction {
 
     final n = parseInt(v);
     if (n != null && n >= 0) return n;
+    return null;
+  }
+
+  /// ✅ parse add-ons JSON string if backend sends it
+  /// API returns: add_ons: "[{\"name\": \"Gelang\", \"qty\": 2, \"price\": 1, \"total\": 2}]"
+  static String? _parseAddOnsJson(Map<String, dynamic> json) {
+    // Try various possible keys for add-ons JSON string
+    final v = json['add_ons'] ?? json['addOns'] ?? json['addons'];
+
+    if (v == null) return null;
+
+    // If it's already a string, return it
+    if (v is String) {
+      final trimmed = v.trim();
+      // Only return if it looks like a JSON array
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        return trimmed;
+      }
+      return null;
+    }
+
+    // If it's a list, convert to JSON string
+    if (v is List) {
+      try {
+        return jsonEncode(v);
+      } catch (_) {
+        return null;
+      }
+    }
+
     return null;
   }
 
@@ -484,6 +520,7 @@ class Transaction {
           json['alamat_lokasi']?.toString() ??
           json['alamatLokasi']?.toString(),
       addOnsTotalFromApi: _parseAddOnsTotalFromApi(json),
+      addOnsJson: _parseAddOnsJson(json),
       qty: parseInt(json['qty'] ?? json['Qty']),
       companionQty: parseInt(json['companion_qty'] ?? json['companionQty']),
       usedQty: parseInt(json['used_qty'] ?? json['usedQty']),
@@ -516,38 +553,25 @@ class Transaction {
     if (_isGoodText(b)) return b;
 
     for (final detail in details) {
-      final dn = (detail.saleEvent?.name ?? '').trim();
+      final dn = (detail.saleEvent.name).trim();
       if (_isGoodText(dn) && dn != 'Unknown Event') return dn;
     }
     return '-';
   }
 
   String get lokasiName {
-    // DEBUG: Log the location name resolution
-    print('🔍 MODEL DEBUG - lokasiName getter called for ID: $id');
-    print('🔍 MODEL DEBUG - eventLocationName: $eventLocationName');
-    print('🔍 MODEL DEBUG - saleEvent: ${saleEvent?.name}');
-    print(
-      '🔍 MODEL DEBUG - saleEvent?.displayLocationName: ${saleEvent?.displayLocationName}',
-    );
-    print('🔍 MODEL DEBUG - locationName: $locationName');
-
     final a = (eventLocationName ?? '').trim();
     if (_isGoodText(a)) {
-      print('🔍 MODEL DEBUG - Using eventLocationName: $a');
       return a;
     }
 
     final seLoc = (saleEvent?.displayLocationName ?? '').trim();
     if (_isGoodText(seLoc)) {
-      print('🔍 MODEL DEBUG - Using saleEvent.displayLocationName: $seLoc');
       return seLoc;
     }
 
     final old = (locationName ?? '').trim();
-    final result = _isGoodText(old) ? old : '-';
-    print('🔍 MODEL DEBUG - Using locationName (final): $result');
-    return result;
+    return _isGoodText(old) ? old : '-';
   }
 
   String get alamatLokasi {
@@ -624,17 +648,7 @@ class Transaction {
           continue;
         }
 
-        final price =
-            d.priceAtTransaction ??
-            d.saleEvent?.price ??
-            _toInt0(
-              _safeRead(d, const [
-                'price',
-                'unitPrice',
-                'price_at_transaction',
-                'priceAtTransaction',
-              ]),
-            );
+        final price = d.priceAtTransaction;
 
         final qty = _toInt0(_safeRead(d, const ['qty', 'quantity'])) > 0
             ? _toInt0(_safeRead(d, const ['qty', 'quantity']))
@@ -911,9 +925,4 @@ DateTime toWib(DateTime dt) {
 /// dari object detail tanpa tau bentuk modelnya.
 /// Kalau model detail kamu TIDAK punya ini, tetap aman.
 /// ---------------------------------------------------------
-extension _JsonLikeAccessor on Object {
-  dynamic __jsonLikeValue(String key) {
-    // default null; model yang punya method ini bisa override
-    return null;
-  }
-}
+extension _JsonLikeAccessor on Object {}

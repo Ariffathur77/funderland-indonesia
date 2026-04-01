@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/services/ticketPrintAPI.dart';
@@ -90,7 +89,7 @@ class AppBootstrap extends StatelessWidget {
   Dio _buildApiDio({required String baseUrl}) {
     final d = Dio(
       BaseOptions(
-        baseUrl: baseUrl, // https://itmsmartsafety.biz.id/api/v1
+        baseUrl: baseUrl,
         connectTimeout: const Duration(seconds: 20),
         receiveTimeout: const Duration(seconds: 20),
         sendTimeout: const Duration(seconds: 20),
@@ -388,23 +387,6 @@ class _AppSplashScreenState extends State<AppSplashScreen>
 
   bool _isCustomerLoggedIn(CustomerAuthState s) =>
       s is CustomerAuthAuthenticated || s is CustomerAuthWarm;
-
-  Future<void> _precacheLandingImages() async {
-    final urls = <String>[
-      Gambar.logo,
-      Gambar.bg,
-      Gambar.bg2,
-      Gambar.tz8,
-      Gambar.dinoland,
-      Gambar.peta,
-    ];
-
-    for (final u in urls) {
-      try {
-        await precacheImage(CachedNetworkImageProvider(u), context);
-      } catch (_) {}
-    }
-  }
 
   Future<void> _bootstrap() async {
     if (!mounted) return;

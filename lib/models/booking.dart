@@ -143,7 +143,7 @@ class BookingData extends Equatable {
     return <String, dynamic>{
       'event_id': eventId,
       'booking_date': bookingDate.toIso8601String(),
-      'phone_number': pn,
+      if (pn.isNotEmpty) 'phone_number': pn,
       if (pn.isNotEmpty) 'customer_phone': pn,
       if (cn.isNotEmpty) 'customer_name': cn,
       'ticket_quantity': ticketQuantity,

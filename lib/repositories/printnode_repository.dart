@@ -37,7 +37,6 @@ class PrintnodeRepository {
   // ================= AGENTS =================
   /// Expect backend: { "ok": true, "agents": [ ... ] }
   Future<List<AgentItem>> fetchAgents() async {
-    // ✅ kalau kamu sudah pakai blueprint /api/v1/printnode, cukup ini saja
     final res = await dio.get('/printnode/agents', options: _opt);
 
     final status = res.statusCode ?? 0;

@@ -7,7 +7,6 @@ import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 class HoverMenu extends StatelessWidget {
   final String selectedMenu;
   final ValueChanged<String> onMenuSelected;
-  // userRole tidak wajib, bisa dari AuthBloc
   final String? userRole;
 
   const HoverMenu({
@@ -17,12 +16,10 @@ class HoverMenu extends StatelessWidget {
     this.userRole,
   });
 
-  // Ambil role dari AuthBloc atau dari parameter
   String _getRole(BuildContext context) {
     final fromParam = (userRole ?? '').trim();
     if (fromParam.isNotEmpty) return fromParam.toLowerCase();
 
-    // Coba dari AuthBloc
     final authState = context.read<AuthBloc>().state;
     if (authState is AuthAuthenticated) {
       return (authState.user.role.name).trim().toLowerCase();
@@ -38,13 +35,17 @@ class HoverMenu extends StatelessWidget {
       _getRole(context).contains('super') &&
       _getRole(context).contains('admin');
 
+  bool _isAdmin(BuildContext context) {
+    final role = _getRole(context);
+    return role.contains('admin') && !role.contains('super');
+  }
+
   AuthAuthenticated? _auth(BuildContext context) {
     final st = context.read<AuthBloc>().state;
     return st is AuthAuthenticated ? st : null;
   }
 
   bool _can(BuildContext context, String perm) {
-    // Superadmin boleh semua
     if (_isSuperAdmin(context)) return true;
 
     final auth = _auth(context);
@@ -57,6 +58,7 @@ class HoverMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final isKasir = _isKasir(context);
     final isSuperAdmin = _isSuperAdmin(context);
+    final isAdmin = _isAdmin(context);
 
     // ✅ KASIR: hanya TRANSAKSI + LAPORAN + PENGATURAN + Ganti Password + Term & Condition
     if (isKasir) {
@@ -86,7 +88,6 @@ class HoverMenu extends StatelessWidget {
               onSelected: onMenuSelected,
             ),
             const SizedBox(width: 12),
-            // ✅ Pengaturan dimatikan
             _HoverMenuItem(
               title: "Pengaturan",
               icon: Icons.settings,
@@ -116,6 +117,28 @@ class HoverMenu extends StatelessWidget {
       );
     }
 
+    // ✅ Bangun submenu Pengguna berdasarkan role
+    // - SuperAdmin: Level Akses + Hak Akses
+    // - Admin: Hak Akses saja (tidak boleh kelola Level/Role)
+    // - Role lain dengan permission: sesuai permission
+    List<String> penggunaSubmenu = [];
+
+    if (isSuperAdmin) {
+      // SuperAdmin: semua submenu Pengguna
+      penggunaSubmenu = ["Level Akses", "Hak Akses"];
+    } else if (isAdmin) {
+      // Admin: hanya Hak Akses
+      penggunaSubmenu = ["Hak Akses"];
+    } else {
+      // Role lain: cek permission
+      if (_can(context, 'role:manage')) {
+        penggunaSubmenu.add("Level Akses");
+      }
+      if (_can(context, 'user:manage')) {
+        penggunaSubmenu.add("Hak Akses");
+      }
+    }
+
     // ✅ daftar menu non-kasir
     final List<Map<String, dynamic>> menus = [
       {"title": "Dashboard", "icon": Icons.home},
@@ -140,28 +163,16 @@ class HoverMenu extends StatelessWidget {
         ],
       },
 
-      // ✅ PENGGUNA hanya muncul jika punya permission
-      ...() {
-        final submenu = <String>[];
+      // ✅ Pengguna muncul untuk SuperAdmin, Admin, atau yang punya permission
+      if (penggunaSubmenu.isNotEmpty)
+        {"title": "Pengguna", "icon": Icons.people, "submenu": penggunaSubmenu},
 
-        if (isSuperAdmin || _can(context, 'role:manage')) {
-          submenu.add("Level Akses");
-        }
-        if (isSuperAdmin || _can(context, 'user:manage')) {
-          submenu.add("Hak Akses");
-        }
+      // ✅ Device hanya untuk Super Admin
+      if (isSuperAdmin) {"title": "Device", "icon": Icons.devices_other},
 
-        if (submenu.isEmpty) return <Map<String, dynamic>>[];
-
-        return [
-          {"title": "Pengguna", "icon": Icons.people, "submenu": submenu},
-        ];
-      }(),
-
-      {"title": "Device", "icon": Icons.devices_other},
-
-      // ✅ khusus Super Admin
-      if (isSuperAdmin) {"title": "WhatsApp Login", "icon": Icons.qr_code_2},
+      // ✅ WhatsApp Login khusus Super Admin dan Admin
+      if (isSuperAdmin || isAdmin)
+        {"title": "WhatsApp Login", "icon": Icons.qr_code_2},
 
       {"title": "Pengaturan", "icon": Icons.settings, "enabled": true},
       {"title": "Ganti password", "icon": Icons.lock_rounded},
@@ -242,7 +253,6 @@ class _HoverMenuItemState extends State<_HoverMenuItem> {
         ? widget.submenu!.contains(widget.selectedMenu)
         : widget.selectedMenu == widget.title;
 
-    // Disabled state - grey color
     final bool isDisabled = !widget.enabled;
     final Color disabledColor = Colors.grey.shade400;
     final Color activeColor = isDisabled

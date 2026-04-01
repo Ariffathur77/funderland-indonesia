@@ -41,8 +41,6 @@ class TicketPrintApi {
   // ==========================================================
   // PRINT BOOKING
   // ==========================================================
-
-  /// 🔹 sesuai backend: /api/v1/bookings/<order_id>/print
   Future<void> printBookingByOrderId({
     required String orderId,
     required String deviceId,

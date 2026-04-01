@@ -86,14 +86,6 @@ bool _canUseCash(AuthState authState) {
       role.contains('super');
 }
 
-bool _isCustomer(AuthState authState) {
-  if (authState is! AuthAuthenticated) return false;
-  final roleLower = authState.user.role.name.toLowerCase().trim();
-  return roleLower == 'customer' ||
-      roleLower.contains('customer') ||
-      roleLower == 'pelanggan';
-}
-
 class PenjualanTiketContent extends StatefulWidget {
   const PenjualanTiketContent({super.key});
 
@@ -156,7 +148,7 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
 
     // kalau backend kirim path saja
     if (u.startsWith('/uploads/')) {
-      u = 'https://itmsmartsafety.biz.id$u';
+      u = 'https://funderlandindonesia.com$u';
     }
 
     return u;
@@ -873,12 +865,6 @@ class _EventSaleCardState extends State<_EventSaleCard> {
     }
 
     return base;
-  }
-
-  /// Calculate effective price - uses selected date to determine weekday/weekend
-  /// ✅ Sekarang pakai promo = harga pengganti (bukan diskon)
-  int _effectivePrice(EventManagement e) {
-    return _regularEffectivePrice(e, _selectedDate);
   }
 
   String _getDisplayPrice(EventManagement event) {

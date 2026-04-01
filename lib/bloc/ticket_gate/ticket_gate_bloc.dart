@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/ticket_response.dart';
 import 'package:funderland_indonesia/repositories/ticket_repository.dart';
@@ -12,12 +11,10 @@ part 'ticket_gate_state.dart';
 /// Bloc for handling ticket gate/scanning operations
 class TicketGateBloc extends Bloc<TicketGateEvent, TicketGateState> {
   final TicketRepository _ticketRepository;
-  final ApiClient _apiClient;
 
   TicketGateBloc({
     required ApiClient apiClient,
-  })  : _apiClient = apiClient,
-        _ticketRepository = TicketRepository(apiClient: apiClient),
+  })  : _ticketRepository = TicketRepository(apiClient: apiClient),
         super(TicketGateInitial()) {
     on<ScanTicket>(_onScanTicket);
     on<CheckTicketStatus>(_onCheckTicketStatus);

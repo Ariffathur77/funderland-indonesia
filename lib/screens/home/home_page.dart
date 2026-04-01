@@ -90,9 +90,29 @@ class _HomePageState extends State<HomePage> {
         roleLower == 'super-admin';
   }
 
+  bool _isAdmin(User user) {
+    final roleLower = user.role.name.toLowerCase().trim();
+    return (roleLower == 'admin' || roleLower == 'administrator') &&
+        !roleLower.contains('super');
+  }
+
   bool _canAccessMenu(User user, String menu) {
     // Superadmin boleh semua
     if (_isSuperAdmin(user)) return true;
+
+    // ✅ Admin boleh akses menu Pengguna (Hak Akses saja, bukan Level Akses)
+    if (_isAdmin(user)) {
+      switch (menu) {
+        case 'Level Akses':
+          return false; // Admin tidak boleh kelola level/role
+        case 'Hak Akses':
+          return true; // Admin boleh kelola user
+        case 'WhatsApp Login':
+          return true;
+        default:
+          return true;
+      }
+    }
 
     switch (menu) {
       case 'Level Akses':
@@ -100,7 +120,6 @@ class _HomePageState extends State<HomePage> {
       case 'Hak Akses':
         return user.hasPermission('user:manage');
       case 'WhatsApp Login':
-        // ini memang khusus superadmin
         return false;
       default:
         return true;
@@ -180,7 +199,6 @@ class _HomePageState extends State<HomePage> {
             if (_canAccessMenu(u, 'Level Akses')) {
               return const LevelAksesContent();
             }
-            // Jangan tampilkan "akses ditolak"
             return const SizedBox.shrink();
           }
           return const SizedBox.shrink();
@@ -224,6 +242,9 @@ class _HomePageState extends State<HomePage> {
         roleLower == 'super admin' ||
         roleLower == 'superadmin' ||
         roleLower == 'super-admin';
+    final bool isAdmin =
+        (roleLower == 'admin' || roleLower == 'administrator') &&
+        !roleLower.contains('super');
 
     // helper biar rapi
     bool can(String perm) => isSuperAdmin || user.hasPermission(perm);
@@ -301,13 +322,11 @@ class _HomePageState extends State<HomePage> {
                   selected: selectedMenu == 'Ganti password',
                   onTap: () => _onMenuSelected('Ganti password'),
                 ),
-                // ✅ Term & Condition sebagai menu utama di sidebar kasir
                 TermTile(
                   isSelected: selectedMenu == "Term & Condition",
                   onTap: () => _onMenuSelected("Term & Condition"),
                 ),
               ] else ...[
-                // ===== sekarang Super Admin selalu tampil semua =====
                 if (can('dashboard:view'))
                   DashboardTile(
                     isSelected: selectedMenu == "Dashboard",
@@ -337,7 +356,10 @@ class _HomePageState extends State<HomePage> {
                     onSelect: (menu) => _onMenuSelected(menu),
                   ),
 
+                // ✅ Admin dan SuperAdmin tampilkan menu Pengguna
+                // Admin hanya bisa akses Hak Akses (bukan Level Akses)
                 if (isSuperAdmin ||
+                    isAdmin ||
                     user.hasPermission('user:manage') ||
                     user.hasPermission('role:manage'))
                   PenggunaTile(
@@ -345,14 +367,14 @@ class _HomePageState extends State<HomePage> {
                     onSelect: (menu) => _onMenuSelected(menu),
                   ),
 
-                if (can('device:manage'))
+                if (isSuperAdmin && can('device:manage'))
                   DeviceTile(
                     isSelected: selectedMenu == "Device",
                     onTap: () => _onMenuSelected("Device"),
                   ),
 
-                // WhatsApp khusus Super Admin (samain logic nya)
-                if (isSuperAdmin)
+                // WhatsApp khusus Super Admin dan Admin
+                if (isSuperAdmin || isAdmin)
                   ListTile(
                     leading: const Icon(Icons.qr_code_2),
                     title: const Text('WhatsApp Login'),
@@ -363,7 +385,6 @@ class _HomePageState extends State<HomePage> {
 
               const Divider(height: 24, thickness: 1),
 
-              // Ganti Password hanya untuk non-kasir
               if (!isKasir)
                 ListTile(
                   leading: const Icon(Icons.lock_outline),
@@ -372,7 +393,6 @@ class _HomePageState extends State<HomePage> {
                   onTap: () => _onMenuSelected('Ganti password'),
                 ),
 
-              // Term & Condition hanya untuk non-kasir
               if (!isKasir)
                 TermTile(
                   isSelected: selectedMenu == "Term & Condition",
@@ -395,6 +415,10 @@ class _HomePageState extends State<HomePage> {
         roleLower == 'kasir' ||
         roleLower.contains('kasir') ||
         roleLower == 'cashier';
+    final bool isSuperAdmin =
+        roleLower == 'super admin' ||
+        roleLower == 'superadmin' ||
+        roleLower == 'super-admin';
     if (isKasir) return "Penjualan Tiket";
     if (user.hasPermission('dashboard:view')) return "Dashboard";
     if (user.hasPermission('report:view')) return "Laporan Penjualan";
@@ -407,7 +431,7 @@ class _HomePageState extends State<HomePage> {
       return "Management Event";
     if (user.hasPermission('user:manage') || user.hasPermission('role:manage'))
       return "Hak Akses";
-    if (user.hasPermission('device:manage')) return "Device";
+    if (isSuperAdmin && user.hasPermission('device:manage')) return "Device";
     return "Dashboard";
   }
 
@@ -477,7 +501,6 @@ class _HomePageState extends State<HomePage> {
 
             return Row(
               children: [
-                // ✅ bikin logo fleksibel supaya tidak maksa lebar
                 Flexible(
                   child: Align(
                     alignment: Alignment.centerLeft,
@@ -511,7 +534,6 @@ class _HomePageState extends State<HomePage> {
           },
         ),
 
-        // ✅ HoverMenu wajib lewat _onMenuSelected
         actions: isDesktopWide
             ? [
                 Flexible(

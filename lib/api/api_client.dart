@@ -22,9 +22,8 @@ class ApiClient {
   final Duration timeout = const Duration(seconds: 30);
 
   // Base URL
-  final String baseUrl = "https://itmsmartsafety.biz.id/api/v1";
-  final String printnodeMiniBase =
-      "https://itmsmartsafety.biz.id/printnode-mini";
+  final String baseUrl = "https://funderlandindonesia.com/api/v1";
+  final String printnodeMiniBase = "https://print.funderlandindonesia.com";
 
   // ===========================
   // STORAGE KEYS
@@ -44,14 +43,6 @@ class ApiClient {
   // ===========================
   bool _isRefreshing = false;
   Completer<bool>? _refreshCompleter;
-
-  String _mask(String? s) {
-    if (s == null) return 'null';
-    final t = s.trim();
-    if (t.isEmpty) return '(empty)';
-    if (t.length <= 12) return t;
-    return '${t.substring(0, 12)}...(${t.length})';
-  }
 
   // ======================================================
   // ✅ PUBLIC HELPER: multipart bytes (dipakai repository)
@@ -670,7 +661,7 @@ class ApiClient {
         refreshToken: newRefresh.isNotEmpty ? newRefresh : null,
       );
 
-      final saved = await _getToken(useCustomerToken: useCustomerToken);
+      await _getToken(useCustomerToken: useCustomerToken);
 
       _refreshCompleter!.complete(true);
       return true;
@@ -1328,12 +1319,6 @@ class ApiClient {
     return (res is Map<String, dynamic>) ? res : <String, dynamic>{'raw': res};
   }
 
-  // ===========================
-  // Midtrans Webhook Notification (called by Midtrans server)
-  // Configure this URL in Midtrans Dashboard:
-  // Settings → Webhooks → Add URL:
-  // https://itmsmartsafety.biz.id/api/v1/bookings/payment/notification
-  // ===========================
   Future<Map<String, dynamic>> midtransWebhookNotification({
     required String orderId,
     required String transactionStatus,
@@ -1388,12 +1373,6 @@ class ApiClient {
         : <String, dynamic>{'raw': decoded};
   }
 
-  // ===========================
-  // Ticket Gate / Scanning
-  // ===========================
-
-  /// ✅ CEK STATUS TIKET (GET - tidak update status)
-  /// Endpoint: /api/v1/ticket?key=XXX&code=YYY&gate=ZZZ
   Future<Map<String, dynamic>> checkTicketStatus({
     required String key,
     required String code,
@@ -1424,9 +1403,6 @@ class ApiClient {
         : <String, dynamic>{'raw': decoded};
   }
 
-  /// ✅ PAKAI/GUNAKAN TIKET (POST - update status + trigger WhatsApp)
-  /// Endpoint: /api/v1/ticket
-  /// Body: { "key": "XXX", "code": "YYY", "gate": "ZZZ" }
   Future<Map<String, dynamic>> useTicket({
     required String key,
     required String code,
@@ -1443,9 +1419,6 @@ class ApiClient {
     return (res is Map<String, dynamic>) ? res : <String, dynamic>{'raw': res};
   }
 
-  /// ✅ KIRIM NOTIFIKASI TIKET EXPIRED
-  /// Endpoint: /api/v1/tickets/notify-expired
-  /// Kirim notifikasi ke semua tiket yang sudah expired (bisa via cron)
   Future<Map<String, dynamic>> notifyExpiredTickets() async {
     const endpoint = '/tickets/notify-expired';
 
@@ -1502,6 +1475,92 @@ class ApiClient {
           endpoint: endpoint,
         );
       },
+    );
+  }
+
+  // ===========================
+  // DOWNLOAD WITH PROGRESS (for large files)
+  // ===========================
+  /// Download file with progress tracking
+  /// [onProgress] callback: (receivedBytes, totalBytes, speedInBytesPerSecond)
+  Future<Uint8List> downloadWithProgress(
+    String endpoint, {
+    Map<String, dynamic>? queryParameters,
+    bool useCustomerToken = false,
+    void Function(int received, int total, double speedBytesPerSec)? onProgress,
+  }) async {
+    final resolvedUseCustomer = await _resolveUseCustomerToken(
+      endpoint: endpoint,
+      requestedUseCustomer: useCustomerToken,
+    );
+
+    final ep = _normalizeEndpoint(endpoint);
+    Uri url = Uri.parse('$baseUrl$ep');
+    if (queryParameters != null && queryParameters.isNotEmpty) {
+      url = url.replace(
+        queryParameters: queryParameters.map(
+          (k, v) => MapEntry(k, v.toString()),
+        ),
+      );
+    }
+
+    final headers = await _getHeaders(
+      endpoint: ep,
+      useCustomerToken: resolvedUseCustomer,
+    );
+    headers['Accept'] =
+        'application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, */*';
+
+    // Use Dio for progress tracking
+    final dioClient = dio.Dio(
+      dio.BaseOptions(
+        headers: headers,
+        connectTimeout: timeout,
+        receiveTimeout: const Duration(
+          minutes: 10,
+        ), // Longer timeout for large files
+      ),
+    );
+
+    final stopwatch = Stopwatch()..start();
+    int lastElapsed = 0;
+    int lastReceived = 0;
+
+    final response = await dioClient.get<List<int>>(
+      url.toString(),
+      options: dio.Options(responseType: dio.ResponseType.bytes),
+      onReceiveProgress: (received, total) {
+        if (onProgress != null && total > 0) {
+          final elapsed = stopwatch.elapsedMilliseconds;
+
+          // Calculate speed (bytes per second)
+          double speed = 0;
+          if (elapsed > 0 && received > lastReceived) {
+            // Use average speed over the last interval
+            final timeDiff = elapsed - lastElapsed;
+            if (timeDiff > 0) {
+              final bytesDiff = received - lastReceived;
+              speed = (bytesDiff / timeDiff) * 1000; // bytes per second
+            }
+          }
+
+          lastElapsed = elapsed;
+          lastReceived = received;
+
+          onProgress(received, total, speed);
+        }
+      },
+    );
+
+    stopwatch.stop();
+
+    if (response.statusCode == 200 && response.data != null) {
+      return Uint8List.fromList(response.data!);
+    }
+
+    throw ApiException(
+      message: 'Download failed with status ${response.statusCode}',
+      statusCode: response.statusCode,
     );
   }
 }

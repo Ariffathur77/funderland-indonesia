@@ -11,7 +11,7 @@ class PrintingDioFactory {
 
     final dio = Dio(
       BaseOptions(
-        baseUrl: 'https://itmsmartsafety.biz.id', // ✅ penting!
+        baseUrl: 'https://funderlandindonesia.com', // ✅ penting!
         connectTimeout: const Duration(seconds: 20),
         receiveTimeout: const Duration(seconds: 30),
         // sendTimeout causes error on Web for GET requests without body

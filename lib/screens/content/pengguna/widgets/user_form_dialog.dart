@@ -1,12 +1,3 @@
-// lib/screens/content/user_management/widgets/user_form_dialog.dart
-// FULL CODE — UserFormDialog (Enter = Submit / Simpan)
-// FIX:
-// - Lokasi hanya untuk role kasir/cashier
-// - Role non-kasir (superadmin/admin/dll) => locationIds selalu null (full access by role)
-// - UI lokasi disembunyikan/dikunci untuk non-kasir
-// - ENTER / NUMPAD ENTER tetap submit
-// - Support ActionLoading/ActionFailure dari bloc baru
-
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -19,6 +10,9 @@ import 'package:funderland_indonesia/bloc/user_management/user_management_state.
 
 import 'package:funderland_indonesia/bloc/roles/role_management_bloc.dart';
 import 'package:funderland_indonesia/bloc/roles/role_management_state.dart';
+
+import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
+import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 
 import 'package:funderland_indonesia/bloc/event_location/event_location_bloc.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
@@ -55,15 +49,47 @@ class _UserFormDialogState extends State<UserFormDialog> {
   // Lokasi (untuk kasir saja)
   _LocationMode _locationMode = _LocationMode.all;
   final List<int> _selectedLocationIds = <int>[];
+
   List<dynamic> _cachedLocations = const [];
 
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   late final bool _isEditing;
 
+  // ✅ Deteksi role login user (untuk filter dropdown role)
+  bool _loginUserIsSuperAdmin = false;
+  bool _loginUserIsAdmin = false;
+
   // ------------------------------------------------------------
   // Helpers
   // ------------------------------------------------------------
+
+  /// Cek apakah role name termasuk SuperAdmin
+  bool _isSuperAdminRole(String roleName) {
+    final name = roleName.toLowerCase().trim();
+    return name == 'super admin' ||
+        name == 'superadmin' ||
+        name == 'super-admin';
+  }
+
+  /// Cek apakah role name termasuk Admin (bukan SuperAdmin)
+  bool _isAdminRole(String roleName) {
+    final name = roleName.toLowerCase().trim();
+    return (name == 'admin' || name == 'administrator') &&
+        !name.contains('super');
+  }
+
+  /// Role yang TIDAK boleh dipilih oleh Admin saat tambah/edit user:
+  /// Admin hanya boleh buat user dengan role kasir atau customer.
+  bool _isRoleAllowedForAdmin(String roleName) {
+    final name = roleName.toLowerCase().trim();
+    return name == 'kasir' ||
+        name == 'cashier' ||
+        name.contains('kasir') ||
+        name.contains('cashier') ||
+        name == 'customer' ||
+        name.contains('customer');
+  }
 
   dynamic _findRoleById(RoleManagementLoaded roleState, int? roleId) {
     if (roleId == null) return null;
@@ -133,33 +159,43 @@ class _UserFormDialogState extends State<UserFormDialog> {
     super.initState();
     _isEditing = widget.user != null;
 
-    context.read<EventLocationBloc>().add(FetchLocations());
+    // ✅ Deteksi role login user dari AuthBloc
+    final authState = context.read<AuthBloc>().state;
+    if (authState is AuthAuthenticated) {
+      final loginRoleName = authState.user.role.name;
+      _loginUserIsSuperAdmin = _isSuperAdminRole(loginRoleName);
+      _loginUserIsAdmin = _isAdminRole(loginRoleName);
+    }
+
+    // Ambil cache lokasi dari bloc
+    final locationState = context.read<EventLocationBloc>().state;
+    if (locationState is LocationLoaded) {
+      _cachedLocations = locationState.locations;
+    } else {
+      context.read<EventLocationBloc>().add(FetchLocations());
+    }
 
     if (_isEditing && widget.user != null) {
       final u = widget.user!;
 
       _nameController.text = u.name;
       _usernameController.text = u.username;
-
-      _emailController.text = (u.email ?? '').toString();
-      _phoneController.text = (u.phone ?? '').toString();
+      _emailController.text = (u.email).toString();
+      _phoneController.text = (u.phone).toString();
 
       _selectedRoleId = u.role.id;
 
-      // preload lokasi user (kalau user punya lokasi)
       _selectedLocationIds.clear();
       final accessibleLocs = u.accessibleLocations;
+
       if (accessibleLocs != null && accessibleLocs.isNotEmpty) {
         _selectedLocationIds.addAll(accessibleLocs.map((e) => e.id));
         _locationMode = _LocationMode.specific;
-      } else if (u.locationId != null) {
-        _selectedLocationIds.add(u.locationId!);
-        _locationMode = _LocationMode.specific;
       } else {
-        _locationMode = _LocationMode.none;
+        _locationMode = _LocationMode.all;
       }
     } else {
-      _locationMode = _LocationMode.all; // create default
+      _locationMode = _LocationMode.all;
     }
   }
 
@@ -191,7 +227,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
       return;
     }
 
-    // ✅ kalau role kasir: validasi lokasi
     if (isKasirRole) {
       if (_locationMode == _LocationMode.specific &&
           _selectedLocationIds.isEmpty) {
@@ -202,22 +237,24 @@ class _UserFormDialogState extends State<UserFormDialog> {
       }
     }
 
-    // ✅ build locationIds payload
-    // IMPORTANT: backend kamu hanya menerima locationIds untuk kasir.
-    // Non-kasir => selalu null (akses full by role)
     List<int>? locationIds;
+
     if (!isKasirRole) {
       locationIds = null;
     } else {
-      if (_locationMode == _LocationMode.none) {
-        locationIds = null;
-      } else if (_locationMode == _LocationMode.all) {
-        final allIds = _cachedLocations
-            .map((l) => (l as dynamic).id as int)
-            .toList(growable: false);
-        locationIds = allIds.isNotEmpty ? allIds : null;
-      } else {
-        locationIds = List<int>.from(_selectedLocationIds);
+      switch (_locationMode) {
+        case _LocationMode.none:
+          locationIds = null;
+          break;
+        case _LocationMode.all:
+          final allIds = _cachedLocations
+              .map((l) => (l as dynamic).id as int)
+              .toList(growable: false);
+          locationIds = allIds.isNotEmpty ? allIds : null;
+          break;
+        case _LocationMode.specific:
+          locationIds = List<int>.from(_selectedLocationIds);
+          break;
       }
     }
 
@@ -333,6 +370,40 @@ class _UserFormDialogState extends State<UserFormDialog> {
                         : 'Isi data user baru. Password wajib untuk user baru.',
                     style: subtitleStyle,
                   ),
+                  // ✅ Info pembatasan role untuk Admin
+                  if (_loginUserIsAdmin && !_loginUserIsSuperAdmin) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 14,
+                            color: Colors.orange.shade700,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Sebagai Admin, Anda hanya dapat membuat user dengan role Kasir atau Customer.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.orange.shade800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -351,11 +422,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                     child: Actions(
                       actions: <Type, Action<Intent>>{
                         _SubmitIntent: CallbackAction<_SubmitIntent>(
-                          onInvoke: (intent) {
-                            // roleState belum tentu loaded di sini, submit via tombol akan aman.
-                            // Enter submit: kita akan hitung role kasir di bawah via RoleManagementBloc.
-                            return null;
-                          },
+                          onInvoke: (intent) => null,
                         ),
                       },
                       child: Form(
@@ -420,10 +487,10 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                     value: _obscurePassword,
                                     onTap: isLoading
                                         ? () {}
-                                        : () => setState(() {
-                                            _obscurePassword =
-                                                !_obscurePassword;
-                                          }),
+                                        : () => setState(
+                                            () => _obscurePassword =
+                                                !_obscurePassword,
+                                          ),
                                   ),
                                 ),
                                 validator: (v) => (v == null || v.isEmpty)
@@ -442,15 +509,16 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                         value: _obscureConfirmPassword,
                                         onTap: isLoading
                                             ? () {}
-                                            : () => setState(() {
-                                                _obscureConfirmPassword =
-                                                    !_obscureConfirmPassword;
-                                              }),
+                                            : () => setState(
+                                                () => _obscureConfirmPassword =
+                                                    !_obscureConfirmPassword,
+                                              ),
                                       ),
                                     ),
                                 validator: (v) {
-                                  if (v == null || v.isEmpty)
+                                  if (v == null || v.isEmpty) {
                                     return 'Wajib diisi';
+                                  }
                                   if (v != _passwordController.text) {
                                     return 'Password tidak cocok';
                                   }
@@ -463,7 +531,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
 
                             SizedBox(height: isMobileSmall ? 12 : 16),
 
-                            // ROLE + LOCATION depends on role state
+                            // ROLE + LOCATION tergantung role state
                             BlocBuilder<
                               RoleManagementBloc,
                               RoleManagementState
@@ -478,13 +546,51 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                   );
                                 }
 
+                                // ✅ Filter role berdasarkan siapa yang login:
+                                // - SuperAdmin → semua role tampil
+                                // - Admin      → hanya Kasir & Customer
+                                // - Lainnya    → semua (fallback aman)
+                                final filteredRoles = roleState.roles.where((
+                                  role,
+                                ) {
+                                  final roleName =
+                                      (role as dynamic).name?.toString() ?? '';
+                                  if (_loginUserIsSuperAdmin) {
+                                    // SuperAdmin: tampilkan semua role
+                                    return true;
+                                  } else if (_loginUserIsAdmin) {
+                                    // Admin: hanya Kasir & Customer
+                                    return _isRoleAllowedForAdmin(roleName);
+                                  }
+                                  // Role lain: tampilkan semua (fallback)
+                                  return true;
+                                }).toList();
+
+                                // Jika role yang sedang dipilih tidak ada di
+                                // filteredRoles (misal edit user superadmin oleh admin),
+                                // jangan paksa ganti — biarkan null supaya user pilih ulang.
+                                final selectedRoleInFiltered = filteredRoles
+                                    .any(
+                                      (r) =>
+                                          (r as dynamic).id == _selectedRoleId,
+                                    );
+                                if (!selectedRoleInFiltered &&
+                                    _selectedRoleId != null) {
+                                  // Reset agar tidak ada nilai yang tidak tampil di dropdown
+                                  WidgetsBinding.instance.addPostFrameCallback((
+                                    _,
+                                  ) {
+                                    if (mounted) {
+                                      setState(() => _selectedRoleId = null);
+                                    }
+                                  });
+                                }
+
                                 final isKasirRole = _isKasir(
                                   roleState,
                                   _selectedRoleId,
                                 );
 
-                                // ENTER submit: sekarang bisa karena roleState sudah loaded
-                                // (kita wrap shortcuts/actions di bawah role builder biar punya isKasirRole)
                                 return Shortcuts(
                                   shortcuts: <ShortcutActivator, Intent>{
                                     const SingleActivator(
@@ -510,11 +616,12 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                     },
                                     child: Column(
                                       children: [
+                                        // ── ROLE DROPDOWN ───────────────
                                         DropdownButtonFormField<int>(
                                           value: _selectedRoleId,
                                           isExpanded: true,
                                           decoration: _dec('Role'),
-                                          items: roleState.roles.map((role) {
+                                          items: filteredRoles.map((role) {
                                             final r = role as dynamic;
                                             return DropdownMenuItem<int>(
                                               value: r.id as int,
@@ -537,23 +644,11 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                       value,
                                                     );
 
-                                                    // ✅ kalau non-kasir, bersihkan lokasi agar tidak terkirim
                                                     if (!nowKasir) {
                                                       _selectedLocationIds
                                                           .clear();
-                                                      _locationMode = _LocationMode
-                                                          .all; // bebas, tapi tidak akan dikirim
-                                                    } else {
-                                                      // kasir: defaultkan ke specific biar user pilih (optional)
-                                                      if (_locationMode !=
-                                                          _LocationMode
-                                                              .specific) {
-                                                        _locationMode =
-                                                            _LocationMode
-                                                                .specific;
-                                                        _selectedLocationIds
-                                                            .clear();
-                                                      }
+                                                      _locationMode =
+                                                          _LocationMode.all;
                                                     }
                                                   });
                                                 },
@@ -566,13 +661,19 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                           height: isMobileSmall ? 12 : 16,
                                         ),
 
-                                        // ✅ LOCATION hanya muncul untuk kasir
+                                        // ── LOKASI — hanya untuk kasir ──
                                         if (isKasirRole)
                                           BlocBuilder<
                                             EventLocationBloc,
                                             EventLocationState
                                           >(
                                             builder: (context, locationState) {
+                                              if (locationState
+                                                  is LocationLoaded) {
+                                                _cachedLocations =
+                                                    locationState.locations;
+                                              }
+
                                               if (locationState
                                                   is! LocationLoaded) {
                                                 return SizedBox(
@@ -600,7 +701,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
 
                                               final locations =
                                                   locationState.locations;
-                                              _cachedLocations = locations;
 
                                               return Column(
                                                 crossAxisAlignment:
@@ -655,6 +755,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                             });
                                                           },
                                                   ),
+
                                                   if (_locationMode ==
                                                       _LocationMode
                                                           .specific) ...[
@@ -740,7 +841,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                             },
                                           )
                                         else
-                                          // ✅ Non-kasir: tampilkan info saja (tidak ada lokasi yang dikirim)
                                           Container(
                                             padding: const EdgeInsets.all(12),
                                             decoration: BoxDecoration(

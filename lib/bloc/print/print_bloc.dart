@@ -18,7 +18,7 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     on<LoadPrintersByAgent>(_onLoadPrintersByAgent);
     on<LoadPrintersByAgentGrouped>(_onLoadPrintersByAgentGrouped);
     on<LoadPrintersFromNewApi>(_onLoadPrintersFromNewApi);
-    on<RefreshPrinterStatus>(_onRefreshPrinterStatus); // Real-time refresh
+    on<RefreshPrinterStatus>(_onRefreshPrinterStatus);
     on<SelectAgentEvent>(_onSelectAgent);
     on<SelectPrinterEvent>(_onSelectPrinter);
     on<CreateOutletMapping>(_onCreateOutletMapping);
@@ -28,7 +28,145 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     on<PrintText>(_onPrintText);
     on<ClearPrintError>(_onClearError);
     on<SaveAgentKey>(_onSaveAgentKey);
+
+    // WebSocket handlers
+    on<PrintersUpdatedFromWs>(_onPrintersUpdatedFromWs);
+    on<PrinterStatusChanged>(_onPrinterStatusChanged);
+    on<AgentDisconnected>(_onAgentDisconnected);
   }
+
+  // ─────────────────────────────────────────────────────────
+  // WebSocket handlers
+  // ─────────────────────────────────────────────────────────
+
+  /// Server mengirim daftar printer lengkap via WS.
+  Future<void> _onPrintersUpdatedFromWs(
+    PrintersUpdatedFromWs event,
+    Emitter<PrintState> emit,
+  ) async {
+    debugPrint(
+      '[PrintBloc][WS] Received printer list (${event.printers.length} items)',
+    );
+
+    try {
+      final allPrinters = event.printers.map((p) {
+        return PrinterItem.fromJson(Map<String, dynamic>.from(p as Map));
+      }).toList();
+
+      // Hanya printer yang connected (null-safe)
+      final connectedPrinters = allPrinters
+          .where((p) => p.connected == true)
+          .toList();
+
+      debugPrint(
+        '[PrintBloc][WS] Connected printers: ${connectedPrinters.length}',
+      );
+
+      // Pertahankan pilihan aktif jika masih ada di list baru
+      PrinterItem? selectedPrinter;
+      final currentKey = state.selectedPrinterKey ?? '';
+
+      if (currentKey.isNotEmpty) {
+        try {
+          selectedPrinter = connectedPrinters.firstWhere(
+            (p) =>
+                (p.name ?? '') == currentKey ||
+                (p.displayName ?? '') == currentKey,
+          );
+        } catch (_) {
+          selectedPrinter = connectedPrinters.isNotEmpty
+              ? connectedPrinters.first
+              : null;
+        }
+      } else if (connectedPrinters.isNotEmpty) {
+        selectedPrinter = connectedPrinters.first;
+      }
+
+      emit(
+        state.copyWith(
+          loadingPrinters: false,
+          onlinePrinters: connectedPrinters,
+          selectedPrinterKey:
+              selectedPrinter?.name ?? selectedPrinter?.displayName,
+          selectedPrinterName:
+              selectedPrinter?.display ?? selectedPrinter?.displayName,
+          clearError: true,
+        ),
+      );
+    } catch (e) {
+      debugPrint('[PrintBloc][WS] Error parsing printer list: $e');
+      // Jangan emit error — list lama tetap dipakai
+    }
+  }
+
+  /// Server mengirim perubahan status satu printer via WS.
+  /// PrinterItem tidak punya copyWith, jadi:
+  /// - Offline → keluarkan dari list
+  /// - Online  → reload via API agar data lengkap
+  void _onPrinterStatusChanged(
+    PrinterStatusChanged event,
+    Emitter<PrintState> emit,
+  ) {
+    debugPrint(
+      '[PrintBloc][WS] Printer ${event.printerKey} -> ${event.status}',
+    );
+
+    final isOnline = event.status == 'online' || event.status == 'connected';
+
+    if (isOnline) {
+      // Printer baru online — reload agar dapat data lengkap dari API
+      debugPrint('[PrintBloc][WS] Printer came online, reloading list...');
+      add(const LoadPrintersFromNewApi());
+      return;
+    }
+
+    // Printer jadi offline → keluarkan dari list
+    final updatedList = state.onlinePrinters.where((p) {
+      final key = p.name ?? p.displayName ?? '';
+      return key != event.printerKey;
+    }).toList();
+
+    // Cek apakah printer aktif yang offline
+    final currentKey = state.selectedPrinterKey ?? '';
+    final selectedRemoved = currentKey == event.printerKey;
+
+    String? newKey = state.selectedPrinterKey;
+    String? newName = state.selectedPrinterName;
+
+    if (selectedRemoved) {
+      final fallback = updatedList.isNotEmpty ? updatedList.first : null;
+      newKey = fallback?.name ?? fallback?.displayName;
+      newName = fallback?.display ?? fallback?.displayName;
+      debugPrint(
+        '[PrintBloc][WS] Selected printer went offline, fallback -> $newName',
+      );
+    }
+
+    emit(
+      state.copyWith(
+        onlinePrinters: updatedList,
+        selectedPrinterKey: newKey,
+        selectedPrinterName: newName,
+      ),
+    );
+  }
+
+  /// Agent terputus — kosongkan daftar printer & reset pilihan.
+  void _onAgentDisconnected(AgentDisconnected event, Emitter<PrintState> emit) {
+    debugPrint('[PrintBloc][WS] Agent disconnected');
+    emit(
+      state.copyWith(
+        onlinePrinters: [],
+        selectedPrinterKey: null,
+        selectedPrinterName: null,
+        error: 'Agent terputus. Periksa koneksi agent di komputer ini.',
+      ),
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────
+  // Handler yang sudah ada (tidak diubah)
+  // ─────────────────────────────────────────────────────────
 
   Future<void> _onLoadAgents(LoadAgents event, Emitter<PrintState> emit) async {
     emit(state.copyWith(loadingAgents: true, clearError: true));
@@ -38,15 +176,10 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
 
       emit(state.copyWith(loadingAgents: false, agents: agents));
 
-      // ✅ AUTO SELECT: Pilih agent yang online
-      // Kalau ada agent online, otomatis pilih yang pertama
-      // Kalau tidak ada yang online, pilih yang pertama
       if (agents.isNotEmpty) {
-        // Cari agent yang online dulu
         final onlineAgents = agents.where((a) => a.online).toList();
 
         if (onlineAgents.isNotEmpty) {
-          // Pilih agent online pertama
           final selected = onlineAgents.first;
           add(
             SelectAgentEvent(
@@ -55,7 +188,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
             ),
           );
         } else if (state.selectedAgentId == null) {
-          // Tidak ada yang online, pilih yang pertama (kalau belum ada yang dipilih)
           final selected = agents.first;
           add(
             SelectAgentEvent(
@@ -95,7 +227,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     }
   }
 
-  /// Handle loading printers by agent grouped - auto-detect current PC
   Future<void> _onLoadPrintersByAgentGrouped(
     LoadPrintersByAgentGrouped event,
     Emitter<PrintState> emit,
@@ -103,18 +234,14 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     await _loadPrintersGrouped(emit);
   }
 
-  /// Refresh printer status for real-time updates
   Future<void> _onRefreshPrinterStatus(
     RefreshPrinterStatus event,
     Emitter<PrintState> emit,
   ) async {
-    // Just reload the printers without showing loading indicator
-    // This provides real-time status updates
     debugPrint('[PrintBloc] Refreshing printer status...');
     await _loadPrintersGrouped(emit, showLoading: false);
   }
 
-  /// Load printers from new Print API (https://print.itmsmartsafety.biz.id/api/agent/me)
   Future<void> _onLoadPrintersFromNewApi(
     LoadPrintersFromNewApi event,
     Emitter<PrintState> emit,
@@ -128,32 +255,22 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     );
 
     try {
-      // Check SharedPreferences for saved printer
       final prefs = await SharedPreferences.getInstance();
       final savedPrinterJson = prefs.getString('selected_printer');
 
       String? savedPrinterKey;
-      String? savedPrinterName;
 
       if (savedPrinterJson != null && savedPrinterJson.isNotEmpty) {
         try {
           final savedPrinter =
               jsonDecode(savedPrinterJson) as Map<String, dynamic>;
           savedPrinterKey = savedPrinter['printer_key'] as String?;
-          savedPrinterName = savedPrinter['printer_name'] as String?;
-          debugPrint(
-            '[PrintBloc] Found saved printer: $savedPrinterName ($savedPrinterKey)',
-          );
+          debugPrint('[PrintBloc] Found saved printer key: $savedPrinterKey');
         } catch (e) {
           debugPrint('[PrintBloc] Error parsing saved printer: $e');
         }
       }
 
-      debugPrint(
-        '[PrintBloc] Fetching printers from new API: https://print.itmsmartsafety.biz.id/api/agent/me',
-      );
-
-      // Check if agent key is configured
       final agentKey = await PrintNodeService.getAgentKey();
       if (agentKey.isEmpty) {
         emit(
@@ -167,51 +284,27 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
         return;
       }
 
-      // Fetch agent info from new API
       final agentInfo = await _printService.fetchAgentInfo();
-
-      debugPrint('[PrintBloc] Current PC: ${agentInfo.name} (${agentInfo.id})');
-
-      // Get printers from agent info
       final printers = agentInfo.printers;
-
-      debugPrint('[PrintBloc] Total printers: ${printers.length}');
-
-      // Filter printers: only show connected printers
       final connectedPrinters = printers
           .where((p) => p.connected == true)
           .toList();
 
-      debugPrint('[PrintBloc] Connected printers: ${connectedPrinters.length}');
-
-      // Auto-select the saved printer if available, otherwise first connected printer
       PrinterItem? selectedPrinter;
 
       if (savedPrinterKey != null && savedPrinterKey.isNotEmpty) {
-        // Try to find the saved printer in the list
         try {
           selectedPrinter = connectedPrinters.firstWhere(
             (p) =>
-                p.name == savedPrinterKey || p.displayName == savedPrinterKey,
+                (p.name ?? '') == savedPrinterKey ||
+                (p.displayName ?? '') == savedPrinterKey,
           );
-          debugPrint(
-            '[PrintBloc] Selected saved printer: ${selectedPrinter.display}',
-          );
-        } catch (e) {
-          // Saved printer not found in list (maybe offline)
-          if (connectedPrinters.isNotEmpty) {
+        } catch (_) {
+          if (connectedPrinters.isNotEmpty)
             selectedPrinter = connectedPrinters.first;
-            debugPrint(
-              '[PrintBloc] Saved printer not found, auto-selected: ${selectedPrinter.display}',
-            );
-          }
         }
       } else if (connectedPrinters.isNotEmpty) {
-        // Auto-select the first connected printer if no saved printer
         selectedPrinter = connectedPrinters.first;
-        debugPrint(
-          '[PrintBloc] Auto-selected printer: ${selectedPrinter.display}',
-        );
       }
 
       emit(
@@ -224,7 +317,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
               selectedPrinter?.name ?? selectedPrinter?.displayName,
           selectedPrinterName:
               selectedPrinter?.display ?? agentInfo.defaultPrinter,
-          // Only store current agent
           agents: [
             AgentItem(
               agentId: agentInfo.id,
@@ -250,8 +342,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     }
   }
 
-  /// Internal method to load printers for current PC only
-  /// Uses /printers/me endpoint which auto-detects PC based on X-Agent-Key
   Future<void> _loadPrintersGrouped(
     Emitter<PrintState> emit, {
     bool showLoading = true,
@@ -267,32 +357,20 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     }
 
     try {
-      // Check SharedPreferences for saved printer
       final prefs = await SharedPreferences.getInstance();
       final savedPrinterJson = prefs.getString('selected_printer');
-
       String? savedPrinterKey;
-      String? savedPrinterName;
 
       if (savedPrinterJson != null && savedPrinterJson.isNotEmpty) {
         try {
           final savedPrinter =
               jsonDecode(savedPrinterJson) as Map<String, dynamic>;
           savedPrinterKey = savedPrinter['printer_key'] as String?;
-          savedPrinterName = savedPrinter['printer_name'] as String?;
-          debugPrint(
-            '[PrintBloc] Found saved printer: $savedPrinterName ($savedPrinterKey)',
-          );
         } catch (e) {
           debugPrint('[PrintBloc] Error parsing saved printer: $e');
         }
       }
 
-      debugPrint(
-        '[PrintBloc] Fetching printers for current PC using /printers/me',
-      );
-
-      // Check if agent key is configured
       final agentKey = await PrintNodeService.getAgentKey();
       if (agentKey.isEmpty) {
         emit(
@@ -306,63 +384,37 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
         return;
       }
 
-      // Use /printers/me endpoint - auto-detects PC based on X-Agent-Key
       final printersResponse = await _printService.fetchMyPrinters();
-
-      // Get agent_id and agent_name from response
       final agentId = printersResponse['agent_id'] as String? ?? 'unknown';
       final agentName =
           printersResponse['agent_name'] as String? ?? 'Unknown PC';
-      debugPrint('[PrintBloc] Current PC: $agentName ($agentId)');
 
-      // Parse printers from response
       List<PrinterItem> printers = [];
       if (printersResponse['printers'] != null) {
         final printersList = printersResponse['printers'] as List;
-        printers = printersList.map((p) {
-          final printerMap = Map<String, dynamic>.from(p as Map);
-          return PrinterItem.fromJson(printerMap);
-        }).toList();
+        printers = printersList
+            .map(
+              (p) => PrinterItem.fromJson(Map<String, dynamic>.from(p as Map)),
+            )
+            .toList();
       }
 
-      debugPrint('[PrintBloc] Total printers: ${printers.length}');
-
-      // Filter printers: only show printers with work_online: true
       final onlinePrinters = printers
           .where((p) => p.meta.workOnline == true)
           .toList();
 
-      debugPrint(
-        '[PrintBloc] Online printers (work_online: true): ${onlinePrinters.length}',
-      );
-
-      // Auto-select the saved printer if available, otherwise first online printer
       PrinterItem? selectedPrinter;
 
       if (savedPrinterKey != null && savedPrinterKey.isNotEmpty) {
-        // Try to find the saved printer in the list
         try {
           selectedPrinter = onlinePrinters.firstWhere(
             (p) => p.printerKey == savedPrinterKey,
           );
-          debugPrint(
-            '[PrintBloc] Selected saved printer: ${selectedPrinter.displayName}',
-          );
-        } catch (e) {
-          // Saved printer not found in list (maybe offline)
-          if (onlinePrinters.isNotEmpty) {
-            selectedPrinter = onlinePrinters.first;
-            debugPrint(
-              '[PrintBloc] Saved printer not found, auto-selected: ${selectedPrinter.displayName}',
-            );
-          }
+        } catch (_) {
+          if (onlinePrinters.isNotEmpty) selectedPrinter = onlinePrinters.first;
         }
       } else if (onlinePrinters.isNotEmpty) {
-        // Auto-select the first online printer if no saved printer
         selectedPrinter = onlinePrinters.first;
-        debugPrint(
-          '[PrintBloc] Auto-selected printer: ${selectedPrinter.displayName}',
-        );
       }
 
       emit(
@@ -373,7 +425,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
           selectedAgentName: agentName,
           selectedPrinterKey: selectedPrinter?.printerKey,
           selectedPrinterName: selectedPrinter?.displayName,
-          // Only store current agent
           agents: [
             AgentItem(
               agentId: agentId,
@@ -407,7 +458,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
         clearError: true,
       ),
     );
-    // Auto load printers for selected agent
     add(LoadPrintersByAgent(event.agentId));
   }
 
@@ -438,7 +488,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
         agentId: event.agentId,
         receiptPrinterKey: event.receiptPrinterKey,
       );
-
       if (response.ok) {
         emit(
           state.copyWith(
@@ -446,7 +495,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
             successMessage: 'Outlet mapping created successfully',
           ),
         );
-        // Refresh outlet mappings
         add(const LoadOutletMappings());
       } else {
         emit(
@@ -496,7 +544,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     emit(state.copyWith(printing: true, clearError: true, clearSuccess: true));
     try {
       final response = await _printService.printReceipt(event.request);
-
       if (response.ok) {
         emit(
           state.copyWith(
@@ -527,7 +574,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     emit(state.copyWith(printing: true, clearError: true, clearSuccess: true));
     try {
       final response = await _printService.printQR(event.request);
-
       if (response.ok) {
         emit(
           state.copyWith(
@@ -555,7 +601,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
     emit(state.copyWith(printing: true, clearError: true, clearSuccess: true));
     try {
       final response = await _printService.printText(event.request);
-
       if (response.ok) {
         emit(
           state.copyWith(
@@ -593,7 +638,6 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
           clearError: true,
         ),
       );
-      // Reload printers after saving agent key
       add(const LoadPrintersByAgentGrouped());
     } catch (e) {
       emit(state.copyWith(error: 'Gagal menyimpan agent key: $e'));

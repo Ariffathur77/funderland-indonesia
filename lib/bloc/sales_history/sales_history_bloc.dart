@@ -1,7 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show print;
-
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
@@ -72,9 +70,6 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
 
         late final List<Transaction> raw;
 
-        // DEBUG: Log which method is being called
-        print('🔍 BLOC DEBUG - Loading transactions for mode: $mode');
-
         if (mode == SalesHistoryMode.checkin) {
           raw = await bookingRepository.getCheckinTransactions(
             searchQuery: null,
@@ -82,11 +77,46 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
             limit: bigLimit,
           );
         } else if (mode == SalesHistoryMode.paid) {
-          raw = await bookingRepository.getPaidTransactions(
-            searchQuery: null,
-            locationId: event.locationId,
-            limit: bigLimit,
-          );
+          // ✅ Use /reports/transactions endpoint for laporan penjualan
+          // This endpoint has ticket_quantity and companion_quantity fields
+          // Note: /reports/transactions requires start_date and end_date parameters
+          // If not provided, use a wide date range to get all transactions
+          String? startDateStr;
+          String? endDateStr;
+
+          if (event.startDate != null && event.endDate != null) {
+            startDateStr = event.startDate!.toIso8601String().split('T').first;
+            endDateStr = event.endDate!.toIso8601String().split('T').first;
+          } else {
+            // Default: last 30 days for Riwayat Penjualan
+            final now = DateTime.now();
+            final thirtyDaysAgo = now.subtract(const Duration(days: 30));
+            startDateStr = thirtyDaysAgo.toIso8601String().split('T').first;
+            endDateStr = now.toIso8601String().split('T').first;
+          }
+
+          // ✅ Use pagination method if fetchAll (export) to get more than 500 records
+          if (event.fetchAll) {
+            // Note: Progress will be shown via UI progress message
+            // The bloc doesn't have message parameter in SalesHistoryLoading
+
+            raw = await bookingRepository.getAllPaidTransactionsWithPagination(
+              searchQuery: null,
+              locationId: event.locationId,
+              maxTotal: bigLimit, // Use the calculated limit (up to 10000)
+              pageSize: 500, // Server limit per page
+              startDate: startDateStr,
+              endDate: endDateStr,
+            );
+          } else {
+            raw = await bookingRepository.getPaidTransactions(
+              searchQuery: null,
+              locationId: event.locationId,
+              limit: bigLimit,
+              startDate: startDateStr,
+              endDate: endDateStr,
+            );
+          }
         } else {
           raw = await bookingRepository.getAllTransactions(
             searchQuery: null,

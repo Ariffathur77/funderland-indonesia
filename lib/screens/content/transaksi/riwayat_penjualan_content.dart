@@ -174,9 +174,14 @@ class RiwayatPenjualanContent extends StatefulWidget {
       _RiwayatPenjualanContentState();
 }
 
-class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
+class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
+    with SingleTickerProviderStateMixin {
   // data page aktif (yang ditampilkan)
   List<Transaction> _pageTransactions = [];
+
+  // Tab controller untuk filter payment type
+  late TabController _tabController;
+  int _selectedTabIndex = 0; // 0=Tunai, 1=Non Tunai, 2=Midtrans
 
   DateTimeRange? selectedDateRange;
   String searchQuery = '';
@@ -201,6 +206,16 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     super.initState();
     _searchController = TextEditingController();
 
+    // Initialize TabController
+    _tabController = TabController(length: 3, vsync: this);
+    _tabController.addListener(_onTabChanged);
+
+    // Default: last 30 days
+    selectedDateRange = DateTimeRange(
+      start: DateTime.now().subtract(const Duration(days: 30)),
+      end: DateTime.now(),
+    );
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_didInitialLoad) return;
@@ -213,9 +228,73 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   void dispose() {
     _searchDebounceTimer?.cancel();
     _searchController.dispose();
+    _tabController.removeListener(_onTabChanged);
+    _tabController.dispose();
     super.dispose();
   }
 
+  // ========== TAB CHANGE HANDLER ==========
+  void _onTabChanged() {
+    if (_tabController.indexIsChanging) return;
+    setState(() => _selectedTabIndex = _tabController.index);
+  }
+
+  // ========== PAYMENT TYPE CLASSIFIERS ==========
+  // Kategori: Tunai (Cash)
+  bool _isTunaiTx(Transaction t) {
+    final pm = (t.paymentMethod ?? '').toString().trim().toUpperCase();
+    return pm == 'TUNAI' || pm == 'CASH' || pm == 'KAS' ? true : false;
+  }
+
+  // Kategori: Non Tunai (Debit/EDC)
+  bool _isNonTunaiTx(Transaction t) {
+    final pm = (t.paymentMethod ?? '').toString().trim().toUpperCase();
+    return pm == 'NON-TUNAI' ||
+        pm == 'NON TUNAI' ||
+        pm == 'DEBIT' ||
+        pm == 'KARTU' ||
+        pm.contains('EDC');
+  }
+
+  // Kategori: Midtrans (Online Payment)
+  bool _isMidtransCategory(Transaction t) {
+    // Gunakan existing _isMidtransTx method
+    return _isMidtransTx(
+      orderId: t.orderId,
+      id: t.id,
+      paymentMethod: t.paymentMethod,
+    );
+  }
+
+  // Get filtered transactions based on selected tab
+  List<Transaction> _getFilteredTransactions() {
+    switch (_selectedTabIndex) {
+      case 0: // Tunai
+        return _pageTransactions.where((t) => _isTunaiTx(t)).toList();
+      case 1: // Non Tunai
+        return _pageTransactions.where((t) => _isNonTunaiTx(t)).toList();
+      case 2: // Midtrans
+        return _pageTransactions.where((t) => _isMidtransCategory(t)).toList();
+      default:
+        return _pageTransactions;
+    }
+  }
+
+  // Get count for each category
+  int _getTabCount(int tabIndex) {
+    switch (tabIndex) {
+      case 0:
+        return _pageTransactions.where((t) => _isTunaiTx(t)).length;
+      case 1:
+        return _pageTransactions.where((t) => _isNonTunaiTx(t)).length;
+      case 2:
+        return _pageTransactions.where((t) => _isMidtransCategory(t)).length;
+      default:
+        return _pageTransactions.length;
+    }
+  }
+
+  // ========== SAFE HELPERS ==========
   bool _isPaid(String status) {
     final s = status.toLowerCase().trim();
     return s == 'lunas' ||
@@ -225,7 +304,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         s == 'success';
   }
 
-  // ========== SAFE HELPERS ==========
   DateTime _safeDate(dynamic dt) {
     if (dt is DateTime) return dt;
     // fallback kalau null / string aneh
@@ -244,21 +322,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     return int.tryParse(s) ?? fallback;
   }
 
-  // ========== DEPRECATED (use _safeDate/_safeStr/_safeInt) ==========
-  DateTime _safeTxDate(Transaction t) => _safeDate(t.transactionDate);
-  String _safeStatus(Transaction t) => _safeStr(t.paymentStatus);
-
-  String _safeOrderId(Transaction t) {
-    final v = (t.orderId ?? t.id).toString().trim();
-    return v.isEmpty ? t.id.toString() : v;
-  }
-
-  // ✅ RIWAYAT PENJUALAN (PAID):
-  // tampilkan kasir yang melakukan transaksi, BUKAN kasir scan.
-  // PRIORITAS: cashierName -> checkinCashierName -> '-'
-  // JANGAN tampilkan customerName di kolom kasir
-  // ✅ SPECIAL: Untuk payment method MIDTRANS saja, selalu tampilkan "Biantika"
-  // karena Biantika adalah kasir khusus untuk Midtrans
   String _displayCashierName(Transaction t) {
     String normalize(String v) {
       final s = v.trim();
@@ -463,7 +526,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         // API kamu cashier_name = "wepi/tutu/egi" (username), BUKAN full name.
         // Jadi kirim username biar filter kasir bener.
         // Hanya tampilkan transaksi yang dilakukan oleh kasir ini saja
-        currentUserName = (authState.user.username ?? authState.user.name);
+        currentUserName = (authState.user.username);
         currentUserPhone = authState.user.phone;
         locationId = authState.user.currentLocationId;
       } else if (_isSuperAdmin(authState)) {
@@ -830,7 +893,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     };
 
     final rangeText = selectedDateRange == null
-        ? 'Semua periode'
+        ? '30 hari terakhir'
         : '${_fmtDateOnlyWib.format(toWib(selectedDateRange!.start))}  —  ${_fmtDateOnlyWib.format(toWib(selectedDateRange!.end))}';
 
     final searchMaxWidth = switch (device) {
@@ -882,7 +945,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                   label: 'Reset',
                   onTap: () {
                     setState(() {
-                      selectedDateRange = null;
+                      // Reset to last 30 days
+                      selectedDateRange = DateTimeRange(
+                        start: DateTime.now().subtract(
+                          const Duration(days: 30),
+                        ),
+                        end: DateTime.now(),
+                      );
                       searchQuery = '';
                       _searchController.clear();
                     });
@@ -898,7 +967,30 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                       const SizedBox(height: 12),
                       search,
                       const SizedBox(height: 10),
-                      Align(alignment: Alignment.centerRight, child: resetBtn),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: _MiniActionButton(
+                          icon: Icons.refresh,
+                          label: 'Reset',
+                          onTap: () {
+                            setState(() {
+                              // Reset to last 30 days
+                              selectedDateRange = DateTimeRange(
+                                start: DateTime.now().subtract(
+                                  const Duration(days: 30),
+                                ),
+                                end: DateTime.now(),
+                              );
+                              searchQuery = '';
+                              _searchController.clear();
+                            });
+                            _loadTransactionsWithFilters(
+                              page: 1,
+                              forceRefresh: true,
+                            );
+                          },
+                        ),
+                      ),
                     ],
                   );
                 }
@@ -932,7 +1024,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
                     label: 'Reset',
                     onTap: () {
                       setState(() {
-                        selectedDateRange = null;
+                        // Reset to last 30 days
+                        selectedDateRange = DateTimeRange(
+                          start: DateTime.now().subtract(
+                            const Duration(days: 30),
+                          ),
+                          end: DateTime.now(),
+                        );
                         searchQuery = '';
                         _searchController.clear();
                       });
@@ -973,13 +1071,19 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () async {
+        // Set initial date range to last 30 days or current selection
+        final initialRange =
+            selectedDateRange ??
+            DateTimeRange(
+              start: DateTime.now().subtract(const Duration(days: 30)),
+              end: DateTime.now(),
+            );
+
         final picked = await showDateRangePicker(
           context: context,
           firstDate: DateTime(2020),
           lastDate: DateTime.now().add(const Duration(days: 30)),
-          // ✅ DEFAULT: Tidak ada filter tanggal (null)
-          // Ini menampilkan SEMUA transaksi tanpa batasan periode
-          initialDateRange: null,
+          initialDateRange: initialRange,
           builder: (context, child) {
             return Theme(
               data: Theme.of(context).copyWith(
@@ -995,10 +1099,32 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         if (!mounted) return;
 
         if (picked != null) {
-          setState(() => selectedDateRange = picked);
+          // Additional validation: ensure max 30 days
+          final daysDiff = picked.end.difference(picked.start).inDays;
+          DateTimeRange finalRange = picked;
+
+          if (daysDiff > 30) {
+            // Adjust to max 30 days
+            finalRange = DateTimeRange(
+              start: picked.start,
+              end: picked.start.add(const Duration(days: 30)),
+            );
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text(
+                  'Periode maksimal adalah 30 hari. Tanggal akhir disesuaikan.',
+                ),
+                backgroundColor: Colors.orange.shade700,
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+
+          setState(() => selectedDateRange = finalRange);
           _loadTransactionsWithFilters(
             searchQuery: searchQuery.trim().isEmpty ? null : searchQuery.trim(),
-            dateRange: picked,
+            dateRange: finalRange,
             page: 1,
             forceRefresh: true,
           );
@@ -1143,14 +1269,74 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
               ],
             ),
           ),
-          if (_pageTransactions.isEmpty)
+          // ========== TAB BAR ==========
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade100,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: TabBar(
+              controller: _tabController,
+              indicator: BoxDecoration(
+                color: Theme.of(context).colorScheme.primary,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              labelColor: Colors.white,
+              unselectedLabelColor: Colors.grey.shade700,
+              labelStyle: GoogleFonts.poppins(
+                fontWeight: FontWeight.w600,
+                fontSize: 12.5,
+              ),
+              unselectedLabelStyle: GoogleFonts.poppins(
+                fontWeight: FontWeight.w500,
+                fontSize: 12.5,
+              ),
+              dividerColor: Colors.transparent,
+              tabs: [
+                Tab(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.money, size: 16),
+                      const SizedBox(width: 6),
+                      Text('Tunai (${_getTabCount(0)})'),
+                    ],
+                  ),
+                ),
+                Tab(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.credit_card, size: 16),
+                      const SizedBox(width: 6),
+                      Text('Non Tunai (${_getTabCount(1)})'),
+                    ],
+                  ),
+                ),
+                Tab(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.phone_android, size: 16),
+                      const SizedBox(width: 6),
+                      Text('Midtrans (${_getTabCount(2)})'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_getFilteredTransactions().isEmpty)
             _buildEmptyElegant()
           else
             Column(
               children: [
                 isDesktop
-                    ? _buildDesktopTableLikeScreenshot(_pageTransactions)
-                    : _buildMobileList(_pageTransactions),
+                    ? _buildDesktopTableLikeScreenshot(
+                        _getFilteredTransactions(),
+                      )
+                    : _buildMobileList(_getFilteredTransactions()),
                 _buildPaginationControls(),
               ],
             ),
@@ -1187,7 +1373,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   void _openDetail(Transaction t) {
-    final idStr = (t.id ?? '').toString().trim(); // contoh: booking-83 / 83
+    final idStr = (t.id).toString().trim(); // contoh: booking-83 / 83
     final orderStr = (t.orderId ?? '').toString().trim(); // FN-ORDER-XXXX
 
     String salesId;
@@ -1275,7 +1461,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
   }
 
   // ==========================
-  // PAGINATION UI
+  // PAGINATION UI (SIMPLE SEQUENTIAL)
   // ==========================
   Widget _buildPaginationControls() {
     final theme = Theme.of(context);
@@ -1298,71 +1484,111 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
         ? 'Menampilkan $startItem-$endItem dari $_totalCount'
         : 'Menampilkan 0 dari $_totalCount';
 
-    final isMobile =
-        device == DeviceSize.mobile || device == DeviceSize.mobileSmall;
-    final window = isMobile ? 3 : 5;
+    // Build page buttons with sliding window and ellipsis
+    List<Widget> buildPageButtons() {
+      final buttons = <Widget>[];
+      const maxVisiblePages = 5; // Show 5 pages around current page
 
-    int startPage = (_currentPage - (window ~/ 2)).clamp(1, _totalPages);
-    int endPage = (startPage + window - 1).clamp(1, _totalPages);
-    startPage = (endPage - window + 1).clamp(1, _totalPages);
+      if (_totalPages <= maxVisiblePages) {
+        // Show all pages if total is small
+        for (int p = 1; p <= _totalPages; p++) {
+          buttons.add(_buildPageButton(p, textSize));
+        }
+        return buttons;
+      }
 
-    final pages = <int>[];
-    for (int p = startPage; p <= endPage; p++) {
-      pages.add(p);
-    }
+      // Calculate start and end for sliding window
+      int startPage = _currentPage - (maxVisiblePages ~/ 2);
+      int endPage = _currentPage + (maxVisiblePages ~/ 2);
 
-    Widget pageBtn(int p) {
-      final bool active = p == _currentPage;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: (_isLoadingMore || active) ? null : () => _goToPage(p),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: active ? theme.colorScheme.primary : Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: active
-                    ? theme.colorScheme.primary
-                    : Colors.grey.shade300,
+      // Adjust if at edges
+      if (startPage < 1) {
+        startPage = 1;
+        endPage = maxVisiblePages;
+      }
+      if (endPage > _totalPages) {
+        endPage = _totalPages;
+        startPage = _totalPages - maxVisiblePages + 1;
+      }
+
+      // Add first page and ellipsis if needed
+      if (startPage > 1) {
+        buttons.add(_buildPageButton(1, textSize));
+        if (startPage > 2) {
+          // Ellipsis
+          buttons.add(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text(
+                  '...',
+                  style: GoogleFonts.poppins(
+                    fontSize: textSize,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade500,
+                  ),
+                ),
               ),
             ),
-            child: Text(
-              '$p',
-              style: GoogleFonts.poppins(
-                fontSize: textSize,
-                fontWeight: FontWeight.w700,
-                color: active ? Colors.white : Colors.grey.shade800,
+          );
+        }
+      }
+
+      // Add pages in range
+      for (int p = startPage; p <= endPage; p++) {
+        buttons.add(_buildPageButton(p, textSize));
+      }
+
+      // Add ellipsis and last page if needed
+      if (endPage < _totalPages) {
+        if (endPage < _totalPages - 1) {
+          // Ellipsis
+          buttons.add(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text(
+                  '...',
+                  style: GoogleFonts.poppins(
+                    fontSize: textSize,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade500,
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      );
+          );
+        }
+        buttons.add(_buildPageButton(_totalPages, textSize));
+      }
+
+      return buttons;
     }
 
-    Widget navIcon({
+    Widget navButton({
       required IconData icon,
       required bool enabled,
       required VoidCallback onTap,
+      String? tooltip,
     }) {
-      return SizedBox(
-        height: 36,
-        width: 36,
-        child: OutlinedButton(
-          onPressed: (_isLoadingMore || !enabled) ? null : onTap,
-          style: OutlinedButton.styleFrom(
-            padding: EdgeInsets.zero,
-            side: BorderSide(color: Colors.grey.shade300),
-            shape: RoundedRectangleBorder(
+      return Tooltip(
+        message: tooltip ?? '',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: (_isLoadingMore || !enabled) ? null : onTap,
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: enabled ? theme.colorScheme.primary : Colors.grey.shade200,
               borderRadius: BorderRadius.circular(8),
             ),
-          ),
-          child: Icon(
-            icon,
-            size: 18,
-            color: enabled ? theme.colorScheme.primary : Colors.grey.shade400,
+            child: Icon(
+              icon,
+              size: 18,
+              color: enabled ? Colors.white : Colors.grey.shade400,
+            ),
           ),
         ),
       );
@@ -1392,36 +1618,24 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SizedBox(width: 12),
-          if (!isMobile) ...[
-            navIcon(
-              icon: Icons.first_page,
-              enabled: _currentPage > 1,
-              onTap: () => _goToPage(1),
-            ),
-            const SizedBox(width: 8),
-          ],
-          navIcon(
+          const SizedBox(width: 8),
+          // Navigation buttons
+          navButton(
             icon: Icons.chevron_left,
             enabled: _currentPage > 1,
             onTap: _loadPreviousPage,
+            tooltip: 'Sebelumnya',
           ),
           const SizedBox(width: 8),
-          Row(children: pages.map(pageBtn).toList()),
+          // Page numbers: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+          Wrap(spacing: 4, children: buildPageButtons()),
           const SizedBox(width: 8),
-          navIcon(
+          navButton(
             icon: Icons.chevron_right,
             enabled: _currentPage < _totalPages,
             onTap: _loadNextPage,
+            tooltip: 'Selanjutnya',
           ),
-          if (!isMobile) ...[
-            const SizedBox(width: 8),
-            navIcon(
-              icon: Icons.last_page,
-              enabled: _currentPage < _totalPages,
-              onTap: () => _goToPage(_totalPages),
-            ),
-          ],
           if (_isLoadingMore)
             Padding(
               padding: const EdgeInsets.only(left: 12),
@@ -1435,6 +1649,40 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  // Helper: Build a single page button
+  Widget _buildPageButton(int page, double textSize) {
+    final theme = Theme.of(context);
+    final isActive = page == _currentPage;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: (_isLoadingMore || isActive) ? null : () => _goToPage(page),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: isActive ? theme.colorScheme.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: isActive
+                  ? theme.colorScheme.primary
+                  : Colors.grey.shade300,
+            ),
+          ),
+          child: Text(
+            '$page',
+            style: GoogleFonts.poppins(
+              fontSize: textSize,
+              fontWeight: FontWeight.w600,
+              color: isActive ? Colors.white : Colors.grey.shade700,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2255,7 +2503,7 @@ class _TransactionCard extends StatelessWidget {
   // - TETAPI exclude jika paymentMethod adalah cash/TUNAI/DEBIT/KARTU/EDC
   bool _isMidtransTx(Transaction t) {
     final oid = (t.orderId ?? '').toString().trim().toUpperCase();
-    final pid = (t.id ?? '').toString().trim().toLowerCase();
+    final pid = (t.id).toString().trim().toLowerCase();
     final pm = (t.paymentMethod ?? '').toString().trim().toUpperCase();
 
     // ✅ Flag booking (tapi jangan langsung true dulu)

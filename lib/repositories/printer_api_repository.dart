@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:funderland_indonesia/models/print_queue_item';
+import 'package:funderland_indonesia/models/print_queue_item.dart';
 
 class PrinterApiRepository {
   final Dio dio;
