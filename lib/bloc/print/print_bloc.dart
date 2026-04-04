@@ -70,8 +70,8 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
         try {
           selectedPrinter = connectedPrinters.firstWhere(
             (p) =>
-                (p.name ?? '') == currentKey ||
-                (p.displayName ?? '') == currentKey,
+                (p.name) == currentKey ||
+                (p.displayName) == currentKey,
           );
         } catch (_) {
           selectedPrinter = connectedPrinters.isNotEmpty
@@ -122,7 +122,7 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
 
     // Printer jadi offline → keluarkan dari list
     final updatedList = state.onlinePrinters.where((p) {
-      final key = p.name ?? p.displayName ?? '';
+      final key = p.name;
       return key != event.printerKey;
     }).toList();
 
@@ -296,12 +296,13 @@ class PrintBloc extends Bloc<PrintEvent, PrintState> {
         try {
           selectedPrinter = connectedPrinters.firstWhere(
             (p) =>
-                (p.name ?? '') == savedPrinterKey ||
-                (p.displayName ?? '') == savedPrinterKey,
+                (p.name) == savedPrinterKey ||
+                (p.displayName) == savedPrinterKey,
           );
         } catch (_) {
-          if (connectedPrinters.isNotEmpty)
+          if (connectedPrinters.isNotEmpty) {
             selectedPrinter = connectedPrinters.first;
+          }
         }
       } else if (connectedPrinters.isNotEmpty) {
         selectedPrinter = connectedPrinters.first;

@@ -10,8 +10,6 @@ class AgentService {
   static const String apiBase = 'https://print.funderlandindonesia.com';
   static const String miniBase = '$apiBase/printnode-mini';
 
-  // Agent Token (pb_global_12e3ee98ab4b216ef2f90cfa21302ba5)
-  static const String agentToken = 'pb_global_12e3ee98ab4b216ef2f90cfa21302ba5';
 
   // API Key (pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0)
   static const String apiKey =
