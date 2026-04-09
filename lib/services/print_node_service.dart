@@ -9,9 +9,10 @@ import 'package:funderland_indonesia/models/printers_by_agent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PrintNodeService {
+  static const String localAgentBase = 'http://127.0.0.1:8080';
   static const String printNodeBase =
       'https://funderlandindonesia.com/printnode';
-  static const String printApiBase = 'https://print.funderlandindonesia.com';
+  static const String printApiBase = 'https://funderlandindonesia.com';
   static const String agentKeyPrefsKey = 'printnode_agent_key';
   static const String backendBase = 'http://localhost:8000';
   static const String apiVersion = '/api/v1';
@@ -324,26 +325,67 @@ class PrintNodeService {
 
   Future<AgentInfo> fetchAgentInfo() async {
     try {
-      // Get agent key from SharedPreferences
-      final agentKey = await getAgentKey();
+      // Step 1: Ambil instance_id dan name dari local agent
+      String? instanceId;
+      String? agentName;
+      try {
+        final instanceRes = await http
+            .get(Uri.parse('$localAgentBase/api/instance'))
+            .timeout(const Duration(seconds: 5));
 
-      if (agentKey.isEmpty) {
+        if (instanceRes.statusCode == 200) {
+          final data = jsonDecode(instanceRes.body) as Map<String, dynamic>;
+          instanceId = data['instance_id'] as String?;
+          agentName = data['name'] as String?;
+        }
+      } catch (_) {
         throw Exception(
-          'Agent key not configured. Please set agent key first.',
+          'Local agent tidak terdeteksi. Pastikan PrintBridgeAgent sudah terinstall dan berjalan.',
         );
       }
 
+      if (instanceId == null ||
+          instanceId.isEmpty ||
+          agentName == null ||
+          agentName.isEmpty) {
+        throw Exception(
+          'Instance ID atau name tidak ditemukan dari local agent.',
+        );
+      }
+
+      // Step 2: Fetch agent info dari PrintBridge API
       final res = await http
           .get(
-            Uri.parse('$printApiBase/api/agent/me'),
-            headers: {'X-Agent-Key': agentKey, 'Accept': 'application/json'},
+            Uri.parse('$printApiBase/api/v1/agents/$agentName'),
+            headers: {'Accept': 'application/json', 'X-Agent-Name': agentName},
           )
           .timeout(timeout);
 
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        debugPrint('[PrintNode] Agent info response: $data');
-        return AgentInfo.fromJson(data);
+        // Response: { name, status, ... }
+        final agentData = jsonDecode(res.body) as Map<String, dynamic>;
+        debugPrint('[PrintNode] Agent info response: $agentData');
+
+        final info = AgentInfo.fromJson(agentData);
+        // Fix online based on status
+        return AgentInfo(
+          id: info.id,
+          name: info.name,
+          userId: info.userId,
+          hostname: info.hostname,
+          tokenId: info.tokenId,
+          ipAddress: info.ipAddress,
+          platform: info.platform,
+          agentVersion: info.agentVersion,
+          printers: info.printers,
+          defaultPrinter: info.defaultPrinter,
+          status: info.status,
+          lastSeen: info.lastSeen,
+          jobsToday: info.jobsToday,
+          createdAt: info.createdAt,
+          online: info.status == 'online',
+          detectedBy: info.detectedBy,
+        );
       } else {
         throw Exception(
           'Failed to fetch agent info: ${res.statusCode} - ${res.body}',
@@ -351,7 +393,7 @@ class PrintNodeService {
       }
     } catch (e) {
       debugPrint('[PrintNode] Error fetching agent info: $e');
-      throw Exception('Error fetching agent info: $e');
+      rethrow;
     }
   }
 

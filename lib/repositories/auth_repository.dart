@@ -396,4 +396,6 @@ class AuthRepository {
       'Response bukan JSON object atau Map: ${response.runtimeType}',
     );
   }
+
+  ApiClient get apiClient => _apiClient;
 }

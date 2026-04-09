@@ -208,6 +208,9 @@ class CustomerTransaction {
   @JsonKey(name: 'event_name')
   final String? eventNameFromApi;
 
+  @JsonKey(name: 'package_name')
+  final String? packageName;
+
   CustomerTransaction({
     required this.id,
     this.user,
@@ -225,6 +228,7 @@ class CustomerTransaction {
     this.checkinCashierName,
     this.paymentDate,
     this.eventNameFromApi,
+    this.packageName,
   });
 
   factory CustomerTransaction.fromJson(Map<String, dynamic> json) =>

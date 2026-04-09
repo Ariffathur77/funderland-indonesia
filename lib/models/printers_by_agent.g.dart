@@ -56,42 +56,6 @@ Map<String, dynamic> _$AgentWithPrintersToJson(AgentWithPrinters instance) =>
       'printer_count': instance.printerCount,
     };
 
-PrinterItem _$PrinterItemFromJson(Map<String, dynamic> json) => PrinterItem(
-  id: (json['id'] as num).toInt(),
-  printerKey: json['printer_key'] as String? ?? '',
-  displayName: json['display_name'] as String? ?? '',
-  meta: json['meta'] == null
-      ? const PrinterMeta(port: '', driver: '')
-      : PrinterMeta.fromJson(json['meta'] as Map<String, dynamic>),
-  name: json['name'] as String? ?? '',
-  type: json['type'] as String? ?? '',
-  ready: const BoolFromAnyConverter().fromJson(json['ready']),
-  connected: const BoolFromAnyConverter().fromJson(json['connected']),
-);
-
-Map<String, dynamic> _$PrinterItemToJson(PrinterItem instance) =>
-    <String, dynamic>{
-      'id': instance.id,
-      'printer_key': instance.printerKey,
-      'display_name': instance.displayName,
-      'meta': instance.meta,
-      'name': instance.name,
-      'type': instance.type,
-      'ready': _$JsonConverterToJson<Object?, bool>(
-        instance.ready,
-        const BoolFromAnyConverter().toJson,
-      ),
-      'connected': _$JsonConverterToJson<Object?, bool>(
-        instance.connected,
-        const BoolFromAnyConverter().toJson,
-      ),
-    };
-
-Json? _$JsonConverterToJson<Json, Value>(
-  Value? value,
-  Json? Function(Value value) toJson,
-) => value == null ? null : toJson(value);
-
 PrinterMeta _$PrinterMetaFromJson(Map<String, dynamic> json) => PrinterMeta(
   port: json['port'] as String? ?? '',
   driver: json['driver'] as String? ?? '',
@@ -112,6 +76,11 @@ Map<String, dynamic> _$PrinterMetaToJson(PrinterMeta instance) =>
         const BoolFromAnyConverter().toJson,
       ),
     };
+
+Json? _$JsonConverterToJson<Json, Value>(
+  Value? value,
+  Json? Function(Value value) toJson,
+) => value == null ? null : toJson(value);
 
 AgentInfo _$AgentInfoFromJson(Map<String, dynamic> json) => AgentInfo(
   id: json['id'] as String,

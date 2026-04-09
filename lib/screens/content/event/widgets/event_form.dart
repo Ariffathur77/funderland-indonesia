@@ -4,6 +4,7 @@
 // - Enter: pindah fokus ke field berikutnya, kalau field terakhir => submit
 // - Ctrl+Enter: submit (dari mana pun, termasuk multiline)
 // - Deskripsi (multiline): Enter = newline (TIDAK next/submit)
+// ✅ [NEW] Paketan: bundling tiket + add-ons dengan diskon % atau harga manual
 
 import 'dart:typed_data';
 
@@ -23,7 +24,9 @@ import 'package:funderland_indonesia/models/event_add_on.dart';
 import 'package:funderland_indonesia/models/event_category.dart';
 import 'package:funderland_indonesia/models/event_location.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
+import 'package:funderland_indonesia/models/event_package.dart';
 import 'package:funderland_indonesia/repositories/event_addon_repository.dart';
+import 'package:funderland_indonesia/repositories/event_package_repository.dart';
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -32,8 +35,13 @@ import 'package:intl/intl.dart';
 class EventFormResult {
   final EventManagement event;
   final List<EventAddOn> addOns;
+  final List<EventPackage> packages;
 
-  EventFormResult({required this.event, required this.addOns});
+  EventFormResult({
+    required this.event,
+    required this.addOns,
+    required this.packages,
+  });
 }
 
 class EventForm extends StatefulWidget {
@@ -63,7 +71,7 @@ class _EventFormState extends State<EventForm> {
   // Focus nodes (ENTER fix)
   // =========================
   final FocusNode _fnName = FocusNode(debugLabel: 'fnName');
-  final FocusNode _fnDesc = FocusNode(debugLabel: 'fnDesc'); // multiline
+  final FocusNode _fnDesc = FocusNode(debugLabel: 'fnDesc');
   final FocusNode _fnTicket = FocusNode(debugLabel: 'fnTicket');
   final FocusNode _fnWeekend = FocusNode(debugLabel: 'fnWeekend');
   final FocusNode _fnCompanion = FocusNode(debugLabel: 'fnCompanion');
@@ -84,11 +92,9 @@ class _EventFormState extends State<EventForm> {
   int? _selectedLocationId;
   List<int> _selectedDeviceIds = [];
 
-  // ✅ pembayaran
   bool _payCash = true;
   bool _payMidtrans = true;
 
-  // ✅ banner
   Uint8List? _bannerBytes;
   String? _bannerFileName;
   String? _existingBannerUrl;
@@ -100,13 +106,16 @@ class _EventFormState extends State<EventForm> {
   List<EventAddOn> _addOns = [];
   List<EventAddOn> _draftAddOns = [];
 
+  // ✅ [NEW] Packages
+  late final EventPackageRepository _packageRepo;
+  bool _loadingPackages = false;
+  List<EventPackage> _packages = [];
+  List<EventPackage> _draftPackages = [];
+
   bool get _isEditMode => widget.event != null;
   bool _priceTouched = false;
 
-  // ✅ order fokus untuk Enter-next (Web/Desktop)
   List<FocusNode> get _focusOrder {
-    // NOTE: desc tetap ada di order biar Enter dari Nama bisa ke Desc
-    // tapi Enter saat desc fokus = newline (di-handle di _onRootKey)
     if (_promoEnabled) {
       return [
         _fnName,
@@ -169,7 +178,6 @@ class _EventFormState extends State<EventForm> {
     _companionWeekendPriceController = TextEditingController(
       text: _fmtIntToId(_toInt(event?.companionWeekendPrice)),
     );
-
     _promoPriceController = TextEditingController(
       text: _fmtIntToId(_toInt(event?.promoPrice)),
     );
@@ -179,7 +187,6 @@ class _EventFormState extends State<EventForm> {
 
     _promoStartDate = event?.promoStartDate;
     _promoEndDate = event?.promoEndDate;
-
     _promoEnabled = event?.promoEnabled ?? false;
     if (_promoEnabled) {
       final p1 = _toInt(event?.promoPrice);
@@ -202,10 +209,7 @@ class _EventFormState extends State<EventForm> {
     _selectedLocationId = event?.location.id;
     _selectedDeviceIds = event?.devices.map((d) => d.id).toList() ?? [];
 
-    // ✅ init payment methods dari event (fallback true,true kalau field belum ada)
     try {
-      // ignore: unused_local_variable
-      final _ = event;
       _payCash = (event as dynamic)?.cashEnabled ?? true;
       _payMidtrans = (event as dynamic)?.midtransEnabled ?? true;
     } catch (_) {
@@ -221,9 +225,11 @@ class _EventFormState extends State<EventForm> {
 
     final api = context.read<ApiClient>();
     _addOnRepo = EventAddOnRepository(api);
+    _packageRepo = EventPackageRepository(api);
 
     if (_isEditMode && (event?.id ?? 0) > 0) {
       _loadAddOns();
+      _loadPackages();
     }
   }
 
@@ -250,59 +256,36 @@ class _EventFormState extends State<EventForm> {
   }
 
   // =========================
-  // ✅ ENTER handling (ROOT) — FIXED
+  // ENTER handling
   // =========================
-  bool _isEnterKey(KeyEvent e) {
-    return e.logicalKey == LogicalKeyboardKey.enter ||
-        e.logicalKey == LogicalKeyboardKey.numpadEnter;
-  }
+  bool _isEnterKey(KeyEvent e) =>
+      e.logicalKey == LogicalKeyboardKey.enter ||
+      e.logicalKey == LogicalKeyboardKey.numpadEnter;
 
   void _focusNextFrom(FocusNode current) {
     final order = _focusOrder;
     final idx = order.indexOf(current);
     if (idx < 0) return;
-
-    // kalau current = last field => submit
     if (current == _lastSubmitFocus || idx == order.length - 1) {
       _submitForm();
       return;
     }
-
-    final next = order[idx + 1];
-
-    // request next focus
-    FocusScope.of(context).requestFocus(next);
+    FocusScope.of(context).requestFocus(order[idx + 1]);
   }
 
   KeyEventResult _onRootKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (!_isEnterKey(event)) return KeyEventResult.ignored;
-
     final focused = FocusManager.instance.primaryFocus;
-
-    // Ctrl+Enter => submit dari mana pun (termasuk multiline)
-    final isCtrl = HardwareKeyboard.instance.isControlPressed;
-    if (isCtrl) {
+    if (HardwareKeyboard.instance.isControlPressed) {
       _submitForm();
       return KeyEventResult.handled;
     }
-
-    // Kalau lagi di multiline desc: Enter = newline (biarin TextField handle)
-    if (focused == _fnDesc) {
-      return KeyEventResult.ignored;
+    if (focused == _fnDesc) return KeyEventResult.ignored;
+    if (focused is FocusNode && _focusOrder.contains(focused)) {
+      _focusNextFrom(focused);
+      return KeyEventResult.handled;
     }
-
-    // Enter normal:
-    // - kalau focus ada di salah satu field kita => next / submit
-    if (focused is FocusNode) {
-      // kalau fokus di salah satu node dalam order, kita handle
-      if (_focusOrder.contains(focused)) {
-        _focusNextFrom(focused);
-        return KeyEventResult.handled;
-      }
-    }
-
-    // selain itu (dropdown, checkbox, dsb) biarin default
     return KeyEventResult.ignored;
   }
 
@@ -312,12 +295,10 @@ class _EventFormState extends State<EventForm> {
   Future<void> _loadAddOns() async {
     final eventId = widget.event?.id ?? 0;
     if (eventId <= 0) return;
-
     setState(() {
       _loadingAddOns = true;
       _addOns = [];
     });
-
     try {
       final list = await _addOnRepo.listAddOns(eventId);
       if (!mounted) return;
@@ -332,6 +313,27 @@ class _EventFormState extends State<EventForm> {
     }
   }
 
+  Future<void> _loadPackages() async {
+    final eventId = widget.event?.id ?? 0;
+    if (eventId <= 0) return;
+    setState(() {
+      _loadingPackages = true;
+      _packages = [];
+    });
+    try {
+      final list = await _packageRepo.listPackages(eventId);
+      if (!mounted) return;
+      setState(() => _packages = list);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal load paketan: $e')));
+    } finally {
+      if (mounted) setState(() => _loadingPackages = false);
+    }
+  }
+
   // =========================
   // Pickers
   // =========================
@@ -340,7 +342,6 @@ class _EventFormState extends State<EventForm> {
     DateTime? current,
   ) async {
     final initial = current ?? DateTime.now();
-
     final pickedDate = await showDatePicker(
       context: context,
       initialDate: DateTime(initial.year, initial.month, initial.day),
@@ -348,13 +349,11 @@ class _EventFormState extends State<EventForm> {
       lastDate: DateTime(2100),
     );
     if (pickedDate == null) return null;
-
     final pickedTime = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(initial),
     );
     if (pickedTime == null) return null;
-
     return DateTime(
       pickedDate.year,
       pickedDate.month,
@@ -368,16 +367,11 @@ class _EventFormState extends State<EventForm> {
     if (url == null) return null;
     var u = url.trim();
     if (u.isEmpty) return null;
-
     if (u.startsWith('blob:')) return null;
     if (u.startsWith('//')) u = 'https:$u';
     if (u.startsWith('http://')) u = 'https://${u.substring(7)}';
-
     u = u.replaceFirst('/uploads/uploads/', '/uploads/');
-
-    if (u.startsWith('/uploads/')) {
-      u = 'https://funderlandindonesia.com$u';
-    }
+    if (u.startsWith('/uploads/')) u = 'https://funderlandindonesia.com$u';
     return u;
   }
 
@@ -386,12 +380,10 @@ class _EventFormState extends State<EventForm> {
       final picker = ImagePicker();
       final pickedFile = await picker.pickImage(source: ImageSource.gallery);
       if (pickedFile == null) return;
-
       final bytes = await pickedFile.readAsBytes();
-      final name = (pickedFile.name.trim().isNotEmpty)
+      final name = pickedFile.name.trim().isNotEmpty
           ? pickedFile.name.trim()
           : 'banner.jpg';
-
       if (!mounted) return;
       setState(() {
         _bannerBytes = bytes;
@@ -413,9 +405,7 @@ class _EventFormState extends State<EventForm> {
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
-
     if (picked == null) return;
-
     setState(() {
       if (isStartDate) {
         _startDate = picked;
@@ -429,14 +419,12 @@ class _EventFormState extends State<EventForm> {
         }
       }
     });
-
     _updatePricesBasedOnDates();
   }
 
   Future<void> _pickPromoDateTime({required bool isStart}) async {
     final current = isStart ? _promoStartDate : _promoEndDate;
     final initial = current ?? DateTime.now();
-
     final pickedDate = await showDatePicker(
       context: context,
       initialDate: DateTime(initial.year, initial.month, initial.day),
@@ -444,13 +432,11 @@ class _EventFormState extends State<EventForm> {
       lastDate: DateTime(2100),
     );
     if (pickedDate == null) return;
-
     final pickedTime = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(initial),
     );
     if (pickedTime == null) return;
-
     final dt = DateTime(
       pickedDate.year,
       pickedDate.month,
@@ -458,7 +444,6 @@ class _EventFormState extends State<EventForm> {
       pickedTime.hour,
       pickedTime.minute,
     );
-
     setState(() {
       if (isStart) {
         _promoStartDate = dt;
@@ -478,7 +463,6 @@ class _EventFormState extends State<EventForm> {
     if (_startDate == null || _endDate == null) return;
     if (_isEditMode) return;
     if (_priceTouched) return;
-
     bool hasWeekendDays = false;
     DateTime current = _startDate!;
     while (current.isBefore(_endDate!.add(const Duration(days: 1)))) {
@@ -489,7 +473,6 @@ class _EventFormState extends State<EventForm> {
       }
       current = current.add(const Duration(days: 1));
     }
-
     if (hasWeekendDays) {
       _ticketPriceController.text = '500.000';
       _weekendPriceController.text = '500.000';
@@ -505,7 +488,6 @@ class _EventFormState extends State<EventForm> {
 
   String _getPriceInfoText() {
     if (_startDate == null || _endDate == null) return '';
-
     bool hasWeekendDays = false;
     DateTime current = _startDate!;
     while (current.isBefore(_endDate!.add(const Duration(days: 1)))) {
@@ -516,11 +498,9 @@ class _EventFormState extends State<EventForm> {
       }
       current = current.add(const Duration(days: 1));
     }
-
-    if (hasWeekendDays) {
-      return 'Event ini mencakup hari weekend (Sabtu/Minggu). Harga otomatis disesuaikan ke tarif weekend.';
-    }
-    return 'Event ini hanya di hari kerja (Senin-Jumat). Harga menggunakan tarif weekday.';
+    return hasWeekendDays
+        ? 'Event ini mencakup hari weekend (Sabtu/Minggu). Harga otomatis disesuaikan ke tarif weekend.'
+        : 'Event ini hanya di hari kerja (Senin-Jumat). Harga menggunakan tarif weekday.';
   }
 
   // =========================
@@ -529,7 +509,6 @@ class _EventFormState extends State<EventForm> {
   void _submitForm() async {
     if (_submitting) return;
     setState(() => _submitting = true);
-
     try {
       final ok = _formKey.currentState?.validate() ?? false;
       if (!ok) return;
@@ -608,7 +587,6 @@ class _EventFormState extends State<EventForm> {
       }
 
       final bannerImageToKeep = _existingBannerUrl ?? widget.event?.bannerImage;
-
       final promoPriceValue = _parseCurrency(_promoPriceController.text);
       final promoWeekendValue = _parseCurrency(
         _promoWeekendPriceController.text,
@@ -625,11 +603,8 @@ class _EventFormState extends State<EventForm> {
           _companionWeekendPriceController.text,
         ),
         freeCompanion: _freeCompanion,
-
-        // ✅ payment methods
         cashEnabled: _payCash,
         midtransEnabled: _payMidtrans,
-
         promoEnabled: _promoEnabled,
         promoPrice: (_promoEnabled && promoPriceValue > 0)
             ? promoPriceValue
@@ -639,7 +614,6 @@ class _EventFormState extends State<EventForm> {
             : null,
         promoStartDate: _promoEnabled ? _promoStartDate : null,
         promoEndDate: _promoEnabled ? _promoEndDate : null,
-
         startDate: _startDate ?? DateTime.now(),
         endDate: _endDate ?? DateTime.now().add(const Duration(days: 1)),
         bannerImage: bannerImageToKeep,
@@ -648,8 +622,6 @@ class _EventFormState extends State<EventForm> {
         category: selectedCategory,
         location: selectedLocation,
         devices: selectedDevices,
-
-        // ✅ upload
         bannerBytes: _bannerBytes,
         bannerFileName:
             _bannerFileName ?? (kIsWeb ? 'banner.webp' : 'banner.jpg'),
@@ -660,6 +632,7 @@ class _EventFormState extends State<EventForm> {
       final result = EventFormResult(
         event: eventToSubmit,
         addOns: _isEditMode ? _addOns : _draftAddOns,
+        packages: _isEditMode ? _packages : _draftPackages,
       );
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -669,7 +642,6 @@ class _EventFormState extends State<EventForm> {
     } catch (e, st) {
       debugPrint("❌ SUBMIT ERROR: $e");
       debugPrintStack(stackTrace: st);
-
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -705,7 +677,6 @@ class _EventFormState extends State<EventForm> {
 
     final maxContentHeight = MediaQuery.of(context).size.height * 0.72;
 
-    // ✅ IMPORTANT: Root Focus harus ada, supaya key event bubble & Enter fix jalan di Web/Desktop
     return Focus(
       autofocus: true,
       onKeyEvent: _onRootKey,
@@ -788,12 +759,9 @@ class _EventFormState extends State<EventForm> {
                         label: "Deskripsi",
                         icon: Icons.description,
                         maxLines: isMobile ? 3 : 2,
-                        // multiline: Enter = newline
                         textInputAction: TextInputAction.newline,
                       ),
-
                       _buildPaymentMethodPicker(sizes),
-
                       _buildTextField(
                         sizes: sizes,
                         controller: _ticketPriceController,
@@ -859,7 +827,7 @@ class _EventFormState extends State<EventForm> {
                         ),
                       ),
 
-                      // ✅ PROMO
+                      // PROMO
                       Padding(
                         padding: EdgeInsets.symmetric(vertical: sizes.gapSm),
                         child: SwitchListTile(
@@ -883,8 +851,6 @@ class _EventFormState extends State<EventForm> {
                                 _promoEndDate = null;
                               }
                             });
-
-                            // kalau promo dimatikan, geser fokus ke companionWeekend biar Enter submit
                             if (!val) {
                               FocusScope.of(
                                 context,
@@ -1037,6 +1003,11 @@ class _EventFormState extends State<EventForm> {
                       _buildAddOnsSection(sizes),
                       SizedBox(height: sizes.gapMd),
 
+                      // ✅ [NEW] Paketan section
+                      _buildPackagesSection(sizes),
+                      SizedBox(height: sizes.gapMd),
+
+                      // Banner preview
                       if (_bannerBytes != null) ...[
                         ClipRRect(
                           borderRadius: BorderRadius.circular(10),
@@ -1210,6 +1181,969 @@ class _EventFormState extends State<EventForm> {
   }
 
   // ============================
+  // ✅ [NEW] PACKAGES SECTION
+  // ============================
+  Widget _buildPackagesSection(AppSizes sizes) {
+    final canManageOnline = _isEditMode && (widget.event?.id ?? 0) > 0;
+    final list = canManageOnline ? _packages : _draftPackages;
+
+    // Kumpulkan add-ons yang tersedia untuk dipilih dalam paket
+    final availableAddOns = canManageOnline ? _addOns : _draftAddOns;
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(sizes.cardPadding),
+      decoration: BoxDecoration(
+        color: Colors.purple.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.purple.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Paketan (Khusus CASH)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: sizes.body,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Bundling tiket + add-ons tertentu dengan diskon khusus.',
+                      style: TextStyle(
+                        fontSize: sizes.caption,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: availableAddOns.isEmpty
+                    ? null
+                    : () => _openPackageDialog(
+                        availableAddOns: availableAddOns,
+                        canManageOnline: canManageOnline,
+                      ),
+                icon: const Icon(Icons.add),
+                label: const Text('Tambah'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.purple.shade700,
+                  side: BorderSide(color: Colors.purple.shade300),
+                ),
+              ),
+            ],
+          ),
+
+          if (availableAddOns.isEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.amber.shade300),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    color: Colors.amber.shade700,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Tambahkan Add-Ons terlebih dahulu sebelum membuat paket.',
+                      style: TextStyle(
+                        fontSize: sizes.caption,
+                        color: Colors.amber.shade800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          if (canManageOnline && _loadingPackages)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (list.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: list.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (context, i) {
+                final pkg = list[i];
+                return _buildPackageTile(
+                  sizes: sizes,
+                  pkg: pkg,
+                  canManageOnline: canManageOnline,
+                  availableAddOns: availableAddOns,
+                );
+              },
+            ),
+          ] else if (availableAddOns.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                canManageOnline
+                    ? 'Belum ada paketan untuk event ini.'
+                    : 'Paketan akan tersimpan setelah event disimpan.',
+                style: TextStyle(fontSize: sizes.caption),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPackageTile({
+    required AppSizes sizes,
+    required EventPackage pkg,
+    required bool canManageOnline,
+    required List<EventAddOn> availableAddOns,
+  }) {
+    // Buat map addOnId -> harga efektif saat ini
+    final addOnPrices = {
+      for (final a in availableAddOns) a.id: a.effectivePrice,
+    };
+
+    final normalTotal = pkg.computeAddOnsTotal(addOnPrices);
+    final finalPrice = pkg.computeFinalAddOnsPrice(addOnPrices);
+    final savings = pkg.computeSavings(addOnPrices);
+
+    final fmt = NumberFormat.decimalPattern('id_ID');
+
+    String pricingLabel;
+    if (pkg.pricingMode == PackagePricingMode.manual) {
+      pricingLabel =
+          'Harga paket: Rp ${fmt.format(pkg.fixedPrice ?? 0)} (manual)';
+    } else {
+      final pct = pkg.discountPercent ?? 0;
+      pricingLabel =
+          'Diskon ${pct.toStringAsFixed(pct.truncateToDouble() == pct ? 0 : 1)}% '
+          '• Normal: Rp ${fmt.format(normalTotal)} → Rp ${fmt.format(finalPrice)}';
+    }
+
+    final itemNames = pkg.items
+        .map((it) {
+          final qty = it.quantity > 1 ? ' ×${it.quantity}' : '';
+          return '${it.addOnName}$qty';
+        })
+        .join(', ');
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openPackageDialog(
+          editing: pkg,
+          availableAddOns: availableAddOns,
+          canManageOnline: canManageOnline,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              if (canManageOnline) ...[
+                Switch(
+                  value: pkg.isActive,
+                  onChanged: (v) => _togglePackageActive(pkg, v),
+                  activeColor: Colors.purple,
+                ),
+                const SizedBox(width: 8),
+              ] else
+                const SizedBox(width: 4),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            pkg.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: sizes.body,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (savings > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.purple.shade100,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Hemat Rp ${fmt.format(savings)}',
+                              style: TextStyle(
+                                fontSize: sizes.caption - 1,
+                                color: Colors.purple.shade700,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      itemNames.isNotEmpty
+                          ? 'Isi: $itemNames'
+                          : 'Belum ada add-on',
+                      style: TextStyle(
+                        fontSize: sizes.caption,
+                        color: Colors.grey.shade600,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      pricingLabel,
+                      style: TextStyle(
+                        fontSize: sizes.caption,
+                        color: Colors.grey.shade700,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (pkg.description != null && pkg.description!.isNotEmpty)
+                      Text(
+                        pkg.description!,
+                        style: TextStyle(
+                          fontSize: sizes.caption - 1,
+                          color: Colors.grey.shade500,
+                          fontStyle: FontStyle.italic,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _openPackageDialog(
+                  editing: pkg,
+                  availableAddOns: availableAddOns,
+                  canManageOnline: canManageOnline,
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(Icons.edit),
+                ),
+              ),
+              const SizedBox(width: 6),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () =>
+                    _deletePackage(pkg, canManageOnline: canManageOnline),
+                child: const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(Icons.delete_outline),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ============================
+  // Package CRUD dialogs
+  // ============================
+
+  Future<void> _openPackageDialog({
+    EventPackage? editing,
+    required List<EventAddOn> availableAddOns,
+    required bool canManageOnline,
+  }) async {
+    if (availableAddOns.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '❌ Tambahkan Add-On terlebih dahulu untuk membuat paket.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final isEditing = editing != null;
+    final eventId = widget.event?.id ?? 0;
+
+    final nameCtrl = TextEditingController(text: editing?.name ?? '');
+    final descCtrl = TextEditingController(text: editing?.description ?? '');
+    final discountCtrl = TextEditingController(
+      text: editing?.discountPercent != null
+          ? editing!.discountPercent!.toStringAsFixed(
+              editing.discountPercent!.truncateToDouble() ==
+                      editing.discountPercent!
+                  ? 0
+                  : 1,
+            )
+          : '',
+    );
+    final fixedPriceCtrl = TextEditingController(
+      text: editing?.fixedPrice != null
+          ? NumberFormat.decimalPattern('id_ID').format(editing!.fixedPrice)
+          : '',
+    );
+
+    // Mode harga
+    PackagePricingMode pricingMode =
+        editing?.pricingMode ?? PackagePricingMode.automatic;
+
+    bool isActive = editing?.isActive ?? true;
+
+    // Items yang dipilih: Map addOnId -> quantity
+    // Pre-populate dari editing
+    final Map<int, int> selectedItems = {
+      if (editing != null)
+        for (final item in editing.items) item.addOnId: item.quantity,
+    };
+
+    int parseMoney(String s) => _parseCurrency(s);
+
+    await showDialog(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) {
+        bool saving = false;
+
+        return StatefulBuilder(
+          builder: (ctx, setD) {
+            final fmt = NumberFormat.decimalPattern('id_ID');
+
+            // Preview harga
+            final addOnPrices = {
+              for (final a in availableAddOns) a.id: a.effectivePrice,
+            };
+            int normalTotal = 0;
+            for (final entry in selectedItems.entries) {
+              final price = addOnPrices[entry.key] ?? 0;
+              normalTotal += price * entry.value;
+            }
+
+            int previewFinal;
+            int previewSavings;
+            if (pricingMode == PackagePricingMode.manual) {
+              previewFinal = parseMoney(fixedPriceCtrl.text);
+              previewSavings = (normalTotal - previewFinal).clamp(
+                0,
+                normalTotal,
+              );
+            } else {
+              final pct =
+                  double.tryParse(discountCtrl.text.replaceAll(',', '.')) ??
+                  0.0;
+              previewFinal = (normalTotal * (1 - pct / 100)).round();
+              previewSavings = normalTotal - previewFinal;
+            }
+
+            Future<void> onSave() async {
+              if (saving) return;
+              setD(() => saving = true);
+              try {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('❌ Nama paket wajib diisi')),
+                  );
+                  return;
+                }
+                if (selectedItems.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('❌ Pilih minimal 1 add-on untuk paket'),
+                    ),
+                  );
+                  return;
+                }
+
+                double? discountPercent;
+                int? fixedPrice;
+                if (pricingMode == PackagePricingMode.automatic) {
+                  discountPercent = double.tryParse(
+                    discountCtrl.text.replaceAll(',', '.'),
+                  );
+                  if (discountPercent == null ||
+                      discountPercent <= 0 ||
+                      discountPercent >= 100) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('❌ Diskon harus antara 1–99%'),
+                      ),
+                    );
+                    return;
+                  }
+                } else {
+                  fixedPrice = parseMoney(fixedPriceCtrl.text);
+                  if (fixedPrice <= 0) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('❌ Harga paket wajib > 0')),
+                    );
+                    return;
+                  }
+                }
+
+                final items = selectedItems.entries.map((e) {
+                  final addOn = availableAddOns.firstWhere(
+                    (a) => a.id == e.key,
+                  );
+                  return EventPackageItem(
+                    addOnId: e.key,
+                    addOnName: addOn.name,
+                    quantity: e.value,
+                  );
+                }).toList();
+
+                final newPkg = EventPackage(
+                  id: editing?.id ?? 0,
+                  eventId: canManageOnline ? eventId : (editing?.eventId ?? 0),
+                  name: name,
+                  description: descCtrl.text.trim().isEmpty
+                      ? null
+                      : descCtrl.text.trim(),
+                  pricingMode: pricingMode,
+                  discountPercent: discountPercent,
+                  fixedPrice: fixedPrice,
+                  isActive: canManageOnline
+                      ? isActive
+                      : (editing?.isActive ?? true),
+                  items: items,
+                );
+
+                if (canManageOnline) {
+                  if (isEditing) {
+                    final updated = await _packageRepo.updatePackage(
+                      eventId,
+                      newPkg.id,
+                      newPkg,
+                    );
+                    if (!mounted) return;
+                    setState(() {
+                      final idx = _packages.indexWhere(
+                        (x) => x.id == updated.id,
+                      );
+                      if (idx >= 0) {
+                        _packages[idx] = updated;
+                      } else {
+                        _packages.add(updated);
+                      }
+                    });
+                  } else {
+                    final created = await _packageRepo.createPackage(
+                      eventId,
+                      newPkg,
+                    );
+                    if (!mounted) return;
+                    setState(() => _packages.add(created));
+                  }
+                } else {
+                  setState(() {
+                    if (isEditing) {
+                      final idx = _draftPackages.indexWhere(
+                        (x) => x.id == newPkg.id,
+                      );
+                      if (idx >= 0) {
+                        _draftPackages[idx] = newPkg;
+                      } else {
+                        _draftPackages.add(newPkg);
+                      }
+                    } else {
+                      _draftPackages.add(newPkg);
+                    }
+                  });
+                }
+
+                if (Navigator.of(ctx).canPop()) Navigator.of(ctx).pop();
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('❌ Gagal simpan paket: $e')),
+                );
+              } finally {
+                setD(() => saving = false);
+              }
+            }
+
+            return AlertDialog(
+              title: Text(isEditing ? "Edit Paket" : "Tambah Paket"),
+              content: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // ── Nama
+                      TextField(
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nama Paket',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+
+                      // ── Deskripsi (opsional)
+                      TextField(
+                        controller: descCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Deskripsi (opsional)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // ── Pilih Add-Ons
+                      const Text(
+                        'Pilih Add-Ons untuk Paket ini:',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      ...availableAddOns.map((a) {
+                        final qty = selectedItems[a.id] ?? 0;
+                        final isSelected = qty > 0;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? Colors.purple.shade50
+                                : Colors.grey.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isSelected
+                                  ? Colors.purple.shade300
+                                  : Colors.grey.shade300,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Checkbox(
+                                value: isSelected,
+                                activeColor: Colors.purple,
+                                onChanged: (v) {
+                                  setD(() {
+                                    if (v == true) {
+                                      selectedItems[a.id] = 1;
+                                    } else {
+                                      selectedItems.remove(a.id);
+                                    }
+                                  });
+                                },
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      a.name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Rp ${fmt.format(a.effectivePrice)}'
+                                      '${a.isInPromoPeriod ? ' (promo)' : ''}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              // Quantity picker (muncul kalau dipilih)
+                              if (isSelected) ...[
+                                IconButton(
+                                  icon: const Icon(Icons.remove, size: 18),
+                                  onPressed: () {
+                                    setD(() {
+                                      final current = selectedItems[a.id] ?? 1;
+                                      if (current <= 1) {
+                                        selectedItems.remove(a.id);
+                                      } else {
+                                        selectedItems[a.id] = current - 1;
+                                      }
+                                    });
+                                  },
+                                ),
+                                SizedBox(
+                                  width: 28,
+                                  child: Text(
+                                    '${selectedItems[a.id] ?? 1}',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.add, size: 18),
+                                  onPressed: () {
+                                    setD(() {
+                                      selectedItems[a.id] =
+                                          (selectedItems[a.id] ?? 1) + 1;
+                                    });
+                                  },
+                                ),
+                              ] else
+                                const SizedBox(width: 12),
+                            ],
+                          ),
+                        );
+                      }),
+
+                      const SizedBox(height: 14),
+                      const Divider(),
+                      const SizedBox(height: 8),
+
+                      // ── Mode Harga
+                      const Text(
+                        'Mode Harga Paket:',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _pricingModeChip(
+                              ctx: ctx,
+                              setD: setD,
+                              label: 'Diskon %',
+                              subtitle: 'Otomatis dari total add-ons',
+                              icon: Icons.percent,
+                              mode: PackagePricingMode.automatic,
+                              currentMode: pricingMode,
+                              onTap: () => setD(
+                                () =>
+                                    pricingMode = PackagePricingMode.automatic,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _pricingModeChip(
+                              ctx: ctx,
+                              setD: setD,
+                              label: 'Harga Manual',
+                              subtitle: 'Input harga tetap',
+                              icon: Icons.price_change,
+                              mode: PackagePricingMode.manual,
+                              currentMode: pricingMode,
+                              onTap: () => setD(
+                                () => pricingMode = PackagePricingMode.manual,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+
+                      if (pricingMode == PackagePricingMode.automatic) ...[
+                        TextField(
+                          controller: discountCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => setD(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Diskon (%)',
+                            suffixText: '%',
+                            border: OutlineInputBorder(),
+                            hintText: 'Contoh: 10',
+                          ),
+                        ),
+                      ] else ...[
+                        TextField(
+                          controller: fixedPriceCtrl,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => setD(() {}),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            ThousandsSeparatorInputFormatter(),
+                          ],
+                          decoration: const InputDecoration(
+                            labelText: 'Harga Paket (Rp)',
+                            prefixText: 'Rp ',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 14),
+
+                      // ── Preview harga
+                      if (selectedItems.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.purple.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.purple.shade200),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.calculate_outlined,
+                                    size: 16,
+                                    color: Colors.purple.shade600,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Preview Harga Paket',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.purple.shade700,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              _previewRow(
+                                'Total normal add-ons:',
+                                'Rp ${fmt.format(normalTotal)}',
+                                Colors.grey.shade700,
+                              ),
+                              _previewRow(
+                                'Harga paket:',
+                                'Rp ${fmt.format(previewFinal)}',
+                                Colors.purple.shade700,
+                                bold: true,
+                              ),
+                              if (previewSavings > 0)
+                                _previewRow(
+                                  'Hemat:',
+                                  'Rp ${fmt.format(previewSavings)}',
+                                  Colors.green.shade700,
+                                  bold: true,
+                                ),
+                            ],
+                          ),
+                        ),
+
+                      // ── isActive (edit mode only)
+                      if (canManageOnline) ...[
+                        const SizedBox(height: 10),
+                        SwitchListTile(
+                          value: isActive,
+                          onChanged: (v) => setD(() => isActive = v),
+                          title: const Text('Aktif'),
+                          subtitle: const Text(
+                            'Jika nonaktif, paket tidak muncul saat transaksi.',
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          activeColor: Colors.purple,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text("Batal"),
+                ),
+                ElevatedButton(
+                  onPressed: saving ? null : onSave,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.purple,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: Text(saving ? "Menyimpan..." : "Simpan"),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _pricingModeChip({
+    required BuildContext ctx,
+    required StateSetter setD,
+    required String label,
+    required String subtitle,
+    required IconData icon,
+    required PackagePricingMode mode,
+    required PackagePricingMode currentMode,
+    required VoidCallback onTap,
+  }) {
+    final selected = mode == currentMode;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? Colors.purple.shade100 : Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? Colors.purple.shade400 : Colors.grey.shade300,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 20,
+              color: selected ? Colors.purple.shade700 : Colors.grey.shade500,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: selected
+                          ? Colors.purple.shade800
+                          : Colors.grey.shade700,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _previewRow(
+    String label,
+    String value,
+    Color color, {
+    bool bold = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: TextStyle(fontSize: 13, color: color)),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13,
+              color: color,
+              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deletePackage(
+    EventPackage pkg, {
+    required bool canManageOnline,
+  }) async {
+    final eventId = widget.event?.id ?? 0;
+    final ok =
+        await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Hapus Paket'),
+            content: Text('Yakin hapus paket "${pkg.name}"?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Batal'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Hapus'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+
+    if (!ok) return;
+
+    try {
+      if (canManageOnline) {
+        await _packageRepo.deletePackage(eventId, pkg.id);
+        if (!mounted) return;
+        setState(() => _packages.removeWhere((x) => x.id == pkg.id));
+      } else {
+        setState(() => _draftPackages.remove(pkg));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('❌ Gagal hapus paket: $e')));
+    }
+  }
+
+  Future<void> _togglePackageActive(EventPackage pkg, bool v) async {
+    final eventId = widget.event?.id ?? 0;
+    if (!_isEditMode || eventId <= 0) return;
+    try {
+      final updated = pkg.copyWith(isActive: v);
+      final res = await _packageRepo.updatePackage(
+        eventId,
+        updated.id,
+        updated,
+      );
+      if (!mounted) return;
+      setState(() {
+        final idx = _packages.indexWhere((x) => x.id == res.id);
+        if (idx >= 0) _packages[idx] = res;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('❌ Gagal update status paket: $e')),
+      );
+    }
+  }
+
+  // ============================
   // HELPERS
   // ============================
   Widget _buildTextField({
@@ -1226,7 +2160,6 @@ class _EventFormState extends State<EventForm> {
     TextInputAction? textInputAction,
   }) {
     final isMultiline = !isNumber && maxLines > 1;
-
     return Padding(
       padding: EdgeInsets.symmetric(vertical: sizes.gapSm),
       child: TextFormField(
@@ -1387,8 +2320,9 @@ class _EventFormState extends State<EventForm> {
       child: BlocBuilder<EventLocationBloc, EventLocationState>(
         builder: (context, state) {
           if (state is LocationLoaded) {
-            if (state.locations.isEmpty)
+            if (state.locations.isEmpty) {
               return const Text("Tidak ada lokasi tersedia.");
+            }
             return DropdownButtonFormField<int>(
               isExpanded: true,
               initialValue: _selectedLocationId,
@@ -1422,12 +2356,10 @@ class _EventFormState extends State<EventForm> {
       builder: (context, state) {
         if (state is DeviceLoaded) {
           if (state.devices.isEmpty) return const Text("Tidak ada device.");
-
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: state.devices.map((device) {
               final checked = _selectedDeviceIds.contains(device.id);
-
               return CheckboxListTile(
                 title: Text(
                   device.name,
@@ -1459,7 +2391,7 @@ class _EventFormState extends State<EventForm> {
   }
 
   // ============================================================
-  // ✅ Add-Ons Section (CASH only)
+  // Add-Ons Section (tidak berubah)
   // ============================================================
   Widget _buildAddOnsSection(AppSizes sizes) {
     final canManageOnline = _isEditMode && (widget.event?.id ?? 0) > 0;
@@ -1526,11 +2458,9 @@ class _EventFormState extends State<EventForm> {
               separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (context, i) {
                 final a = list[i];
-
                 final price = NumberFormat.decimalPattern(
                   'id_ID',
                 ).format(a.price);
-
                 final isInPromo = a.isInPromoPeriod;
                 final effectivePrice = a.effectivePrice;
                 final priceDisplay = isInPromo && effectivePrice < a.price
@@ -1538,13 +2468,11 @@ class _EventFormState extends State<EventForm> {
                         'id_ID',
                       ).format(effectivePrice)
                     : price;
-
                 final period =
                     (a.promoStartDate != null && a.promoEndDate != null)
                     ? ' • ${DateFormat('d MMM HH:mm', 'id_ID').format(a.promoStartDate!)}'
                           ' - ${DateFormat('d MMM HH:mm', 'id_ID').format(a.promoEndDate!)}'
                     : '';
-
                 final subtitleText = isInPromo && effectivePrice < a.price
                     ? 'Rp $priceDisplay (promo aktif)$period'
                     : 'Rp $price';
@@ -1591,6 +2519,50 @@ class _EventFormState extends State<EventForm> {
                                   ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
+                                const SizedBox(height: 2),
+                                // ✅ Badge untuk status QR/Invoice
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: a.printQr
+                                        ? Colors.green.shade100
+                                        : Colors.orange.shade100,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: a.printQr
+                                          ? Colors.green.shade300
+                                          : Colors.orange.shade300,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        a.printQr
+                                            ? Icons.qr_code
+                                            : Icons.receipt,
+                                        size: 14,
+                                        color: a.printQr
+                                            ? Colors.green.shade700
+                                            : Colors.orange.shade700,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        a.printQr ? 'Cetak QR' : 'Invoice Only',
+                                        style: TextStyle(
+                                          fontSize: sizes.caption - 1,
+                                          color: a.printQr
+                                              ? Colors.green.shade800
+                                              : Colors.orange.shade800,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -1624,10 +2596,9 @@ class _EventFormState extends State<EventForm> {
     );
   }
 
-  // ===== Add-on dialogs + CRUD =====
+  // ===== Add-on dialogs + CRUD (tidak berubah) =====
   Future<void> _openAddOnDialog({EventAddOn? editing}) async {
     final isEditing = editing != null;
-
     final eventId = widget.event?.id ?? 0;
     final canManageOnline = _isEditMode && eventId > 0;
 
@@ -1639,10 +2610,11 @@ class _EventFormState extends State<EventForm> {
     );
 
     bool isActive = editing?.isActive ?? true;
-
     bool promoEnabled =
         (editing?.promoPrice != null && (editing?.promoPrice ?? 0) > 0) ||
         (editing?.promoStartDate != null && editing?.promoEndDate != null);
+
+    bool printQr = editing?.printQr ?? true; // ✅ Default true
 
     final promoPriceCtrl = TextEditingController(
       text: (editing?.promoPrice != null && (editing?.promoPrice ?? 0) > 0)
@@ -1670,7 +2642,6 @@ class _EventFormState extends State<EventForm> {
       barrierDismissible: true,
       builder: (ctx) {
         bool saving = false;
-
         return StatefulBuilder(
           builder: (ctx, setD) {
             String fmtDt(DateTime? dt) {
@@ -1681,11 +2652,9 @@ class _EventFormState extends State<EventForm> {
             Future<void> onSave() async {
               if (saving) return;
               setD(() => saving = true);
-
               try {
                 final name = nameCtrl.text.trim();
                 final price = parseMoney(priceCtrl.text);
-
                 if (name.isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('❌ Nama add-on wajib diisi')),
@@ -1698,7 +2667,6 @@ class _EventFormState extends State<EventForm> {
                   );
                   return;
                 }
-
                 int? promoPrice;
                 if (promoEnabled) {
                   promoPrice = parseMoney(promoPriceCtrl.text);
@@ -1743,6 +2711,7 @@ class _EventFormState extends State<EventForm> {
                   promoPrice: promoPrice,
                   promoStartDate: promoStart,
                   promoEndDate: promoEnd,
+                  printQr: printQr, // ✅ Include printQr
                 );
 
                 if (canManageOnline) {
@@ -1846,6 +2815,63 @@ class _EventFormState extends State<EventForm> {
                           ),
                           contentPadding: EdgeInsets.zero,
                         ),
+
+                      // ✅ Radio button untuk Print QR
+                      Container(
+                        margin: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.blue.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Cetak QR Code',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: RadioListTile<bool>(
+                                    value: true,
+                                    groupValue: printQr,
+                                    onChanged: (v) {
+                                      if (v != null) setD(() => printQr = v);
+                                    },
+                                    title: const Text('Aktif'),
+                                    subtitle: const Text(
+                                      'Cetak QR code untuk add-on ini',
+                                    ),
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: RadioListTile<bool>(
+                                    value: false,
+                                    groupValue: printQr,
+                                    onChanged: (v) {
+                                      if (v != null) setD(() => printQr = v);
+                                    },
+                                    title: const Text('Non-Aktif'),
+                                    subtitle: const Text(
+                                      'Hanya masuk invoice, tidak dicetak QR',
+                                    ),
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+
                       SwitchListTile(
                         value: promoEnabled,
                         onChanged: (v) {
@@ -1950,7 +2976,6 @@ class _EventFormState extends State<EventForm> {
   Future<void> _deleteAddOn(EventAddOn a) async {
     final eventId = widget.event?.id ?? 0;
     final canManageOnline = _isEditMode && eventId > 0;
-
     final ok =
         await showDialog<bool>(
           context: context,
@@ -1970,9 +2995,7 @@ class _EventFormState extends State<EventForm> {
           ),
         ) ??
         false;
-
     if (!ok) return;
-
     try {
       if (canManageOnline) {
         await _addOnRepo.deleteAddOn(eventId, a.id);
@@ -1997,6 +3020,7 @@ class _EventFormState extends State<EventForm> {
     int? promoPrice,
     DateTime? promoStartDate,
     DateTime? promoEndDate,
+    bool? printQr,
   }) {
     return EventAddOn(
       id: base.id,
@@ -2007,35 +3031,43 @@ class _EventFormState extends State<EventForm> {
       promoPrice: promoPrice ?? base.promoPrice,
       promoStartDate: promoStartDate ?? base.promoStartDate,
       promoEndDate: promoEndDate ?? base.promoEndDate,
+      printQr: printQr ?? base.printQr,
     );
   }
 
   Future<void> _toggleAddOnActive(EventAddOn a, bool v) async {
     final eventId = widget.event?.id ?? 0;
-    final canManageOnline = _isEditMode && eventId > 0;
-    if (!canManageOnline) return;
+    if (!_isEditMode || eventId <= 0) return;
+
+    // Optimistic update
+    setState(() {
+      final idx = _addOns.indexWhere((x) => x.id == a.id);
+      if (idx >= 0) _addOns[idx] = _cloneAddOn(_addOns[idx], isActive: v);
+    });
 
     try {
-      final updated = _cloneAddOn(
-        a,
-        isActive: v,
-        promoPrice: a.promoPrice,
-        promoStartDate: a.promoStartDate,
-        promoEndDate: a.promoEndDate,
+      final api = context.read<ApiClient>();
+      final response = await api.put(
+        '/api/v1/events/$eventId/add-ons/${a.id}',
+        body: {'is_active': v}, // ← kirim langsung snake_case
       );
 
-      final res = await _addOnRepo.updateAddOn(eventId, updated.id, updated);
+      debugPrint('Toggle response: $response');
 
       if (!mounted) return;
-      setState(() {
-        final idx = _addOns.indexWhere((x) => x.id == res.id);
-        if (idx >= 0) _addOns[idx] = res;
-      });
+      // Reload dari server buat pastikan sync
+      final list = await _addOnRepo.listAddOns(eventId);
+      setState(() => _addOns = list);
     } catch (e) {
+      // Rollback
+      setState(() {
+        final idx = _addOns.indexWhere((x) => x.id == a.id);
+        if (idx >= 0) _addOns[idx] = _cloneAddOn(_addOns[idx], isActive: !v);
+      });
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('❌ Gagal update status add-on: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('❌ Gagal: $e')));
     }
   }
 }
@@ -2046,16 +3078,11 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    if (newValue.text.isEmpty) {
-      return newValue.copyWith(text: '');
-    }
-
+    if (newValue.text.isEmpty) return newValue.copyWith(text: '');
     final sanitized = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
     final number = int.tryParse(sanitized) ?? 0;
-
     final formatter = NumberFormat.decimalPattern('id_ID');
     final newText = formatter.format(number);
-
     return TextEditingValue(
       text: newText,
       selection: TextSelection.collapsed(offset: newText.length),

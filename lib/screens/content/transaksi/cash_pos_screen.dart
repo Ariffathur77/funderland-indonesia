@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
-import 'package:funderland_indonesia/models/eventaddon.dart';
+import 'package:funderland_indonesia/models/event_add_on.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/screens/content/event/widgets/event_form.dart';
 import 'package:intl/intl.dart';

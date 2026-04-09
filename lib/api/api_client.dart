@@ -23,7 +23,7 @@ class ApiClient {
 
   // Base URL
   final String baseUrl = "https://funderlandindonesia.com/api/v1";
-  final String printnodeMiniBase = "https://print.funderlandindonesia.com";
+  final String printnodeMiniBase = "https://funderlandindonesia.com";
 
   // ===========================
   // STORAGE KEYS
@@ -1425,6 +1425,14 @@ class ApiClient {
     final res = await post(endpoint, useCustomerToken: false, body: {});
 
     return (res is Map<String, dynamic>) ? res : <String, dynamic>{'raw': res};
+  }
+
+  Future<Map<String, dynamic>> getBookingByQr({
+    required String apiKey,
+    required String qrCode,
+  }) async {
+    const endpoint = '/bookings/check';
+    return await get(endpoint, queryParameters: {'api_key': apiKey, 'qr_code': qrCode}, useCustomerToken: false);
   }
 
   // ===========================

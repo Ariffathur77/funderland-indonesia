@@ -24,6 +24,7 @@ CustomerTransaction _$CustomerTransactionFromJson(Map<String, dynamic> json) =>
       checkinCashierName: json['checkin_cashier_name'] as String?,
       paymentDate: _dateFromJson(json['payment_date']),
       eventNameFromApi: json['event_name'] as String?,
+      packageName: json['package_name'] as String?,
     );
 
 Map<String, dynamic> _$CustomerTransactionToJson(
@@ -45,8 +46,29 @@ Map<String, dynamic> _$CustomerTransactionToJson(
   'checkin_cashier_name': instance.checkinCashierName,
   'payment_date': instance.paymentDate?.toIso8601String(),
   'event_name': instance.eventNameFromApi,
+  'package_name': instance.packageName,
 };
 
+CustomerTransactionDetail _$CustomerTransactionDetailFromJson(
+  Map<String, dynamic> json,
+) => CustomerTransactionDetail(
+  id: json['id'] as String,
+  saleEvent: CustomerSaleEvent.fromJson(
+    json['sale_event'] as Map<String, dynamic>,
+  ),
+  qty: json['qty'] == null ? 0 : _intFromJson(json['qty']),
+  companionQty: json['companion_qty'] == null
+      ? 0
+      : _intFromJson(json['companion_qty']),
+  priceAtTransaction: json['price_at_transaction'] == null
+      ? 0
+      : _intFromJson(json['price_at_transaction']),
+  companionPriceAtTransaction: json['companion_price_at_transaction'] == null
+      ? 0
+      : _intFromJson(json['companion_price_at_transaction']),
+  total: json['total'] == null ? 0 : _intFromJson(json['total']),
+  tickets: _ticketsFromJson(json['tickets']),
+);
 
 Map<String, dynamic> _$CustomerTransactionDetailToJson(
   CustomerTransactionDetail instance,
@@ -79,6 +101,21 @@ Map<String, dynamic> _$CustomerLocationToJson(CustomerLocation instance) =>
       'longitude': instance.longitude,
     };
 
+CustomerSaleEvent _$CustomerSaleEventFromJson(Map<String, dynamic> json) =>
+    CustomerSaleEvent(
+      id: json['id'] == null ? 0 : _intFromJson(json['id']),
+      name: json['name'] as String? ?? 'Unknown Event',
+      price: json['price'] == null ? 0 : _intFromJson(json['price']),
+      weekendPrice: (json['weekend_price'] as num?)?.toInt() ?? 0,
+      description: json['description'] as String?,
+      locationId: _nullableIntFromJson(json['location_id']),
+      locationName: json['location_name'] as String?,
+      location: _locationFromJson(json['location']),
+      createdAt: _dateFromJson(json['created_at']),
+      updatedAt: _dateFromJson(json['updated_at']),
+      dayType: json['day_type'] as String?,
+      eventManagementId: _nullableIntFromJson(json['event_management_id']),
+    );
 
 Map<String, dynamic> _$CustomerSaleEventToJson(CustomerSaleEvent instance) =>
     <String, dynamic>{
@@ -96,6 +133,19 @@ Map<String, dynamic> _$CustomerSaleEventToJson(CustomerSaleEvent instance) =>
       'event_management_id': instance.eventManagementId,
     };
 
+CustomerTicket _$CustomerTicketFromJson(Map<String, dynamic> json) =>
+    CustomerTicket(
+      id: _nullableIntFromJson(json['id']),
+      qrCode: json['qr_code'] as String?,
+      code: json['code'] as String?,
+      qrImage: json['qr_image'] as String?,
+      status: json['status'] as String?,
+      usedByName: json['used_by_name'] as String?,
+      cashierName: json['cashier_name'] as String?,
+      usedAt: _nullableDateFromJson(json['used_at']),
+      usedById: _nullableIntFromJson(json['used_by_id']),
+      usedDeviceId: _nullableIntFromJson(json['used_device_id']),
+    );
 
 Map<String, dynamic> _$CustomerTicketToJson(CustomerTicket instance) =>
     <String, dynamic>{

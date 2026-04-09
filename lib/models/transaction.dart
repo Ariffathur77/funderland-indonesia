@@ -62,6 +62,9 @@ class Transaction {
   // API returns: add_ons: "[{\"name\": \"Gelang\", \"qty\": 2, \"price\": 1, \"total\": 2}]"
   final String? addOnsJson;
 
+  final List<Map<String, dynamic>> addOns;
+  final String? packageName;
+
   // ===== new fields from /transactions/paid API =====
   final int? qty;
   final int? companionQty;
@@ -96,6 +99,8 @@ class Transaction {
     this.eventLocationAddress,
     this.addOnsTotalFromApi,
     this.addOnsJson,
+    this.addOns = const [],
+    this.packageName,
     this.qty,
     this.companionQty,
     this.usedQty,
@@ -521,9 +526,18 @@ class Transaction {
           json['alamatLokasi']?.toString(),
       addOnsTotalFromApi: _parseAddOnsTotalFromApi(json),
       addOnsJson: _parseAddOnsJson(json),
+      addOns: (json['add_ons'] as List<dynamic>? ?? [])
+          .map((e) => e as Map<String, dynamic>)
+          .toList(),
       qty: parseInt(json['qty'] ?? json['Qty']),
       companionQty: parseInt(json['companion_qty'] ?? json['companionQty']),
       usedQty: parseInt(json['used_qty'] ?? json['usedQty']),
+      packageName: () {
+        final v =
+            (json['package_name'] ?? json['packageName'])?.toString().trim() ??
+            '';
+        return v.isNotEmpty ? v : null;
+      }(),
     );
   }
 

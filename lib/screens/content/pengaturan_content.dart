@@ -15,8 +15,8 @@ import 'package:funderland_indonesia/bloc/print/print_event.dart' as print_node;
 import 'package:funderland_indonesia/bloc/print/print_state.dart' as print_node;
 import 'package:funderland_indonesia/widgets/print_node_section.dart';
 
-const String _printApiBase = 'https://print.funderlandindonesia.com';
-const String _printWsUrl = 'wss://print.funderlandindonesia.com/ws';
+const String _printApiBase = 'https://funderlandindonesia.com';
+const String _printWsUrl = 'wss://funderlandindonesia.com/ws';
 const String _agentDownloadUrl =
     'https://print.funderlandindonesia.com/download';
 
@@ -64,7 +64,7 @@ class _PengaturanContentState extends State<PengaturanContent> {
       final uri = Uri.parse('$_printWsUrl?key=$agentKey');
       _wsChannel = WebSocketChannel.connect(uri);
 
-// optimistic: wait for server hello
+      // optimistic: wait for server hello
 
       _wsSub = _wsChannel!.stream.listen(
         _onWsMessage,

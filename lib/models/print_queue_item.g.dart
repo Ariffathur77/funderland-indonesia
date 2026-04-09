@@ -12,11 +12,9 @@ PrintQueueItem _$PrintQueueItemFromJson(Map<String, dynamic> json) =>
       eventName: json['event_name'] as String?,
       bookingDate: json['booking_date'] as String?,
       customerPhone: json['customer_phone'] as String?,
-      tickets:
-          (json['tickets'] as List<dynamic>?)
-              ?.map((e) => TicketItem.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
+      tickets: (json['tickets'] as List<dynamic>)
+          .map((e) => TicketItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
 
 Map<String, dynamic> _$PrintQueueItemToJson(PrintQueueItem instance) =>
@@ -25,7 +23,7 @@ Map<String, dynamic> _$PrintQueueItemToJson(PrintQueueItem instance) =>
       'event_name': instance.eventName,
       'booking_date': instance.bookingDate,
       'customer_phone': instance.customerPhone,
-      'tickets': instance.tickets.map((e) => e.toJson()).toList(),
+      'tickets': instance.tickets,
     };
 
 TicketItem _$TicketItemFromJson(Map<String, dynamic> json) => TicketItem(

@@ -22,6 +22,7 @@ import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_state.dart';
 import 'package:funderland_indonesia/models/customer_transaction.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
+import 'package:funderland_indonesia/repositories/booking_repository.dart';
 import 'package:funderland_indonesia/repositories/customer_auth_repository.dart';
 import 'package:funderland_indonesia/utils/datetime_wib.dart' as wib;
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
@@ -43,6 +44,7 @@ class SalesDetailScreen extends StatefulWidget {
 class _SalesDetailScreenState extends State<SalesDetailScreen> {
   // Lebih stabil untuk sharePositionOrigin
   final GlobalKey _scaffoldKey = GlobalKey();
+  static const String _localAgentBase = 'http://127.0.0.1:8080';
 
   bool _isStaffLogin = false;
 
@@ -417,6 +419,28 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     return p;
   }
 
+  // ✅ Helper method untuk mendapatkan booking ID yang benar untuk WhatsApp API
+  String _getBookingId(dynamic obj) {
+    try {
+      final id = (obj as dynamic).id;
+      if (id == null) return '';
+
+      final idStr = id.toString();
+      // Jika sudah dalam format booking-xxx, gunakan langsung
+      if (idStr.startsWith('booking-')) {
+        return idStr;
+      }
+      // Jika id numerik, buat format booking-xxx
+      if (int.tryParse(idStr) != null) {
+        return 'booking-$idStr';
+      }
+      // Jika bukan numerik dan bukan booking format, kembalikan kosong
+      return '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   // ✅ Safe customer name for Transaction (staff view) - '-' if no phone
   String _getSafeNameFromStaff(Transaction tx) {
     final phone = _getSafePhoneFromStaff(tx);
@@ -433,12 +457,11 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   // Auto-detects agent by IP address - no manual selection needed
   // ============================================================
   // PrintNode API Constants
-  static const String _printApiBase = 'https://print.funderlandindonesia.com';
+  static const String _printApiBase = 'https://funderlandindonesia.com';
 
   // Get API key from SharedPreferences or use default
   static const String _printApiKeyPrefsKey = 'print_api_key';
 
-  // Default API key (pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0)
   static const String _defaultPrintApiKey =
       'pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0';
 
@@ -456,24 +479,92 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     return _defaultPrintApiKey;
   }
 
-  // Get current agent info from API (auto-detected by IP)
-  Future<String?> _getCurrentAgentName() async {
+  String? _getBearerToken() {
     try {
-      final response = await http
-          .get(
-            Uri.parse('$_printApiBase/api/agent/me'),
-            headers: {'Accept': 'application/json'},
-          )
-          .timeout(const Duration(seconds: 10));
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['name'] as String?;
+      final authState = context.read<AuthBloc>().state;
+      if (authState is AuthAuthenticated) {
+        return authState.token;
       }
-    } catch (e) {
-      debugPrint('[PRINT] Error getting agent: $e');
-    }
+    } catch (_) {}
     return null;
+  }
+
+  // Get current agent info from API (auto-detected by IP)
+  Future<Map<String, dynamic>?> _getCurrentAgentInfo() async {
+    try {
+      final instanceRes = await http
+          .get(Uri.parse('$_localAgentBase/api/instance'))
+          .timeout(const Duration(seconds: 5));
+
+      if (instanceRes.statusCode != 200) return null;
+
+      final instanceData = jsonDecode(instanceRes.body) as Map<String, dynamic>;
+      final instanceId = instanceData['instance_id'] as String?;
+      if (instanceId == null || instanceId.isEmpty) return null;
+
+      // ✅ Gunakan API key dari SharedPreferences terlebih dahulu
+      final apiKey = await _getPrintApiKey();
+      final token = _getBearerToken();
+      final headers = <String, String>{
+        'Accept': 'application/json',
+        'X-Instance-Id': instanceId,
+        'X-API-Key': apiKey,
+      };
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $token';
+      }
+
+      final agentRes = await http
+          .get(
+            Uri.parse('$_printApiBase/api/v1/printbridge/agents/my-device'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (agentRes.statusCode == 401 || agentRes.statusCode == 403) {
+        // API key tidak valid - beri instruksi untuk update
+        debugPrint(
+          '[PRINT] API key tidak valid. Status: ${agentRes.statusCode}',
+        );
+        return null;
+      }
+
+      if (agentRes.statusCode != 200) return null;
+
+      final body = jsonDecode(agentRes.body) as Map<String, dynamic>;
+      final ok = body['ok'] as bool? ?? false;
+      if (!ok) return null;
+
+      final agent = body['agent'] as Map<String, dynamic>;
+      final rawPrinters = agent['printers'] as List? ?? [];
+
+      final printerNames = rawPrinters
+          .map((p) {
+            if (p is String) return p;
+            if (p is Map) return (p['name'] ?? '').toString();
+            return p.toString();
+          })
+          .where((n) => n.isNotEmpty)
+          .toList();
+
+      final rawDefault = agent['default_printer'] as String?;
+      final effectiveDefault =
+          (rawDefault != null &&
+              rawDefault.isNotEmpty &&
+              printerNames.contains(rawDefault))
+          ? rawDefault
+          : (printerNames.isNotEmpty ? printerNames.first : null);
+
+      return {
+        ...agent,
+        'printers': printerNames,
+        'default_printer': effectiveDefault,
+        'online': agent['online'] == true,
+      };
+    } catch (e) {
+      debugPrint('[PRINT] Error getting agent info: $e');
+      return null;
+    }
   }
 
   Future<void> _printWithPrintNode({
@@ -481,12 +572,13 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required String eventName,
     required List<CustomerTicket> tickets,
     required String customerName,
+    String? bookingDate,
+    int companionQty = 0,
     int copies = 1,
   }) async {
-    // Get current agent (auto-detected by IP)
-    final agentName = await _getCurrentAgentName();
+    final agent = await _getCurrentAgentInfo();
 
-    if (agentName == null || agentName.isEmpty) {
+    if (agent == null) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -499,68 +591,119 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       return;
     }
 
-    // Get API key from SharedPreferences
-    final apiKey = await _getPrintApiKey();
+    final agentName = agent['name'] as String? ?? '';
+    final isOnline = agent['online'] == true;
+    final defaultPrinter = agent['default_printer'] as String?;
 
-    if (apiKey.isEmpty) {
+    if (agentName.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            '❌ API Key belum dikonfigurasi. Silakan atur di Pengaturan > Printer.',
-          ),
+          content: Text('❌ Nama agent tidak ditemukan'),
           backgroundColor: Colors.red,
         ),
       );
       return;
     }
 
-    debugPrint('[PRINT] Using agent: $agentName');
-
-    // Get valid tickets (with QR code)
-    final validTickets = tickets
-        .where((t) => t.qrCodeSafe.trim().isNotEmpty)
-        .toList();
-
-    if (validTickets.isEmpty) {
+    if (!isOnline) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('⚠️ Tiket tidak memiliki QR code untuk dicetak.'),
+          content: Text('❌ Printer agent offline. Pastikan komputer menyala.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    if (defaultPrinter == null || defaultPrinter.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '⚠️ Printer belum terhubung. Pastikan printer dalam keadaan menyala.',
+          ),
           backgroundColor: Colors.orange,
         ),
       );
       return;
     }
 
-    // ✅ BATCH PRINTING: Build items array with all QR codes
-    final List<Map<String, dynamic>> items = [];
-    for (final ticket in validTickets) {
-      final cleanQrCode = ticket.qrCodeSafe
-          .replaceAll('(', '')
-          .replaceAll(')', '');
-      items.add({'qr_code': '($cleanQrCode)'});
+    final apiKey = await _getPrintApiKey();
+
+    // Collect all QR data from tickets and add-ons
+    final List<Map<String, dynamic>> allQrItems = [];
+
+    // Add QR from tickets
+    for (final ticket in tickets) {
+      final qrData = ticket.qrCodeSafe.trim();
+      if (qrData.isNotEmpty) {
+        allQrItems.add({'qr_code': qrData, 'type': 'ticket'});
+      }
     }
 
-    // Format order time
-    final orderTime = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
+    // For now, we don't have addOns parameter in this method
+    // TODO: Add addOns parameter if needed
 
-    // ✅ Send BATCH request (1 request for all tickets)
+    if (allQrItems.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('⚠️ Tidak ada QR code untuk dicetak.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    final List<Map<String, dynamic>> items = [];
+    for (int i = 0; i < allQrItems.length; i++) {
+      final item = allQrItems[i];
+      final cleanQrCode = item['qr_code']
+          .replaceAll('(', '')
+          .replaceAll(')', '')
+          .trim();
+
+      final ticketType = item['type'] == 'ticket'
+          ? 'U'
+          : 'A'; // U for ticket, A for add-on
+
+      final totalItems = allQrItems.length;
+      items.add({
+        'qr_code': '($cleanQrCode)',
+        'ticket_type': ticketType,
+        'ticket_number': '${i + 1}/$totalItems',
+      });
+    }
+
+    final bDate = bookingDate?.isNotEmpty == true
+        ? bookingDate!
+        : DateTime.now().toIso8601String().substring(0, 10);
+
+    final token = _getBearerToken();
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      'X-API-Key': apiKey,
+    };
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+
     try {
       final response = await http
           .post(
-            Uri.parse('$_printApiBase/api/jobs/multi'),
-            headers: {
-              'Accept': 'application/json',
-              'Content-Type': 'application/json',
-              'X-API-Key': apiKey,
-            },
+            Uri.parse('$_printApiBase/api/v1/printbridge/print/multi'),
+            headers: headers,
             body: jsonEncode({
-              'paper': 'thermal_80mm',
-              'event_name': eventName,
-              'order_time': orderTime,
-              'items': items,
+              'agent_name': agentName,
+              'printer': defaultPrinter,
+              'paper': 'qr_5x5cm_centered',
               'copies': copies,
+              'event_name': eventName,
+              'booking_date': bDate,
+              'items': items,
               'options': {
                 'page_break_between_items': true,
                 'continuous_print': false,
@@ -572,18 +715,24 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       if (!mounted) return;
 
       if (response.statusCode == 200 || response.statusCode == 201) {
+        final result = jsonDecode(response.body);
+        final jobId = result['job_id'] as String?;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '✅ Print ${validTickets.length} QR dikirim ke printer default ($agentName)',
+              '✅ Print ${allQrItems.length} QR dikirim ke $defaultPrinter'
+              '${jobId != null ? " (Job: $jobId)" : ""}',
             ),
             backgroundColor: Colors.green,
           ),
         );
       } else {
+        final body = jsonDecode(response.body);
+        final errorMsg =
+            body['error'] ?? body['message'] ?? 'Status ${response.statusCode}';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ Gagal print QR: ${response.statusCode}'),
+            content: Text('❌ Gagal print: $errorMsg'),
             backgroundColor: Colors.red,
           ),
         );
@@ -856,15 +1005,17 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             orderId: oid,
             showAddOns: true,
             useCustomerToken: true,
+            packageName: (tx.packageName ?? '').toString().trim(),
           ),
           const SizedBox(height: 16),
           _cardQrOrInfo(
             context,
             isDesktop: isDesktop,
             tickets: tickets,
-            companionQty:
-                d0?.companionQty ??
-                0, // ✅ Gunakan companionQty dari transaction details
+            companionQty: tx.details.fold<int>(
+              0,
+              (sum, d) => sum + (d.companionQty ?? 0),
+            ),
             qrHeaderAction: (paid && tx.ticketQRCodes.isNotEmpty)
                 ? _qrActionsRow(
                     context: context,
@@ -879,6 +1030,10 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                     locationId: locId, // ✅ FIX
                     customerName: _getSafeNameFromCustomer(tx),
                     saleEvent: se,
+                    companionQty: tx.details.fold<int>(
+                      0,
+                      (sum, d) => sum + (d.companionQty ?? 0),
+                    ),
                   )
                 : null,
           ),
@@ -1021,15 +1176,18 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             orderId: addOnsKey,
             showAddOns: true,
             useCustomerToken: false,
+            packageName: (tx.packageName ?? '').toString().trim(),
           ),
           const SizedBox(height: 16),
           _cardQrOrInfo(
             context,
             isDesktop: isDesktop,
             tickets: tickets,
-            companionQty:
-                d0?.companionQty ??
-                0, // ✅ Gunakan companionQty dari transaction details
+            addOns: tx.addOns,
+            companionQty: tx.details.fold<int>(
+              0,
+              (sum, d) => sum + (d.companionQty ?? 0),
+            ),
             qrHeaderAction: paid
                 ? _qrActionsRow(
                     context: context,
@@ -1042,8 +1200,13 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                     tickets: tickets,
                     useCustomerToken: false,
                     locationId: locId, // ✅ FIX
+                    addOns: tx.addOns,
                     customerName: _getSafeNameFromStaff(tx),
                     saleEvent: se,
+                    companionQty: tx.details.fold<int>(
+                      0,
+                      (sum, d) => sum + (d.companionQty ?? 0),
+                    ),
                   )
                 : null,
           ),
@@ -1076,8 +1239,10 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required List<CustomerTicket> tickets,
     required bool useCustomerToken,
     required int locationId, // ✅ parameter dipakai beneran
+    List<Map<String, dynamic>>? addOns,
     String? customerName, // ✅ ADD: customer name for printing
     CustomerSaleEvent? saleEvent, // ✅ ADD: sale event for printing
+    int companionQty = 0, // ✅ ADD: jumlah tiket pendamping
   }) {
     if (!isPaid) return const SizedBox.shrink();
 
@@ -1098,6 +1263,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           eventName: eventName,
           tickets: tickets,
           customerName: customerName ?? 'Customer',
+          companionQty: companionQty,
         );
       } finally {
         if (mounted) setState(() => _printing = false);
@@ -1107,6 +1273,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     Future<void> doSendWa() async {
       final messenger = ScaffoldMessenger.of(context);
       final apiClient = context.read<ApiClient>();
+      final bookingRepo = BookingRepository(apiClient: apiClient);
 
       if (orderId.trim().isEmpty) {
         messenger.showSnackBar(
@@ -1120,10 +1287,9 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
 
       setState(() => _sendingWa = true);
       try {
-        await apiClient.sendWhatsAppQrOnly(
-          orderId: orderId.trim(),
-          useCustomerToken: useCustomerToken,
-        );
+        // Use the transaction ID from the order ID for WhatsApp sending
+        final transactionId = orderId.trim();
+        await bookingRepo.sendWhatsappReceipt(transactionId);
 
         if (!mounted) return;
         messenger.showSnackBar(
@@ -1397,6 +1563,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     String? orderId,
     bool showAddOns = false,
     bool useCustomerToken = false,
+    String packageName = '',
   }) {
     final device = ResponsiveHelper.deviceSize(context);
 
@@ -1494,6 +1661,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                   ticketTotalRp: totalTicketRp,
                   grandTotalRp: grandTotalRp, // ✅ dari API
                   useCustomerToken: useCustomerToken,
+                  packageName: packageName,
                 ),
               ],
             ],
@@ -1507,12 +1675,18 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
   Widget _buildSelectedAddOnsSection(
     BuildContext context,
     String orderId, {
-    required int ticketTotalRp, // tiket murni (tanpa add-ons)
-    required int grandTotalRp, // ✅ dari API (SUDAH include add-ons)
+    required int ticketTotalRp,
+    required int grandTotalRp,
     required bool useCustomerToken,
+    String packageName = '',
   }) {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _fetchSelectedAddOns(orderId, useCustomerToken: useCustomerToken),
+    return FutureBuilder<
+      ({List<Map<String, dynamic>> items, String packageName})
+    >(
+      future: _fetchSelectedAddOnsWithPackage(
+        orderId,
+        useCustomerToken: useCustomerToken,
+      ),
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return Padding(
@@ -1539,17 +1713,21 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
         }
         if (snap.hasError) return const SizedBox.shrink();
 
-        final items = snap.data ?? const [];
-        if (items.isEmpty) return const SizedBox.shrink();
+        final result = snap.data;
+        if (result == null || result.items.isEmpty)
+          return const SizedBox.shrink();
+
+        final items = result.items;
+        // ✅ Gunakan packageName dari caller kalau result tidak punya
+        final effectivePackageName = result.packageName.isNotEmpty
+            ? result.packageName
+            : packageName;
 
         int addOnGrand = 0;
         for (final it in items) {
           addOnGrand += _intFromJson(it['total']);
         }
 
-        // ✅ Ticket tanpa add-ons paling aman:
-        // jika ticketTotalRp kebetulan masih salah (karena API aneh),
-        // fallback ke grandTotal - addons.
         final int ticketWithoutAddOns = (grandTotalRp - addOnGrand) > 0
             ? (grandTotalRp - addOnGrand)
             : ticketTotalRp;
@@ -1567,6 +1745,52 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
               ),
             ),
             const SizedBox(height: 10),
+
+            // ✅ Nama paket — langsung dari record terpisah, tidak via _package_name
+            if (packageName.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.blue.shade100),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.card_giftcard,
+                        size: 16,
+                        color: Colors.blue.shade700,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Paket: ',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.blue.shade700,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          packageName,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.blue.shade900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
 
             ...items.map((it) {
               final name = (it['name'] ?? '-').toString();
@@ -1590,8 +1814,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                 'Total Tiket (Tanpa Add-Ons)',
                 _currency.format(ticketWithoutAddOns),
               ),
-
-              // ✅ INI YANG BENAR: grand total dari API (sudah include add-ons)
               _infoTile('Grand Total', _currency.format(grandTotalRp)),
             ],
           ],
@@ -1600,28 +1822,92 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     );
   }
 
-  Future<List<Map<String, dynamic>>> _fetchSelectedAddOns(
+  // Future<List<Map<String, dynamic>>> _fetchSelectedAddOns(
+  //   String salesId, {
+  //   required bool useCustomerToken,
+  // }) async {
+  //   try {
+  //     final apiClient = context.read<ApiClient>();
+
+  //     String path;
+  //     final sidRaw = salesId.trim();
+  //     if (sidRaw.isEmpty) return [];
+
+  //     final sid = sidRaw.toLowerCase();
+
+  //     if (sid.startsWith('booking-')) {
+  //       final parts = sid.split('-');
+  //       if (parts.length < 2) return [];
+  //       final bookingId = int.tryParse(parts[1]);
+  //       if (bookingId == null) return [];
+  //       path = '/transactions/booking-$bookingId/add-ons';
+  //     } else {
+  //       final txId = int.tryParse(sidRaw);
+  //       if (txId == null) return [];
+  //       path = '/transactions/$txId/add-ons';
+  //     }
+
+  //     final res = await apiClient.get(path, useCustomerToken: useCustomerToken);
+
+  //     dynamic data = res;
+  //     if (res is Map && res['data'] != null) data = res['data'];
+
+  //     // booking response: { booking_id, add_on_total, add_ons: [] }
+  //     if (data is Map && data['add_ons'] is List) {
+  //       final list = data['add_ons'] as List;
+  //       final packageName = (data['package_name'] ?? '').toString().trim();
+  //       return list.whereType<Map>().map((e) {
+  //         final item = Map<String, dynamic>.from(
+  //           e.map((k, v) => MapEntry(k.toString(), v)),
+  //         );
+  //         if (packageName.isNotEmpty) {
+  //           item['_package_name'] = packageName; // ✅ OK: Map sudah modifiable
+  //         }
+  //         return item;
+  //       }).toList();
+  //     }
+
+  //     // pos response: List[]
+  //     if (data is List) {
+  //       return data
+  //           .whereType<Map>()
+  //           .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+  //           .toList();
+  //     }
+
+  //     return [];
+  //   } catch (_) {
+  //     return [];
+  //   }
+  // }
+
+  Future<({List<Map<String, dynamic>> items, String packageName})>
+  _fetchSelectedAddOnsWithPackage(
     String salesId, {
     required bool useCustomerToken,
+    String packageName = '', // ✅ TAMBAH: diteruskan dari caller
   }) async {
     try {
       final apiClient = context.read<ApiClient>();
-
-      String path;
       final sidRaw = salesId.trim();
-      if (sidRaw.isEmpty) return [];
+      if (sidRaw.isEmpty)
+        return (items: <Map<String, dynamic>>[], packageName: packageName);
 
       final sid = sidRaw.toLowerCase();
+      String path;
 
       if (sid.startsWith('booking-')) {
         final parts = sid.split('-');
-        if (parts.length < 2) return [];
+        if (parts.length < 2)
+          return (items: <Map<String, dynamic>>[], packageName: packageName);
         final bookingId = int.tryParse(parts[1]);
-        if (bookingId == null) return [];
+        if (bookingId == null)
+          return (items: <Map<String, dynamic>>[], packageName: packageName);
         path = '/transactions/booking-$bookingId/add-ons';
       } else {
         final txId = int.tryParse(sidRaw);
-        if (txId == null) return [];
+        if (txId == null)
+          return (items: <Map<String, dynamic>>[], packageName: packageName);
         path = '/transactions/$txId/add-ons';
       }
 
@@ -1630,26 +1916,40 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       dynamic data = res;
       if (res is Map && res['data'] != null) data = res['data'];
 
-      // booking response: { booking_id, add_on_total, add_ons: [] }
       if (data is Map && data['add_ons'] is List) {
         final list = data['add_ons'] as List;
-        return list
+        // ✅ Coba baca dari response add-ons juga, fallback ke packageName dari caller
+        final pkgFromResponse = (data['package_name'] ?? '').toString().trim();
+        final effectivePkg = pkgFromResponse.isNotEmpty
+            ? pkgFromResponse
+            : packageName;
+        final items = list
             .whereType<Map>()
-            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+            .map(
+              (e) => Map<String, dynamic>.from(
+                e.map((k, v) => MapEntry(k.toString(), v)),
+              ),
+            )
             .toList();
+        return (items: items, packageName: effectivePkg);
       }
 
-      // pos response: List[]
       if (data is List) {
-        return data
+        final items = data
             .whereType<Map>()
-            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+            .map(
+              (e) => Map<String, dynamic>.from(
+                e.map((k, v) => MapEntry(k.toString(), v)),
+              ),
+            )
             .toList();
+        return (items: items, packageName: packageName);
       }
 
-      return [];
-    } catch (_) {
-      return [];
+      return (items: <Map<String, dynamic>>[], packageName: packageName);
+    } catch (e) {
+      debugPrint('[ADDONS] Error: $e');
+      return (items: <Map<String, dynamic>>[], packageName: packageName);
     }
   }
 
@@ -1660,59 +1960,37 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     return int.tryParse(v.toString()) ?? 0;
   }
 
-  // ✅ Helper method untuk mendeteksi companion ticket berdasarkan companionQty
-  // Jika companionQty > 0, maka ticket terakhir sejumlah companionQty adalah companion tickets
-  List<CustomerTicket> _getMainTickets(
-    List<CustomerTicket> tickets, {
-    int companionQty = 0,
-  }) {
-    if (companionQty <= 0) {
-      // Fallback: coba deteksi dari QR code
-      return tickets.where((t) => !_isCompanionTicketByQr(t)).toList();
-    }
-    // Jika companionQty tersedia,ambil ticket pertama (qty - companionQty)
-    final mainCount = tickets.length - companionQty;
-    if (mainCount <= 0) return [];
-    return tickets.take(mainCount).toList();
+  // ✅ Helper method untuk mendeteksi companion ticket berdasarkan QR code
+  List<CustomerTicket> _getMainTickets(List<CustomerTicket> tickets) {
+    return tickets.where((t) => !_isCompanionTicketByQr(t)).toList();
   }
 
-  // ✅ Ambil companion tickets berdasarkan companionQty
-  List<CustomerTicket> _getCompanionTickets(
-    List<CustomerTicket> tickets, {
-    int companionQty = 0,
-  }) {
-    if (companionQty <= 0) {
-      // Fallback: coba deteksi dari QR code
-      return tickets.where((t) => _isCompanionTicketByQr(t)).toList();
-    }
-    // Jika companionQty tersedia, ambil ticket terakhir sejumlah companionQty
-    final mainCount = tickets.length - companionQty;
-    if (mainCount < 0) return tickets; // Semua ticket adalah companion
-    return tickets.skip(mainCount).toList();
+  // ✅ Ambil companion tickets berdasarkan QR code
+  List<CustomerTicket> _getCompanionTickets(List<CustomerTicket> tickets) {
+    return tickets.where((t) => _isCompanionTicketByQr(t)).toList();
   }
 
-  // ✅ Cek apakah ada companion tickets berdasarkan companionQty atau QR code
-  bool _hasCompanionTickets(
-    List<CustomerTicket> tickets, {
-    int companionQty = 0,
-  }) {
-    if (companionQty > 0) return true;
-    // Fallback ke QR code detection
+  // ✅ Cek apakah ada companion tickets berdasarkan QR code
+  bool _hasCompanionTickets(List<CustomerTicket> tickets) {
     return tickets.any((t) => _isCompanionTicketByQr(t));
   }
 
   // ✅ Deteksi companion ticket dari QR code (fallback method)
   bool _isCompanionTicketByQr(CustomerTicket ticket) {
     final rawQr = ticket.qrCodeSafe.toUpperCase();
-    return rawQr.contains('COMPANION') || rawQr.contains('PENDAMPING');
+    return rawQr.contains('COMPANION') ||
+        rawQr.contains('PENDAMPING') ||
+        rawQr.contains('companion') ||
+        rawQr.contains('pendamping');
   }
 
   Widget _cardQrOrInfo(
     BuildContext context, {
     required bool isDesktop,
     required List<CustomerTicket> tickets,
+    List<Map<String, dynamic>>? addOns,
     Widget? qrHeaderAction,
-    int companionQty = 0, // ✅ Parameter untuk jumlah ticket pendamping
+    int companionQty = 0,
   }) {
     final device = ResponsiveHelper.deviceSize(context);
     final pad = switch (device) {
@@ -1722,7 +2000,29 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       DeviceSize.mobileSmall => 14.0,
     };
 
-    if (tickets.isEmpty) {
+    // Collect all QR data from tickets and add-ons
+    final List<Map<String, dynamic>> allQrItems = [];
+
+    // Add QR from tickets
+    for (final ticket in tickets) {
+      final qrData = ticket.qrCodeSafe.trim();
+      if (qrData.isNotEmpty) {
+        allQrItems.add({'qr_code': qrData, 'type': 'ticket', 'name': 'Tiket'});
+      }
+    }
+
+    // Add QR from add-ons
+    if (addOns != null) {
+      for (final addOn in addOns) {
+        final qrCode = (addOn['qr_code'] ?? '').toString().trim();
+        final name = (addOn['name'] ?? 'Add-On').toString();
+        if (qrCode.isNotEmpty) {
+          allQrItems.add({'qr_code': qrCode, 'type': 'addon', 'name': name});
+        }
+      }
+    }
+
+    if (allQrItems.isEmpty) {
       return SizedBox(
         width: double.infinity,
         child: Card(
@@ -1758,55 +2058,93 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       );
     }
 
-    // ✅ Cek apakah ada companion tickets berdasarkan companionQty
-    final hasCompanion = _hasCompanionTickets(
-      tickets,
-      companionQty: companionQty,
-    );
-    final mainTickets = _getMainTickets(tickets, companionQty: companionQty);
-    final companionTickets = _getCompanionTickets(
-      tickets,
-      companionQty: companionQty,
-    );
-
-    // ✅ Jika ada companion tickets, tampilkan dua section terpisah
-    if (hasCompanion && companionTickets.isNotEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Section Tiket Masuk
-          if (mainTickets.isNotEmpty)
-            _cardQrSection(
-              context,
-              isDesktop: isDesktop,
-              tickets: mainTickets,
-              qrHeaderAction: qrHeaderAction,
-              sectionTitle: 'QR Code Tiket Masuk',
-              isCompanionSection: false,
-            ),
-          if (mainTickets.isNotEmpty) const SizedBox(height: 16),
-          // Section Tiket Pendamping
-          if (companionTickets.isNotEmpty)
-            _cardQrSection(
-              context,
-              isDesktop: isDesktop,
-              tickets: companionTickets,
-              qrHeaderAction: null, // action hanya di section pertama
-              sectionTitle: 'QR Code Tiket Pendamping',
-              isCompanionSection: true,
-            ),
-        ],
-      );
-    }
-
-    // ✅ Jika tidak ada companion, tampilkan satu section saja
-    return _cardQrSection(
+    // ✅ Tampilkan satu section untuk semua QR codes
+    return _cardQrSectionAll(
       context,
       isDesktop: isDesktop,
-      tickets: tickets,
+      qrItems: allQrItems,
       qrHeaderAction: qrHeaderAction,
-      sectionTitle: 'QR Code Tiket Masuk',
-      isCompanionSection: false,
+      sectionTitle: 'QR Code Tiket & Add-Ons',
+    );
+  }
+
+  Widget _cardQrSectionAll(
+    BuildContext context, {
+    required bool isDesktop,
+    required List<Map<String, dynamic>> qrItems,
+    Widget? qrHeaderAction,
+    String sectionTitle = 'QR Code Tiket & Add-Ons',
+  }) {
+    final device = ResponsiveHelper.deviceSize(context);
+
+    final titleSize = switch (device) {
+      DeviceSize.desktop => 20.0,
+      DeviceSize.tablet => 19.0,
+      DeviceSize.mobile => 18.0,
+      DeviceSize.mobileSmall => 17.0,
+    };
+
+    final pad = switch (device) {
+      DeviceSize.desktop => 22.0,
+      DeviceSize.tablet => 20.0,
+      DeviceSize.mobile => 16.0,
+      DeviceSize.mobileSmall => 14.0,
+    };
+
+    return SizedBox(
+      width: double.infinity,
+      child: Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          padding: EdgeInsets.all(pad),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.purple.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.purple.shade100),
+                    ),
+                    child: Icon(
+                      Icons.qr_code,
+                      color: Colors.purple.shade700,
+                      size: isDesktop ? 24 : 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      sectionTitle,
+                      textAlign: TextAlign.left,
+                      style: GoogleFonts.poppins(
+                        fontSize: titleSize,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.grey.shade900,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                  if (qrHeaderAction != null) ...[
+                    const SizedBox(width: 10),
+                    FittedBox(child: qrHeaderAction),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 14),
+              _qrGridAll(context: context, qrItems: qrItems),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1904,6 +2242,63 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _qrGridAll({
+    required BuildContext context,
+    required List<Map<String, dynamic>> qrItems,
+  }) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final w = MediaQuery.of(context).size.width;
+
+    int crossAxisCount = switch (device) {
+      DeviceSize.desktop => 3,
+      DeviceSize.tablet => 2,
+      DeviceSize.mobileSmall => 1,
+      DeviceSize.mobile => (w < 380 ? 1 : 2),
+    };
+
+    final spacing = switch (device) {
+      DeviceSize.desktop => 18.0,
+      DeviceSize.tablet => 14.0,
+      DeviceSize.mobile => 12.0,
+      DeviceSize.mobileSmall => 12.0,
+    };
+
+    final targetHeight = switch (device) {
+      DeviceSize.desktop => 320.0,
+      DeviceSize.tablet => 305.0,
+      DeviceSize.mobileSmall => 360.0,
+      DeviceSize.mobile => (crossAxisCount == 1 ? 360.0 : 315.0),
+    };
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        final totalSpacing = spacing * (crossAxisCount - 1);
+        final cardWidth = (c.maxWidth - totalSpacing) / crossAxisCount;
+        final childAspectRatio = cardWidth / targetHeight;
+
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            crossAxisSpacing: spacing,
+            mainAxisSpacing: spacing,
+            childAspectRatio: childAspectRatio,
+          ),
+          itemCount: qrItems.length,
+          itemBuilder: (_, i) {
+            final item = qrItems[i];
+            final qrData = item['qr_code'] as String;
+            final name = item['name'] as String;
+            final type = item['type'] as String;
+
+            return _buildQRCardAll(context, qrData, name, type: type);
+          },
+        );
+      },
     );
   }
 
@@ -2067,19 +2462,43 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     try {
       final origin = _shareOriginSafe();
       final tickets = tx.allTickets;
-      if (tickets.isEmpty) return;
+      final addOns = tx.addOns;
+
+      // Collect all QR data
+      final List<Map<String, String>> qrItems = [];
+
+      // Add QR from tickets
+      for (int i = 0; i < tickets.length; i++) {
+        final qrData = _uuidOnly(tickets[i].qrCodeSafe);
+        if (qrData.trim().isNotEmpty) {
+          qrItems.add({'qr_data': qrData, 'filename': 'tiket_${i + 1}'});
+        }
+      }
+
+      // Add QR from add-ons
+      if (addOns != null) {
+        for (int i = 0; i < addOns.length; i++) {
+          final qrData = (addOns[i]['qr_code'] ?? '').toString().trim();
+          final name = (addOns[i]['name'] ?? 'addon')
+              .toString()
+              .toLowerCase()
+              .replaceAll(' ', '_');
+          if (qrData.isNotEmpty) {
+            qrItems.add({'qr_data': qrData, 'filename': '${name}_${i + 1}'});
+          }
+        }
+      }
+
+      if (qrItems.isEmpty) return;
 
       final eventName = tx.eventName;
       final orderId = (tx.orderId ?? tx.id).toString();
 
       final List<XFile> files = [];
-      for (int i = 0; i < tickets.length; i++) {
-        final qrData = _uuidOnly(tickets[i].qrCodeSafe);
-        if (qrData.trim().isEmpty) continue;
-
+      for (final item in qrItems) {
         final f = await _qrToPngXFile(
-          qrData: qrData,
-          fileName: '${orderId}_tiket_${i + 1}.png',
+          qrData: item['qr_data']!,
+          fileName: '${orderId}_${item['filename']}.png',
         );
         if (f != null) files.add(f);
       }
@@ -2225,6 +2644,147 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             ),
             const SizedBox(height: 8),
             Align(alignment: Alignment.centerLeft, child: widget),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQRCardAll(
+    BuildContext context,
+    String qrData,
+    String name, {
+    required String type,
+  }) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final isDesktopLike =
+        device == DeviceSize.desktop || device == DeviceSize.tablet;
+
+    final titleSize = switch (device) {
+      DeviceSize.desktop => 14.0,
+      DeviceSize.tablet => 13.5,
+      DeviceSize.mobile => 13.0,
+      DeviceSize.mobileSmall => 12.5,
+    };
+
+    final pad = isDesktopLike ? 14.0 : 12.0;
+
+    final data = qrData.trim();
+    final safeData = data.isNotEmpty ? data : 'QR_NOT_AVAILABLE';
+
+    // Different colors for different types
+    final cardColor = type == 'addon'
+        ? Colors.orange.shade50
+        : Colors.purple.shade50;
+    final cardBorderColor = type == 'addon'
+        ? Colors.orange.shade100
+        : Colors.purple.shade100;
+    final cardTextColor = type == 'addon'
+        ? Colors.orange.shade800
+        : Colors.purple.shade800;
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.grey.shade200),
+          color: Colors.white,
+        ),
+        padding: EdgeInsets.all(pad),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: cardBorderColor),
+                  ),
+                  child: Text(
+                    name,
+                    style: GoogleFonts.poppins(
+                      fontSize: titleSize,
+                      fontWeight: FontWeight.w800,
+                      color: cardTextColor,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Copy QR',
+                  onPressed: data.isEmpty
+                      ? null
+                      : () async {
+                          await Clipboard.setData(ClipboardData(text: data));
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              const SnackBar(
+                                content: Text('✅ QR berhasil disalin'),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                        },
+                  icon: Icon(
+                    Icons.copy_rounded,
+                    size: 18,
+                    color: data.isEmpty ? Colors.grey : Colors.grey.shade800,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final size = c.maxWidth.clamp(140.0, 190.0);
+                    return SizedBox(
+                      width: size,
+                      height: size,
+                      child: QrImageView(
+                        data: safeData,
+                        version: QrVersions.auto,
+                        size: size,
+                        gapless: false,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  // Could add status here if needed
+                ],
+              ),
+            ),
           ],
         ),
       ),

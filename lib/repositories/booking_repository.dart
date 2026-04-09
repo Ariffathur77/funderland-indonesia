@@ -1,7 +1,7 @@
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/booking.dart';
 import 'package:funderland_indonesia/models/dashboard.dart';
-import 'package:funderland_indonesia/models/eventaddon.dart';
+import 'package:funderland_indonesia/models/event_add_on.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
 import 'dart:convert';
 

@@ -27,6 +27,7 @@ import 'package:funderland_indonesia/screens/content/ganti_password_content.dart
 import 'package:funderland_indonesia/screens/content/term_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/riwayat_penjualan_content.dart';
+import 'package:funderland_indonesia/screens/content/cek_tiket_content.dart';
 
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
 import 'package:funderland_indonesia/screens/home/menu/dashboard_tile.dart';
@@ -37,6 +38,9 @@ import 'package:funderland_indonesia/screens/home/menu/logout_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/pengguna_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/term_tile.dart';
 import 'package:funderland_indonesia/screens/home/menu/transaksi_tile.dart';
+
+import 'package:funderland_indonesia/screens/home/menu/pengaturan_tile.dart';
+
 import 'package:funderland_indonesia/screens/content/superadmin/whatsapp_login_superadmin_screen.dart';
 
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
@@ -52,28 +56,22 @@ class _HomePageState extends State<HomePage> {
   String selectedMenu = "";
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  // =========================
-  // ✅ UTILITY: semua klik menu wajib lewat sini
-  // =========================
-  Future<void> _onMenuSelected(String menu) async {
-    // tutup drawer kalau kebuka
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scaffoldKey.currentState?.isDrawerOpen == true) {
-        Navigator.of(context).pop();
-      }
-    });
+  // ──────────────────────────────────────────────────────────
+  // ROLE HELPERS
+  // ──────────────────────────────────────────────────────────
+  static bool _isSuperAdmin(User user) {
+    final r = user.role.name.toLowerCase().trim();
+    return r == 'super admin' || r == 'superadmin' || r == 'super-admin';
+  }
 
-    final authState = context.read<AuthBloc>().state;
-    if (authState is AuthAuthenticated) {
-      final user = authState.user;
+  static bool _isAdmin(User user) {
+    final r = user.role.name.toLowerCase().trim();
+    return (r == 'admin' || r == 'administrator') && !r.contains('super');
+  }
 
-      if (!_canAccessMenu(user, menu)) {
-        _denyAndFallback(user);
-        return; // STOP, jangan changeMenu(menu)
-      }
-    }
-
-    changeMenu(menu);
+  static bool _isKasir(User user) {
+    final r = user.role.name.toLowerCase().trim();
+    return r == 'kasir' || r.contains('kasir') || r == 'cashier';
   }
 
   bool _isDesktopPlatform() {
@@ -83,53 +81,54 @@ class _HomePageState extends State<HomePage> {
         defaultTargetPlatform == TargetPlatform.macOS;
   }
 
-  bool _isSuperAdmin(User user) {
-    final roleLower = user.role.name.toLowerCase().trim();
-    return roleLower == 'super admin' ||
-        roleLower == 'superadmin' ||
-        roleLower == 'super-admin';
-  }
-
-  bool _isAdmin(User user) {
-    final roleLower = user.role.name.toLowerCase().trim();
-    return (roleLower == 'admin' || roleLower == 'administrator') &&
-        !roleLower.contains('super');
-  }
-
+  // ──────────────────────────────────────────────────────────
+  // ACCESS CONTROL
+  // ──────────────────────────────────────────────────────────
   bool _canAccessMenu(User user, String menu) {
-    // Superadmin boleh semua
     if (_isSuperAdmin(user)) return true;
 
-    // ✅ Admin boleh akses menu Pengguna (Hak Akses saja, bukan Level Akses)
     if (_isAdmin(user)) {
-      switch (menu) {
-        case 'Level Akses':
-          return false; // Admin tidak boleh kelola level/role
-        case 'Hak Akses':
-          return true; // Admin boleh kelola user
-        case 'WhatsApp Login':
-          return true;
-        default:
-          return true;
+      return switch (menu) {
+        'Level Akses' => false,
+        'Cek Tiket' => false,
+        'Device' => false,
+        _ => true,
+      };
+    }
+
+    return switch (menu) {
+      'Level Akses' => user.hasPermission('role:manage'),
+      'Hak Akses' => user.hasPermission('user:manage'),
+      'Cek Tiket' => false,
+      'Device' => false,
+      'WhatsApp Login' => false,
+      _ => true,
+    };
+  }
+
+  // ──────────────────────────────────────────────────────────
+  // MENU NAVIGATION
+  // ──────────────────────────────────────────────────────────
+  Future<void> _onMenuSelected(String menu) async {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scaffoldKey.currentState?.isDrawerOpen == true) {
+        Navigator.of(context).pop();
+      }
+    });
+
+    final authState = context.read<AuthBloc>().state;
+    if (authState is AuthAuthenticated) {
+      if (!_canAccessMenu(authState.user, menu)) {
+        _denyAndFallback(authState.user);
+        return;
       }
     }
 
-    switch (menu) {
-      case 'Level Akses':
-        return user.hasPermission('role:manage');
-      case 'Hak Akses':
-        return user.hasPermission('user:manage');
-      case 'WhatsApp Login':
-        return false;
-      default:
-        return true;
-    }
+    changeMenu(menu);
   }
 
   void _denyAndFallback(User user) {
-    // Silent: tidak tampil apa-apa
-    final fallback = _pickDefaultMenu(user);
-    changeMenu(fallback);
+    changeMenu(_pickDefaultMenu(user));
   }
 
   void changeMenu(String menu) {
@@ -137,37 +136,63 @@ class _HomePageState extends State<HomePage> {
     setState(() => selectedMenu = menu);
   }
 
-  void _logout(BuildContext scaffoldContext) {
+  String _pickDefaultMenu(User user) {
+    if (_isKasir(user)) return "Penjualan Tiket";
+    if (user.hasPermission('dashboard:view')) return "Dashboard";
+    if (user.hasPermission('report:view')) return "Laporan Penjualan";
+    if (user.hasPermission('transaction:create') ||
+        user.hasPermission('transaction:read'))
+      return "Penjualan Tiket";
+    if (user.hasPermission('event:manage') ||
+        user.hasPermission('event_category:manage') ||
+        user.hasPermission('event_location:manage'))
+      return "Management Event";
+    if (user.hasPermission('user:manage') || user.hasPermission('role:manage'))
+      return "Hak Akses";
+    return "Dashboard";
+  }
+
+  void _ensureDefaultMenu(User user) {
+    if (selectedMenu.isNotEmpty) return;
+    final next = _pickDefaultMenu(user);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (selectedMenu.isEmpty) setState(() => selectedMenu = next);
+    });
+  }
+
+  // ──────────────────────────────────────────────────────────
+  // LOGOUT
+  // ──────────────────────────────────────────────────────────
+  void _logout(BuildContext ctx) {
     showDialog(
-      context: scaffoldContext,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: const Text("Konfirmasi Logout"),
-          content: const Text("Apakah Anda yakin ingin keluar?"),
-          actions: <Widget>[
-            TextButton(
-              child: const Text("Batal"),
-              onPressed: () => Navigator.of(dialogContext).pop(),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-              child: const Text(
-                "Logout",
-                style: TextStyle(color: Colors.white),
-              ),
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                context.read<AuthBloc>().add(LogoutRequested());
-              },
-            ),
-          ],
-        );
-      },
+      context: ctx,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text("Konfirmasi Logout"),
+        content: const Text("Apakah Anda yakin ingin keluar?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text("Batal"),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () {
+              Navigator.of(dialogCtx).pop();
+              context.read<AuthBloc>().add(LogoutRequested());
+            },
+            child: const Text("Logout", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
     );
   }
 
-  // ================= CONTENT =================
-  Widget _buildContent() {
+  // ──────────────────────────────────────────────────────────
+  // CONTENT ROUTER
+  // ──────────────────────────────────────────────────────────
+  Widget _buildContent(User user) {
     switch (selectedMenu) {
       case 'Dashboard':
         return const DashboardContent();
@@ -192,216 +217,288 @@ class _HomePageState extends State<HomePage> {
       case 'Laporan Per Kasir':
         return const LaporanPerKasirContent();
       case 'Level Akses':
-        {
-          final st = context.read<AuthBloc>().state;
-          if (st is AuthAuthenticated) {
-            final u = st.user;
-            if (_canAccessMenu(u, 'Level Akses')) {
-              return const LevelAksesContent();
-            }
-            return const SizedBox.shrink();
-          }
-          return const SizedBox.shrink();
-        }
+        return _canAccessMenu(user, 'Level Akses')
+            ? const LevelAksesContent()
+            : const SizedBox.shrink();
       case 'Hak Akses':
-        {
-          final st = context.read<AuthBloc>().state;
-          if (st is AuthAuthenticated) {
-            final u = st.user;
-            if (_canAccessMenu(u, 'Hak Akses')) {
-              return HakAksesContent();
-            }
-            return const SizedBox.shrink();
-          }
-          return const SizedBox.shrink();
-        }
+        return _canAccessMenu(user, 'Hak Akses')
+            ? HakAksesContent()
+            : const SizedBox.shrink();
+      case 'Device':
+        return _isSuperAdmin(user)
+            ? const DeviceContent()
+            : const SizedBox.shrink();
+      case 'Cek Tiket':
+        return _isSuperAdmin(user)
+            ? const CekTiketContent()
+            : const SizedBox.shrink();
       case 'Pengaturan':
         return const PengaturanContent();
-      case 'Device':
-        return const DeviceContent();
       case 'Ganti password':
         return const GantiPasswordContent();
       case 'Term & Condition':
         return const TermAndConditionContent();
       default:
-        return Center(child: Text("Menu Tidak Ditemukan: $selectedMenu"));
+        return Center(child: Text("Menu tidak ditemukan: $selectedMenu"));
     }
   }
 
-  // ================= DRAWER =================
+  // ──────────────────────────────────────────────────────────
+  // DRAWER
+  // ──────────────────────────────────────────────────────────
   Widget _buildDrawerContent(User user) {
     final sizes = AppSizes.of(context);
     final isMobileSmall = ResponsiveHelper.isMobileSmall(context);
 
-    final roleLower = (user.role.name).toLowerCase().trim();
-    final bool isKasir =
-        roleLower == 'kasir' ||
-        roleLower.contains('kasir') ||
-        roleLower == 'cashier';
-    final bool isSuperAdmin =
-        roleLower == 'super admin' ||
-        roleLower == 'superadmin' ||
-        roleLower == 'super-admin';
-    final bool isAdmin =
-        (roleLower == 'admin' || roleLower == 'administrator') &&
-        !roleLower.contains('super');
+    final bool isSuperAdmin = _isSuperAdmin(user);
+    final bool isAdmin = _isAdmin(user);
+    final bool isKasir = _isKasir(user);
 
-    // helper biar rapi
     bool can(String perm) => isSuperAdmin || user.hasPermission(perm);
+
+    // ── Helpers ──────────────────────────────────────────
+    Widget sectionHeader(String label) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+      child: Text(
+        label.toUpperCase(),
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: Colors.grey.shade500,
+          letterSpacing: 1.2,
+        ),
+      ),
+    );
+
+    Widget divider() =>
+        Divider(height: 8, thickness: 1, color: Colors.grey.shade100);
+
+    /// Generic tile helper — keeps styling consistent
+    Widget menuTile({
+      required String title,
+      required IconData icon,
+      Color? iconColor,
+      String? badge,
+      Color? badgeColor,
+    }) {
+      final bool isSelected = selectedMenu == title;
+      final Color tileIconColor =
+          iconColor ?? (isSelected ? Colors.orange : Colors.grey.shade600);
+
+      return ListTile(
+        dense: true,
+        leading: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: isSelected
+                ? Colors.orange.withOpacity(0.12)
+                : Colors.grey.shade100,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 18, color: tileIconColor),
+        ),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? Colors.orange.shade800 : Colors.black87,
+                ),
+              ),
+            ),
+            if (badge != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: (badgeColor ?? Colors.orange).withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  badge,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: badgeColor ?? Colors.orange.shade700,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        selected: isSelected,
+        selectedTileColor: Colors.orange.shade50,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        onTap: () => _onMenuSelected(title),
+      );
+    }
 
     return Column(
       children: [
-        // ===== header tetap =====
-        Container(
-          width: double.infinity,
-          padding: EdgeInsets.all(isMobileSmall ? 16 : 20),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [Colors.orange.shade400, Colors.orange.shade600],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
-          child: SafeArea(
-            bottom: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CachedNetworkImage(
-                  imageUrl: Gambar.logo,
-                  height: isMobileSmall ? 34 : 40,
-                  placeholder: (context, url) => const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  errorWidget: (context, url, error) => const Icon(Icons.error),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  isSuperAdmin ? 'Super Admin' : user.name,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: isMobileSmall ? 16 : 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  user.email,
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.9),
-                    fontSize: isMobileSmall ? 12 : 14,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ),
+        // ── Header ──────────────────────────────────────────
+        _DrawerHeader(user: user, isMobileSmall: isMobileSmall),
 
+        // ── Menu List ────────────────────────────────────────
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
             children: [
+              // ======= KASIR =================================
               if (isKasir) ...[
+                sectionHeader('Transaksi'),
                 TransaksiTile(
                   selectedMenu: selectedMenu,
-                  onSelect: (menu) => _onMenuSelected(menu),
+                  onSelect: _onMenuSelected,
                 ),
+                divider(),
+                sectionHeader('Laporan'),
                 LaporanTile(
                   selectedMenu: selectedMenu,
-                  onSelect: (menu) => _onMenuSelected(menu),
+                  onSelect: _onMenuSelected,
                 ),
-                ListTile(
-                  leading: const Icon(Icons.lock_outline),
-                  title: const Text('Ganti password'),
-                  selected: selectedMenu == 'Ganti password',
-                  onTap: () => _onMenuSelected('Ganti password'),
+                divider(),
+                 sectionHeader('Akun'),
+
+                 PengaturanTile(
+
+                   selectedMenu: selectedMenu,
+
+                   onSelect: _onMenuSelected,
+
+                 ),
+              ]
+              // ======= NON-KASIR =============================
+              else ...[
+                // ── Utama ──
+                sectionHeader('Utama'),
+                DashboardTile(
+                  isSelected: selectedMenu == 'Dashboard',
+                  onTap: () => _onMenuSelected('Dashboard'),
                 ),
-                TermTile(
-                  isSelected: selectedMenu == "Term & Condition",
-                  onTap: () => _onMenuSelected("Term & Condition"),
-                ),
-              ] else ...[
-                if (can('dashboard:view'))
-                  DashboardTile(
-                    isSelected: selectedMenu == "Dashboard",
-                    onTap: () => _onMenuSelected("Dashboard"),
-                  ),
 
-                if (isSuperAdmin ||
-                    user.hasPermission('event:manage') ||
-                    user.hasPermission('event_category:manage') ||
-                    user.hasPermission('event_location:manage'))
-                  EventTile(
-                    selectedMenu: selectedMenu,
-                    onSelect: (menu) => _onMenuSelected(menu),
-                  ),
-
-                if (isSuperAdmin ||
-                    user.hasPermission('transaction:create') ||
-                    user.hasPermission('transaction:read'))
-                  TransaksiTile(
-                    selectedMenu: selectedMenu,
-                    onSelect: (menu) => _onMenuSelected(menu),
-                  ),
-
-                if (can('report:view'))
-                  LaporanTile(
-                    selectedMenu: selectedMenu,
-                    onSelect: (menu) => _onMenuSelected(menu),
-                  ),
-
-                // ✅ Admin dan SuperAdmin tampilkan menu Pengguna
-                // Admin hanya bisa akses Hak Akses (bukan Level Akses)
+                // ── Event ──
                 if (isSuperAdmin ||
                     isAdmin ||
-                    user.hasPermission('user:manage') ||
-                    user.hasPermission('role:manage'))
+                    can('event:manage') ||
+                    can('event_category:manage') ||
+                    can('event_location:manage')) ...[
+                  divider(),
+                  sectionHeader('Event'),
+                  EventTile(
+                    selectedMenu: selectedMenu,
+                    onSelect: _onMenuSelected,
+                  ),
+                ],
+
+                // ── Transaksi ──
+                if (isSuperAdmin ||
+                    isAdmin ||
+                    can('transaction:create') ||
+                    can('transaction:read')) ...[
+                  divider(),
+                  sectionHeader('Transaksi'),
+                  TransaksiTile(
+                    selectedMenu: selectedMenu,
+                    onSelect: _onMenuSelected,
+                  ),
+                ],
+
+                // ── Cek Tiket (Super Admin only) ──
+                if (isSuperAdmin) ...[
+                  divider(),
+                  sectionHeader('Verifikasi'),
+                  menuTile(
+                    title: 'Cek Tiket',
+                    icon: Icons.qr_code_scanner_rounded,
+                    badge: 'SUPER ADMIN',
+                    badgeColor: Colors.deepPurple,
+                  ),
+                ],
+
+                // ── Laporan ──
+                if (isSuperAdmin || isAdmin || can('report:view')) ...[
+                  divider(),
+                  sectionHeader('Laporan'),
+                  LaporanTile(
+                    selectedMenu: selectedMenu,
+                    onSelect: _onMenuSelected,
+                  ),
+                ],
+
+                // ── Pengguna ──
+                if (isSuperAdmin ||
+                    isAdmin ||
+                    can('user:manage') ||
+                    can('role:manage')) ...[
+                  divider(),
+                  sectionHeader('Pengguna'),
                   PenggunaTile(
                     selectedMenu: selectedMenu,
-                    onSelect: (menu) => _onMenuSelected(menu),
+                    onSelect: _onMenuSelected,
                   ),
+                ],
 
-                if (isSuperAdmin && can('device:manage'))
+                // ── Sistem (Super Admin: Device + WA + Cek Tiket) ──
+                if (isSuperAdmin) ...[
+                  divider(),
+                  sectionHeader('Sistem'),
                   DeviceTile(
-                    isSelected: selectedMenu == "Device",
-                    onTap: () => _onMenuSelected("Device"),
+                    isSelected: selectedMenu == 'Device',
+                    onTap: () => _onMenuSelected('Device'),
                   ),
+                  menuTile(
+                    title: 'WhatsApp Login',
+                    icon: Icons.qr_code_2_rounded,
+                  ),
+                ]
+                // ── Sistem (Admin: WA saja) ──
+                else if (isAdmin) ...[
+                  divider(),
+                  sectionHeader('Sistem'),
+                  menuTile(
+                    title: 'WhatsApp Login',
+                    icon: Icons.qr_code_2_rounded,
+                  ),
+                ],
 
-                // WhatsApp khusus Super Admin dan Admin
-                if (isSuperAdmin || isAdmin)
-                  ListTile(
-                    leading: const Icon(Icons.qr_code_2),
-                    title: const Text('WhatsApp Login'),
-                    selected: selectedMenu == 'WhatsApp Login',
-                    onTap: () => _onMenuSelected('WhatsApp Login'),
-                  ),
+                // ── Akun ──
+                 divider(),
+
+                 sectionHeader('Akun'),
+
+                 PengaturanTile(
+
+                   selectedMenu: selectedMenu,
+
+                   onSelect: _onMenuSelected,
+
+                 ),
+
+                 menuTile(
+
+                   title: 'Ganti password',
+
+                   icon: Icons.lock_outline_rounded,
+
+                 ),
+
+                 TermTile(
+
+                   isSelected: selectedMenu == 'Term & Condition',
+
+                   onTap: () => _onMenuSelected('Term & Condition'),
+
+                 ),
               ],
-
-              const Divider(height: 24, thickness: 1),
-
-              if (!isKasir)
-                ListTile(
-                  leading: const Icon(Icons.lock_outline),
-                  title: const Text('Ganti password'),
-                  selected: selectedMenu == 'Ganti password',
-                  onTap: () => _onMenuSelected('Ganti password'),
-                ),
-
-              if (!isKasir)
-                TermTile(
-                  isSelected: selectedMenu == "Term & Condition",
-                  onTap: () => _onMenuSelected("Term & Condition"),
-                ),
             ],
           ),
         ),
 
+        // ── Footer Logout ────────────────────────────────────
         const Divider(height: 1),
         LogoutTile(onTap: () => _logout(context)),
         SizedBox(height: sizes.gapSm),
@@ -409,53 +506,17 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  String _pickDefaultMenu(User user) {
-    final roleLower = user.role.name.toLowerCase().trim();
-    final bool isKasir =
-        roleLower == 'kasir' ||
-        roleLower.contains('kasir') ||
-        roleLower == 'cashier';
-    final bool isSuperAdmin =
-        roleLower == 'super admin' ||
-        roleLower == 'superadmin' ||
-        roleLower == 'super-admin';
-    if (isKasir) return "Penjualan Tiket";
-    if (user.hasPermission('dashboard:view')) return "Dashboard";
-    if (user.hasPermission('report:view')) return "Laporan Penjualan";
-    if (user.hasPermission('transaction:create') ||
-        user.hasPermission('transaction:read'))
-      return "Penjualan Tiket";
-    if (user.hasPermission('event:manage') ||
-        user.hasPermission('event_category:manage') ||
-        user.hasPermission('event_location:manage'))
-      return "Management Event";
-    if (user.hasPermission('user:manage') || user.hasPermission('role:manage'))
-      return "Hak Akses";
-    if (isSuperAdmin && user.hasPermission('device:manage')) return "Device";
-    return "Dashboard";
-  }
-
-  void _ensureDefaultMenu(User user) {
-    if (selectedMenu.isNotEmpty) return;
-
-    final next = _pickDefaultMenu(user);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (selectedMenu.isEmpty) setState(() => selectedMenu = next);
-    });
-  }
-
+  // ──────────────────────────────────────────────────────────
+  // BUILD
+  // ──────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     AppSizes.of(context);
     final authState = context.watch<AuthBloc>().state;
 
-    if (authState is! AuthAuthenticated) {
-      return const LoginPage();
-    }
+    if (authState is! AuthAuthenticated) return const LoginPage();
 
     final user = authState.user;
-    user.role.name.toLowerCase().trim();
     _ensureDefaultMenu(user);
 
     final device = ResponsiveHelper.deviceSize(context);
@@ -464,10 +525,10 @@ class _HomePageState extends State<HomePage> {
     final bool isTablet = device == DeviceSize.tablet;
     final bool isDesktop = device == DeviceSize.desktop;
 
-    final bool isCompactDesktop = _isDesktopPlatform() && !isDesktop;
+    final bool isDesktopPlatform = _isDesktopPlatform();
+    final bool isCompactDesktop = isDesktopPlatform && !isDesktop;
     final bool showDrawerMenu = isMobile || isTablet || isCompactDesktop;
-
-    final bool isDesktopWide = isDesktop && _isDesktopPlatform();
+    final bool isDesktopWide = isDesktop && isDesktopPlatform;
 
     final double w = MediaQuery.of(context).size.width;
     final double drawerW = isMobileSmall
@@ -481,7 +542,6 @@ class _HomePageState extends State<HomePage> {
     final double bodyPad = isMobileSmall
         ? 6.0
         : (isMobile ? 8.0 : (isTablet ? 12.0 : 16.0));
-
     final double actionPad = isMobileSmall ? 2 : 6;
 
     return Scaffold(
@@ -496,61 +556,49 @@ class _HomePageState extends State<HomePage> {
         titleSpacing: 4,
         iconTheme: const IconThemeData(color: Colors.black),
         title: LayoutBuilder(
-          builder: (context, c) {
-            final logoH = 30.0;
-
-            return Row(
-              children: [
-                Flexible(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      height: logoH,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: CachedNetworkImage(
-                          imageUrl: Gambar.logo,
-                          height: logoH,
-                          fit: BoxFit.contain,
-                          placeholder: (_, __) => SizedBox(
-                            height: logoH,
-                            width: logoH,
-                            child: const CircularProgressIndicator(
-                              strokeWidth: 2,
-                            ),
-                          ),
-                          errorWidget: (_, __, ___) => Icon(
-                            Icons.image_not_supported_outlined,
-                            size: logoH,
-                          ),
+          builder: (context, _) => Row(
+            children: [
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    height: 30,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: CachedNetworkImage(
+                        imageUrl: Gambar.logo,
+                        height: 30,
+                        fit: BoxFit.contain,
+                        placeholder: (_, __) => const SizedBox(
+                          width: 30,
+                          height: 30,
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         ),
+                        errorWidget: (_, __, ___) =>
+                            const Icon(Icons.image_not_supported_outlined),
                       ),
                     ),
                   ),
                 ),
-              ],
-            );
-          },
+              ),
+            ],
+          ),
         ),
-
         actions: isDesktopWide
             ? [
+                // Hover nav menu
                 Flexible(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        HoverMenu(
-                          selectedMenu: selectedMenu,
-                          onMenuSelected: (menu) => _onMenuSelected(menu),
-                          userRole: user.role.name,
-                        ),
-                      ],
+                    child: HoverMenu(
+                      selectedMenu: selectedMenu,
+                      onMenuSelected: _onMenuSelected,
+                      userRole: user.role.name,
                     ),
                   ),
                 ),
+                // Beli Tiket shortcut
                 if (user.hasPermission('transaction:create') ||
                     user.hasPermission('sale:create'))
                   Container(
@@ -576,6 +624,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                   ),
+                // Logout
                 Container(
                   margin: const EdgeInsets.only(right: 16),
                   decoration: BoxDecoration(
@@ -630,15 +679,116 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
       ),
-
       drawer: showDrawerMenu
           ? Drawer(width: drawerW, child: _buildDrawerContent(user))
           : null,
-
       body: SafeArea(
         child: Padding(
           padding: EdgeInsets.all(bodyPad),
-          child: _buildContent(),
+          child: _buildContent(user),
+        ),
+      ),
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────
+// DRAWER HEADER — extracted widget
+// ────────────────────────────────────────────────────────────
+class _DrawerHeader extends StatelessWidget {
+  final User user;
+  final bool isMobileSmall;
+
+  const _DrawerHeader({required this.user, required this.isMobileSmall});
+
+  String get _roleLabel {
+    final r = user.role.name.toLowerCase().trim();
+    if (r == 'super admin' || r == 'superadmin' || r == 'super-admin') {
+      return 'Super Admin';
+    }
+    if ((r == 'admin' || r == 'administrator') && !r.contains('super')) {
+      return 'Admin';
+    }
+    if (r == 'kasir' || r.contains('kasir') || r == 'cashier') return 'Kasir';
+    return user.role.name;
+  }
+
+  Color get _roleColor {
+    final r = user.role.name.toLowerCase().trim();
+    if (r.contains('super')) return Colors.deepPurple.shade300;
+    if (r.contains('admin')) return Colors.blue.shade300;
+    return Colors.white70;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobileSmall ? 16 : 20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.orange.shade400, Colors.orange.shade600],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CachedNetworkImage(
+              imageUrl: Gambar.logo,
+              height: isMobileSmall ? 34 : 40,
+              placeholder: (_, __) => const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              errorWidget: (_, __, ___) =>
+                  const Icon(Icons.error, color: Colors.white),
+            ),
+            const SizedBox(height: 12),
+            // Role badge
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: _roleColor.withOpacity(0.30),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _roleColor.withOpacity(0.50)),
+              ),
+              child: Text(
+                _roleLabel,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              user.name,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: isMobileSmall ? 16 : 18,
+                fontWeight: FontWeight.bold,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              user.email,
+              style: TextStyle(
+                color: Colors.white.withOpacity(0.85),
+                fontSize: isMobileSmall ? 11 : 13,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ),
       ),
     );

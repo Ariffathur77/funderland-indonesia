@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -20,16 +22,17 @@ import 'package:funderland_indonesia/bloc/sales_history/sales_history_bloc.dart'
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
 
 import 'package:funderland_indonesia/models/booking.dart';
+import 'package:funderland_indonesia/models/event_add_on.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
+import 'package:funderland_indonesia/models/event_package.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
+import 'package:funderland_indonesia/repositories/event_package_repository.dart';
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 
 class BookingForm extends StatefulWidget {
   final EventManagement event;
 
   /// Payment method: "TUNAI", "NON-TUNAI", or "MIDTRANS"
-  /// - TUNAI/NON-TUNAI: staff flow (PAID, redirect_url null)
-  /// - MIDTRANS: customer flow (PENDING, redirect_url)
   final String paymentMethod;
 
   const BookingForm({
@@ -47,10 +50,9 @@ class _BookingFormState extends State<BookingForm> {
   late final TextEditingController _phoneController;
 
   String? _customerName;
-
   bool _isPrinting = false;
 
-  int _ticketQuantity = 1;
+  int _ticketQuantity = 0;
   int _companionQuantity = 0;
   late DateTime _selectedDate;
 
@@ -62,24 +64,81 @@ class _BookingFormState extends State<BookingForm> {
 
   String? _pendingOrderId;
 
-  // Add-ons (untuk TUNAI & NON-TUNAI)
-  List<dynamic> _addOns = [];
+  // ─── Add-Ons ────────────────────────────────────────────
+  List<EventAddOn> _addOns = [];
   final Map<int, int> _addonQty = {};
   bool _loadingAddOns = false;
+
+  // ─── [NEW] Packages ─────────────────────────────────────
+  List<EventPackage> _packages = [];
+  bool _loadingPackages = false;
+
+  /// ID paket yang sedang dipilih (null = tidak pakai paket)
+  int? _selectedPackageId;
 
   // Anti double handle success
   String? _handledSuccessOrderId;
 
-  // =========================
+  static const String _localAgentBase = 'http://127.0.0.1:8080';
+  static const String _printApiBase = 'https://funderlandindonesia.com';
+  static const String _defaultPrintApiKey =
+      'pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0';
+
+  // =========================================================
+  // GETTERS
+  // =========================================================
+
+  EventPackage? get _selectedPackage {
+    if (_selectedPackageId == null) return null;
+    try {
+      return _packages.firstWhere((p) => p.id == _selectedPackageId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Harga add-on efektif (promo/normal) per ID
+  Map<int, int> get _addOnPriceMap {
+    return {
+      for (final a in _addOns)
+        _asInt((a as dynamic).id): () {
+          final eff = _asInt((a as dynamic).effectivePrice);
+          final normal = _asInt((a as dynamic).price);
+          return (eff > 0) ? eff : normal;
+        }(),
+    };
+  }
+
+  // =========================================================
   // HELPERS
-  // =========================
+  // =========================================================
 
   String _getOrderId(dynamic booking) {
     try {
-      final dyn = booking as dynamic;
-      final v = dyn.orderId ?? dyn.order_id;
+      final v = (booking as dynamic).orderId ?? (booking as dynamic).order_id;
       if (v == null) return '';
       return v.toString();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  String _getBookingId(dynamic booking) {
+    try {
+      final id = (booking as dynamic).id;
+      if (id == null) return '';
+      // Untuk booking dari frontend, gunakan format "booking-{id}"
+      // Untuk POS transaction langsung gunakan id numerik
+      final idStr = id.toString();
+      if (idStr.contains('booking-') || idStr.startsWith('FN-')) {
+        return idStr; // Sudah dalam format yang benar
+      }
+      // Jika id numerik, cek apakah ini booking atau POS transaction
+      if (int.tryParse(idStr) != null) {
+        // Untuk booking baru, gunakan format "booking-{id}"
+        return 'booking-$idStr';
+      }
+      return idStr;
     } catch (_) {
       return '';
     }
@@ -97,201 +156,12 @@ class _BookingFormState extends State<BookingForm> {
     return int.tryParse(digits) ?? fallback;
   }
 
-  // ============================================================
-  // Print via PrintNode (BATCH - all tickets in 1 request)
-  // ============================================================
-  Future<void> _printWithPrintNodeDirect({
-    required List<String> qrCodes,
-    required String eventName,
-    required String customerName,
-    required DateTime bookingDate,
-  }) async {
-    if (qrCodes.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tidak ada QR code untuk dicetak'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    setState(() => _isPrinting = true);
-
+  String? _getBearerToken() {
     try {
-      final agentResponse = await http
-          .get(
-            Uri.parse('https://print.funderlandindonesia.com/api/agent/me'),
-            headers: {'Accept': 'application/json'},
-          )
-          .timeout(const Duration(seconds: 30));
-
-      if (agentResponse.statusCode != 200) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Printer agent tidak terdeteksi. Pastikan driver sudah terinstall.',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      final agentData = jsonDecode(agentResponse.body);
-      final agentName = agentData['name'] ?? '';
-      final defaultPrinter = agentData['default_printer'] as String?;
-      final isOnline = agentData['online'] == true;
-
-      if (agentName.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Nama agent tidak ditemukan'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      if (!isOnline) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Printer agent offline. Pastikan komputer menyala.'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      if (defaultPrinter == null || defaultPrinter.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Printer belum terhubung. Pastikan printer dalam keadaan menyala.',
-            ),
-            backgroundColor: Colors.orange,
-          ),
-        );
-        return;
-      }
-
-      final List<Map<String, dynamic>> items = [];
-      for (final qrCode in qrCodes) {
-        final cleanQrCode = qrCode.replaceAll('(', '').replaceAll(')', '');
-        items.add({'qr_code': '($cleanQrCode)'});
-      }
-
-      final orderTime = DateFormat('yyyy-MM-dd HH:mm').format(bookingDate);
-
-      final response = await http
-          .post(
-            Uri.parse('https://print.funderlandindonesia.com/api/jobs/multi'),
-            headers: {
-              'Accept': 'application/json',
-              'Content-Type': 'application/json',
-              'X-API-Key':
-                  'pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0',
-            },
-            body: jsonEncode({
-              'paper': 'thermal_80mm',
-              'event_name': eventName,
-              'order_time': orderTime,
-              'items': items,
-              'copies': 1,
-              'options': {
-                'page_break_between_items': true,
-                'continuous_print': false,
-              },
-            }),
-          )
-          .timeout(const Duration(seconds: 30));
-
-      if (!mounted) return;
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Print ${qrCodes.length} QR dikirim ke $defaultPrinter',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal print QR: ${response.statusCode}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-      );
-    } finally {
-      if (mounted) setState(() => _isPrinting = false);
-    }
-  }
-
-  Future<void> _printBookingWithPrintNode(dynamic booking) async {
-    if (!mounted) return;
-    if (_isPrinting) return;
-
-    final String orderId = _getOrderId(booking);
-    if (orderId.isEmpty) return;
-
-    setState(() => _isPrinting = true);
-
-    try {
-      final repo = RepositoryProvider.of<BookingRepository>(context);
-      final tx = await repo.getTransactionByOrderId(orderId);
-
-      final List<String> qrCodes = [];
-      for (final detail in tx.details) {
-        for (final ticket in detail.tickets) {
-          final qrCode = ticket.qrCodeSafe.trim();
-          if (qrCode.isNotEmpty) {
-            qrCodes.add(qrCode);
-          }
-        }
-      }
-
-      if (qrCodes.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('QR code tidak ditemukan untuk booking ini'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      await _printWithPrintNodeDirect(
-        qrCodes: qrCodes,
-        eventName: widget.event.name,
-        customerName: _customerName ?? '',
-        bookingDate: _selectedDate,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      debugPrint('Error getting QR codes: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal mengambil QR code: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _isPrinting = false);
-    }
+      final authState = context.read<AuthBloc>().state;
+      if (authState is AuthAuthenticated) return authState.token;
+    } catch (_) {}
+    return null;
   }
 
   int _asInt(dynamic v) {
@@ -301,13 +171,24 @@ class _BookingFormState extends State<BookingForm> {
     return int.tryParse(v.toString()) ?? 0;
   }
 
-  String _normalizePaymentMethod(String v) {
-    return v
-        .trim()
-        .toUpperCase()
-        .replaceAll('_', '-')
-        .replaceAll(RegExp(r'\s+'), '-');
+  Future<String> _getPrintApiKey() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedKey = prefs.getString('print_api_key');
+      if (savedKey != null && savedKey.isNotEmpty) {
+        return savedKey;
+      }
+    } catch (e) {
+      debugPrint('[PRINT] Error loading API key from prefs: $e');
+    }
+    return _defaultPrintApiKey;
   }
+
+  String _normalizePaymentMethod(String v) => v
+      .trim()
+      .toUpperCase()
+      .replaceAll('_', '-')
+      .replaceAll(RegExp(r'\s+'), '-');
 
   String get _effectivePaymentMethod {
     final m = _normalizePaymentMethod(widget.paymentMethod);
@@ -329,6 +210,19 @@ class _BookingFormState extends State<BookingForm> {
 
   bool get _shouldAutoPrintNow => _isTunaiOrNonTunai;
 
+  /// Cek apakah ada add-ons yang dipilih (untuk validasi submit)
+  bool get _hasSelectedAddOns {
+    if (_selectedPackage != null) return true; // Pakai paket = ada add-ons
+    return _addonQty.values.any((qty) => qty > 0); // Ada individual add-ons
+  }
+
+  /// Validasi apakah form bisa di-submit
+  bool get _canSubmit => _ticketQuantity > 0 || _hasSelectedAddOns;
+
+  // =========================================================
+  // INIT / DISPOSE
+  // =========================================================
+
   @override
   void initState() {
     super.initState();
@@ -346,9 +240,7 @@ class _BookingFormState extends State<BookingForm> {
 
     try {
       final st = context.read<AuthBloc>().state;
-      if (st is AuthAuthenticated) {
-        _isStaffLogin = true;
-      }
+      if (st is AuthAuthenticated) _isStaffLogin = true;
     } catch (_) {}
 
     _phoneController = TextEditingController(text: initialPhone);
@@ -379,9 +271,8 @@ class _BookingFormState extends State<BookingForm> {
 
     if (_isTunaiOrNonTunai) {
       _loadAddOns();
-      if (!_isCustomerLogin) {
-        _phoneController.text = '';
-      }
+      _loadPackages();
+      if (!_isCustomerLogin) _phoneController.text = '';
     }
 
     _recalculateTotal();
@@ -405,25 +296,16 @@ class _BookingFormState extends State<BookingForm> {
     super.dispose();
   }
 
-  void _submitByEnter() {
-    if (!mounted) return;
-    if (_isPrinting) return;
-    final st = context.read<BookingBloc>().state;
-    final isLoading = st is BookingLoading || st is BookingPayLoading;
-    if (isLoading) return;
-    _submitBooking();
-  }
+  // =========================================================
+  // LOADERS
+  // =========================================================
 
-  // =========================
-  // ADD-ONS
-  // =========================
   Future<void> _loadAddOns() async {
     setState(() {
       _loadingAddOns = true;
       _addOns = [];
       _addonQty.clear();
     });
-
     try {
       final repo = RepositoryProvider.of<BookingRepository>(context);
       final list = await repo.getEventAddOns(widget.event.id);
@@ -438,26 +320,89 @@ class _BookingFormState extends State<BookingForm> {
       });
       _recalculateTotal();
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _loadingAddOns = false);
+      if (mounted) setState(() => _loadingAddOns = false);
     }
   }
 
-  int _calcAddOnTotal() {
+  Future<void> _loadPackages() async {
+    setState(() {
+      _loadingPackages = true;
+      _packages = [];
+    });
+    try {
+      final api = context.read<ApiClient>();
+      final repo = EventPackageRepository(api);
+      final list = await repo.listPackages(widget.event.id);
+      if (!mounted) return;
+      // Hanya tampilkan paket yang aktif
+      setState(() {
+        _packages = list.where((p) => p.isActive).toList();
+        _loadingPackages = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingPackages = false);
+    }
+  }
+
+  // =========================================================
+  // PACKAGE LOGIC
+  // =========================================================
+
+  /// Pilih / batal paket
+  void _selectPackage(int? packageId) {
+    setState(() {
+      if (_selectedPackageId == packageId) {
+        // tap lagi = batal
+        _selectedPackageId = null;
+      } else {
+        _selectedPackageId = packageId;
+      }
+    });
+    _recalculateTotal();
+  }
+
+  /// Harga add-ons dari paket yang dipilih (bukan individual)
+  int _calcPackageAddOnsPrice() {
+    final pkg = _selectedPackage;
+    if (pkg == null) return 0;
+    return pkg.computeFinalAddOnsPrice(_addOnPriceMap);
+  }
+
+  /// Harga add-ons yang dipilih secara individual
+  /// (items yang sudah ada di paket tidak dihitung ulang)
+  int _calcIndividualAddOnTotal() {
+    if (_selectedPackage != null) {
+      // kalau pakai paket: add-ons individual tidak berlaku
+      return 0;
+    }
     int total = 0;
     for (final a in _addOns) {
       final id = _asInt((a as dynamic).id);
       final qty = _addonQty[id] ?? 0;
       if (qty <= 0) continue;
-      final eff = _asInt((a as dynamic).effectivePrice);
-      final normal = _asInt((a as dynamic).price);
-      final unitPrice = (eff > 0) ? eff : normal;
-      total += qty * unitPrice;
+      final prices = _addOnPriceMap;
+      total += qty * (prices[id] ?? 0);
     }
     return total;
   }
 
+  /// Payload add-ons untuk BookingData
   List<Map<String, dynamic>> _getAddOnSelections() {
+    final pkg = _selectedPackage;
+    if (pkg != null) {
+      // Kirim add-ons sesuai paket (qty dari item paket)
+      return pkg.items
+          .map(
+            (it) => {
+              'add_on_id': it.addOnId,
+              'qty': it.quantity,
+              'package_id': pkg.id,
+              'package_name': pkg.name,
+            },
+          )
+          .toList();
+    }
+    // Add-ons individual
     final out = <Map<String, dynamic>>[];
     _addonQty.forEach((id, qty) {
       if (qty > 0) out.add({'add_on_id': id, 'qty': qty});
@@ -465,9 +410,10 @@ class _BookingFormState extends State<BookingForm> {
     return out;
   }
 
-  // =========================
+  // =========================================================
   // PRICE LOGIC
-  // =========================
+  // =========================================================
+
   bool _isWeekend(DateTime dt) =>
       dt.weekday == DateTime.saturday || dt.weekday == DateTime.sunday;
 
@@ -480,7 +426,6 @@ class _BookingFormState extends State<BookingForm> {
   int _regularBasePrice(EventManagement e, DateTime date) {
     final isWeekend = _isWeekend(date);
     final dayType = isWeekend ? 'weekend' : 'weekday';
-
     if (e.saleEvents.isNotEmpty) {
       for (final se in e.saleEvents) {
         final t = se.ticketType.toUpperCase();
@@ -490,7 +435,6 @@ class _BookingFormState extends State<BookingForm> {
         }
       }
     }
-
     final weekday = e.ticketPrice ?? 0;
     final weekend = e.weekendPrice ?? 0;
     return isWeekend
@@ -512,7 +456,6 @@ class _BookingFormState extends State<BookingForm> {
     return base;
   }
 
-  /// Harga satuan pendamping (per 1 tiket, tanpa logika gratis)
   int _companionUnitPrice(DateTime date) {
     final e = widget.event;
     if (e.freeCompanion == true) return 0;
@@ -524,43 +467,21 @@ class _BookingFormState extends State<BookingForm> {
         : (weekday > 0 ? weekday : weekend);
   }
 
-  /// =====================================================
-  /// LOGIKA UTAMA: 1 tiket utama = 1 pendamping GRATIS
-  ///
-  /// Contoh:
-  ///   5 tiket utama + 10 pendamping:
-  ///     - gratis  = 5 (1 per tiket utama)
-  ///     - bayar   = 5 pendamping
-  ///     - total bayar = 5 tiket utama + 5 pendamping
-  ///
-  ///   1 tiket utama + 2 pendamping:
-  ///     - gratis  = 1
-  ///     - bayar   = 1 pendamping
-  ///     - total bayar = 1 tiket utama + 1 pendamping
-  ///
-  ///   5 tiket utama + 3 pendamping:
-  ///     - gratis  = 3 (semua gratis, tidak melebihi tiket utama)
-  ///     - bayar   = 0 pendamping
-  ///     - total bayar = 5 tiket utama saja
-  /// =====================================================
   int _calcCompanionTotal(DateTime date, int companionQty, int ticketQty) {
-    // Jika event setting semua pendamping gratis
     if (widget.event.freeCompanion == true) return 0;
     if (companionQty <= 0) return 0;
-
-    // Gratis sejumlah tiket utama, sisanya bayar normal
     final freeCount = ticketQty;
     final paidCount = (companionQty - freeCount).clamp(0, companionQty);
-
-    final unitPrice = _companionUnitPrice(date);
-    return paidCount * unitPrice;
+    return paidCount * _companionUnitPrice(date);
   }
 
   int _calcTotalPrice(DateTime date, int ticketQty, int companionQty) {
-    final ticketPrice = _regularPrice(date);
+    final ticketTotal = ticketQty * _regularPrice(date);
     final companionTotal = _calcCompanionTotal(date, companionQty, ticketQty);
-    final addOnTotal = _calcAddOnTotal();
-    return (ticketQty * ticketPrice) + companionTotal + addOnTotal;
+    final addOnTotal = _selectedPackage != null
+        ? _calcPackageAddOnsPrice()
+        : _calcIndividualAddOnTotal();
+    return ticketTotal + companionTotal + addOnTotal;
   }
 
   void _recalculateTotal() {
@@ -574,9 +495,17 @@ class _BookingFormState extends State<BookingForm> {
     });
   }
 
-  // =========================
+  // =========================================================
   // SUBMIT
-  // =========================
+  // =========================================================
+
+  void _submitByEnter() {
+    if (!mounted || _isPrinting) return;
+    final st = context.read<BookingBloc>().state;
+    if (st is BookingLoading || st is BookingPayLoading) return;
+    _submitBooking();
+  }
+
   Future<void> _submitTunaiOrNonTunai() async {
     if (!mounted) return;
     FocusScope.of(context).unfocus();
@@ -600,7 +529,9 @@ class _BookingFormState extends State<BookingForm> {
       phoneNumber: phone,
       customerName: (_customerName ?? '').trim().isEmpty ? null : _customerName,
       ticketQuantity: _ticketQuantity,
-      companionQuantity: _companionQuantity,
+      companionQuantity: _ticketQuantity > 0
+          ? _companionQuantity
+          : 0, // Companion hanya jika ada tiket
       paymentMethod: _effectivePaymentMethod,
       addOns: _getAddOnSelections(),
       sendWhatsapp: phone.isNotEmpty,
@@ -614,6 +545,17 @@ class _BookingFormState extends State<BookingForm> {
     if (!mounted) return;
     FocusScope.of(context).unfocus();
     if (_formKey.currentState?.validate() != true) return;
+
+    // Validasi: minimal harus ada tiket atau add-ons
+    if (!_canSubmit) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pilih minimal 1 tiket atau add-ons untuk melanjutkan'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
 
     if (_selectedDate.isBefore(widget.event.startDate) ||
         _selectedDate.isAfter(widget.event.endDate)) {
@@ -640,7 +582,9 @@ class _BookingFormState extends State<BookingForm> {
             ? _customerName
             : null,
         ticketQuantity: _ticketQuantity,
-        companionQuantity: _companionQuantity,
+        companionQuantity: _ticketQuantity > 0
+            ? _companionQuantity
+            : 0, // Companion hanya jika ada tiket
         paymentMethod: 'MIDTRANS',
         cashierName: 'Biantika',
         sendWhatsapp: true,
@@ -652,6 +596,10 @@ class _BookingFormState extends State<BookingForm> {
 
     await _submitTunaiOrNonTunai();
   }
+
+  // =========================================================
+  // DATE PICKER
+  // =========================================================
 
   Future<void> _pickDate() async {
     final firstDate = DateTime(
@@ -675,23 +623,298 @@ class _BookingFormState extends State<BookingForm> {
       firstDate: firstDate,
       lastDate: lastDate,
     );
+    if (!mounted || picked == null || picked == _selectedDate) return;
+    setState(() => _selectedDate = picked);
+    _recalculateTotal();
+  }
 
-    if (!mounted) return;
-    if (picked != null && picked != _selectedDate) {
-      setState(() => _selectedDate = picked);
-      _recalculateTotal();
+  // =========================================================
+  // PRINT (tidak berubah)
+  // =========================================================
+
+  Future<void> _printWithPrintNodeDirect({
+    required List<String> qrCodes,
+    required String eventName,
+    required String customerName,
+    required DateTime bookingDate,
+    int companionQty = 0,
+  }) async {
+    if (qrCodes.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tidak ada QR code untuk dicetak'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isPrinting = true);
+
+    try {
+      String? instanceId;
+      try {
+        final instanceRes = await http
+            .get(Uri.parse('$_localAgentBase/api/instance'))
+            .timeout(const Duration(seconds: 5));
+        if (instanceRes.statusCode == 200) {
+          final data = jsonDecode(instanceRes.body) as Map<String, dynamic>;
+          instanceId = data['instance_id'] as String?;
+        }
+      } catch (_) {}
+
+      if (instanceId == null || instanceId.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Printer agent tidak terdeteksi. Pastikan PrintBridgeAgent sudah terinstall dan berjalan.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final apiKey = await _getPrintApiKey();
+      final token = _getBearerToken();
+      final agentHeaders = <String, String>{
+        'Accept': 'application/json',
+        'X-Instance-Id': instanceId,
+        'X-API-Key': apiKey,
+      };
+      if (token != null && token.isNotEmpty) {
+        agentHeaders['Authorization'] = 'Bearer $token';
+      }
+
+      final agentRes = await http
+          .get(
+            Uri.parse('$_printApiBase/api/v1/printbridge/agents/my-device'),
+            headers: agentHeaders,
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (agentRes.statusCode != 200) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Printer agent tidak ditemukan (${agentRes.statusCode}).',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final body = jsonDecode(agentRes.body) as Map<String, dynamic>;
+      final ok = body['ok'] as bool? ?? false;
+      if (!ok) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              body['message'] as String? ?? 'Agent tidak terdeteksi',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final agent = body['agent'] as Map<String, dynamic>;
+      final agentName = agent['name'] as String? ?? '';
+      final isOnline = agent['online'] == true;
+
+      final rawPrinters = agent['printers'] as List? ?? [];
+      final printerNames = rawPrinters
+          .map((p) {
+            if (p is String) return p;
+            if (p is Map) return (p['name'] ?? '').toString();
+            return p.toString();
+          })
+          .where((n) => n.isNotEmpty)
+          .toList();
+
+      final rawDefault = agent['default_printer'] as String?;
+      final defaultPrinter =
+          (rawDefault != null &&
+              rawDefault.isNotEmpty &&
+              printerNames.contains(rawDefault))
+          ? rawDefault
+          : (printerNames.isNotEmpty ? printerNames.first : null);
+
+      if (agentName.isEmpty || !isOnline) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              agentName.isEmpty
+                  ? 'Nama agent tidak ditemukan'
+                  : 'Printer agent offline.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      if (defaultPrinter == null || defaultPrinter.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Printer belum terhubung.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        return;
+      }
+
+      final int totalTickets = qrCodes.length;
+      final int mainCount = totalTickets - companionQty;
+      final List<Map<String, dynamic>> items = [];
+      for (int i = 0; i < qrCodes.length; i++) {
+        final cleanQrCode = qrCodes[i]
+            .replaceAll('(', '')
+            .replaceAll(')', '')
+            .trim();
+        final isCompanion = i >= mainCount;
+        items.add({
+          'qr_code': '($cleanQrCode)',
+          'ticket_type': isCompanion ? 'P' : 'U',
+          'ticket_number': '${i + 1}/$totalTickets',
+        });
+      }
+
+      final printHeaders = <String, String>{
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'X-API-Key': apiKey,
+      };
+      if (token != null && token.isNotEmpty) {
+        printHeaders['Authorization'] = 'Bearer $token';
+      }
+
+      final response = await http
+          .post(
+            Uri.parse('$_printApiBase/api/v1/printbridge/print/multi'),
+            headers: printHeaders,
+            body: jsonEncode({
+              'agent_name': agentName,
+              'printer': defaultPrinter,
+              'paper': 'qr_5x5cm_centered',
+              'copies': 1,
+              'event_name': eventName,
+              'booking_date': DateFormat('yyyy-MM-dd').format(bookingDate),
+              'items': items,
+              'options': {
+                'page_break_between_items': true,
+                'continuous_print': false,
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Print ${qrCodes.length} QR dikirim ke $defaultPrinter',
+            ),
+            backgroundColor: Colors.green,
+          ),
+        );
+      } else {
+        final respBody = jsonDecode(response.body);
+        final errorMsg =
+            respBody['error'] ??
+            respBody['message'] ??
+            'Status ${response.statusCode}';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal print QR: $errorMsg'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+      );
+    } finally {
+      if (mounted) setState(() => _isPrinting = false);
     }
   }
+
+  Future<void> _printBookingWithPrintNode(dynamic booking) async {
+    if (!mounted || _isPrinting) return;
+    final String orderId = _getOrderId(booking);
+    if (orderId.isEmpty) return;
+    setState(() => _isPrinting = true);
+    try {
+      final repo = RepositoryProvider.of<BookingRepository>(context);
+      final tx = await repo.getTransactionByOrderId(orderId);
+      final List<String> qrCodes = [];
+
+      // Ekstrak QR codes dari tiket utama
+      for (final detail in tx.details) {
+        for (final ticket in detail.tickets) {
+          final qrCode = ticket.qrCodeSafe.trim();
+          if (qrCode.isNotEmpty) qrCodes.add(qrCode);
+        }
+      }
+
+      // Ekstrak QR codes dari add-ons
+      for (final addOn in tx.addOns) {
+        final qrCode = (addOn['qr_code'] ?? '').toString().trim();
+        if (qrCode.isNotEmpty) qrCodes.add(qrCode);
+      }
+
+      if (qrCodes.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('QR code tidak ditemukan'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+      await _printWithPrintNodeDirect(
+        qrCodes: qrCodes,
+        eventName: widget.event.name,
+        customerName: _customerName ?? '',
+        bookingDate: _selectedDate,
+        companionQty: _companionQuantity,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengambil QR code: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isPrinting = false);
+    }
+  }
+
+  // =========================================================
+  // MISC
+  // =========================================================
 
   Future<bool> _openExternal(String url) async {
     try {
       final u = url.trim().toLowerCase();
       if (u.startsWith('whatsapp:') ||
           u.contains('wa.me') ||
-          u.contains('api.whatsapp.com')) {
-        debugPrint('Blocked WhatsApp redirect URL: $url');
+          u.contains('api.whatsapp.com'))
         return false;
-      }
       final uri = Uri.parse(url);
       final can = await canLaunchUrl(uri);
       if (!can) return false;
@@ -703,14 +926,11 @@ class _BookingFormState extends State<BookingForm> {
 
   bool _looksLikeUnregisteredCustomerError(String msg) {
     final m = msg.toLowerCase();
-    if (m.contains('belum terdaftar') ||
+    return m.contains('belum terdaftar') ||
         m.contains('register terlebih dahulu') ||
-        m.contains('silakan register'))
-      return true;
-    if (m.contains('tidak ditemukan di sistem') ||
-        (m.contains('nomor whatsapp') && m.contains('tidak ditemukan')))
-      return true;
-    return false;
+        m.contains('silakan register') ||
+        m.contains('tidak ditemukan di sistem') ||
+        (m.contains('nomor whatsapp') && m.contains('tidak ditemukan'));
   }
 
   String? _validatePhone(String? v) {
@@ -761,69 +981,31 @@ class _BookingFormState extends State<BookingForm> {
     return "${_formatCurrency(price)} ($dayType)";
   }
 
-  /// Tampilkan info pendamping secara dinamis sesuai qty yang dipilih
   String _getCompanionPriceDisplay() {
     if (widget.event.freeCompanion == true) return "Gratis";
-
     final unitPrice = _companionUnitPrice(_selectedDate);
     final dayType = _isWeekend(_selectedDate) ? "weekend" : "weekday";
-
     if (_companionQuantity == 0) {
-      // Belum ada pendamping dipilih, tampilkan info dasar
       return "1 gratis/tiket utama, selanjutnya ${_formatCurrency(unitPrice)} ($dayType)";
     }
-
     final freeCount = _ticketQuantity.clamp(0, _companionQuantity);
     final paidCount = (_companionQuantity - freeCount).clamp(
       0,
       _companionQuantity,
     );
-
-    if (paidCount == 0) {
-      return "$freeCount gratis semua";
-    }
-
+    if (paidCount == 0) return "$freeCount gratis semua";
     return "$freeCount gratis + $paidCount bayar × ${_formatCurrency(unitPrice)}";
   }
 
-  String _formatCurrency(int amount) {
-    return NumberFormat.currency(
-      locale: 'id_ID',
-      symbol: 'Rp ',
-      decimalDigits: 0,
-    ).format(amount);
-  }
+  String _formatCurrency(int amount) => NumberFormat.currency(
+    locale: 'id_ID',
+    symbol: 'Rp ',
+    decimalDigits: 0,
+  ).format(amount);
 
-  // =========================
-  // UI
-  // =========================
-  Widget _buildPhoneFieldForStaff(
-    BuildContext context, {
-    required double bodyFontSize,
-    required DeviceSize device,
-  }) {
-    return TextFormField(
-      controller: _phoneController,
-      decoration: InputDecoration(
-        labelText: "No. Telepon (Opsional)",
-        hintText: "Contoh: 08xxxx / 628xxxx (boleh kosong)",
-        border: const OutlineInputBorder(),
-        prefixIcon: const Icon(Icons.phone),
-        filled: true,
-        fillColor: Colors.grey.shade100,
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: (device == DeviceSize.mobileSmall) ? 10 : 14,
-        ),
-      ),
-      keyboardType: TextInputType.phone,
-      textInputAction: TextInputAction.next,
-      validator: _validatePhone,
-      onFieldSubmitted: (_) => _submitByEnter(),
-      style: TextStyle(fontSize: bodyFontSize + 1),
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]'))],
-    );
-  }
+  // =========================================================
+  // BUILD
+  // =========================================================
 
   @override
   Widget build(BuildContext context) {
@@ -857,42 +1039,36 @@ class _BookingFormState extends State<BookingForm> {
     };
 
     final double radius = (sizes.radius + 4).clamp(12, 22).toDouble();
-
     final double headerPad = switch (device) {
       DeviceSize.mobileSmall => 12,
       DeviceSize.mobile => 16,
       DeviceSize.tablet => 18,
       DeviceSize.desktop => 20,
     };
-
     final double bodyPad = switch (device) {
       DeviceSize.mobileSmall => 12,
       DeviceSize.mobile => 16,
       DeviceSize.tablet => 18,
       DeviceSize.desktop => 20,
     };
-
     final double fieldGap = switch (device) {
       DeviceSize.mobileSmall => 10,
       DeviceSize.mobile => 14,
       DeviceSize.tablet => 16,
       DeviceSize.desktop => 16,
     };
-
     final double titleFontSize = switch (device) {
       DeviceSize.mobileSmall => sizes.h3 - 4,
       DeviceSize.mobile => sizes.h3,
       DeviceSize.tablet => sizes.h3 + 2,
       DeviceSize.desktop => sizes.h3 + 4,
     };
-
     final double bodyFontSize = switch (device) {
       DeviceSize.mobileSmall => sizes.body - 1,
       DeviceSize.mobile => sizes.body,
       DeviceSize.tablet => sizes.body + 1,
       DeviceSize.desktop => sizes.body + 2,
     };
-
     final double buttonFontSize = switch (device) {
       DeviceSize.mobileSmall => sizes.buttonFontSize - 1,
       DeviceSize.mobile => sizes.buttonFontSize,
@@ -918,7 +1094,7 @@ class _BookingFormState extends State<BookingForm> {
             return;
           }
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text("$msg"), backgroundColor: Colors.red),
+            SnackBar(content: Text(msg), backgroundColor: Colors.red),
           );
           return;
         }
@@ -928,34 +1104,52 @@ class _BookingFormState extends State<BookingForm> {
           if (orderId.isNotEmpty && _handledSuccessOrderId == orderId) return;
           if (orderId.isNotEmpty) _handledSuccessOrderId = orderId;
           _pendingOrderId = orderId.isNotEmpty ? orderId : null;
+          if (_shouldAutoPrintNow) await _printBookingWithPrintNode(booking);
 
-          if (_shouldAutoPrintNow) {
-            await _printBookingWithPrintNode(booking);
+          // ✅ TAMBAHKAN: Otomatis kirim WhatsApp setelah booking berhasil
+          try {
+            final bookingId = _getBookingId(booking);
+            if (bookingId.isNotEmpty) {
+              final repo = RepositoryProvider.of<BookingRepository>(context);
+              await repo.sendWhatsappReceipt(bookingId);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      "Transaksi berhasil dibuat & WhatsApp terkirim",
+                    ),
+                    backgroundColor: Colors.green,
+                  ),
+                );
+              }
+            }
+          } catch (e) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    "Transaksi berhasil, tapi gagal kirim WhatsApp: $e",
+                  ),
+                  backgroundColor: Colors.orange,
+                ),
+              );
+            }
           }
 
           if (!mounted) return;
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text("Transaksi berhasil dibuat"),
-              backgroundColor: Colors.green,
-            ),
-          );
-
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             Navigator.of(context, rootNavigator: true).pop();
-            context.read<SalesHistoryBloc>().add(
-              const ClearSalesHistoryCache(),
-            );
-            context.read<SalesHistoryBloc>().add(
-              LoadSalesHistory(
-                mode: SalesHistoryMode.paid,
-                page: 1,
-                pageSize: 20,
-                forceRefresh: true,
-              ),
-            );
+            context.read<SalesHistoryBloc>()
+              ..add(const ClearSalesHistoryCache())
+              ..add(
+                LoadSalesHistory(
+                  mode: SalesHistoryMode.paid,
+                  page: 1,
+                  pageSize: 20,
+                  forceRefresh: true,
+                ),
+              );
           });
         }
 
@@ -967,22 +1161,18 @@ class _BookingFormState extends State<BookingForm> {
         if (state is BookingSuccess) {
           final orderId = state.booking.orderId;
           final redirectUrl = state.booking.redirectUrl;
-
           if (_isTunaiOrNonTunai) {
             await handleStaffSuccess(state.booking);
             return;
           }
-
           if (_isMidtransPayment) {
             _pendingOrderId = orderId;
-
             if ((redirectUrl == null || redirectUrl.isEmpty) &&
                 !_payTriggered) {
               _payTriggered = true;
               context.read<BookingBloc>().add(PayBooking(orderId));
               return;
             }
-
             if (redirectUrl != null && redirectUrl.isNotEmpty) {
               final ok = await _openExternal(redirectUrl);
               if (ok && mounted) {
@@ -1073,7 +1263,7 @@ class _BookingFormState extends State<BookingForm> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // HEADER
+                          // ── HEADER ──────────────────────────────────────
                           Container(
                             padding: EdgeInsets.all(headerPad),
                             color: Theme.of(
@@ -1112,7 +1302,7 @@ class _BookingFormState extends State<BookingForm> {
                             ),
                           ),
 
-                          // BODY
+                          // ── BODY ─────────────────────────────────────────
                           Padding(
                             padding: EdgeInsets.all(bodyPad),
                             child: Column(
@@ -1124,13 +1314,22 @@ class _BookingFormState extends State<BookingForm> {
                                   value: _getTicketPriceDisplay(),
                                   sizes: sizes,
                                 ),
-                                // Pendamping: label dinamis sesuai qty
                                 _buildInfoRow(
                                   context,
                                   label: "Pendamping",
                                   value: _getCompanionPriceDisplay(),
                                   sizes: sizes,
                                 ),
+
+                                // Info paket terpilih
+                                if (_selectedPackage != null) ...[
+                                  const SizedBox(height: 4),
+                                  _buildPackagePriceSummaryRow(
+                                    bodyFontSize,
+                                    priceFormatter,
+                                  ),
+                                ],
+
                                 const Divider(height: 24),
                                 _buildInfoRow(
                                   context,
@@ -1141,6 +1340,7 @@ class _BookingFormState extends State<BookingForm> {
                                 ),
                                 SizedBox(height: fieldGap),
 
+                                // Phone field
                                 if (_isTunaiOrNonTunai) ...[
                                   _buildPhoneFieldForStaff(
                                     context,
@@ -1176,7 +1376,7 @@ class _BookingFormState extends State<BookingForm> {
                                       contentPadding: EdgeInsets.symmetric(
                                         horizontal: 14,
                                         vertical:
-                                            (device == DeviceSize.mobileSmall)
+                                            device == DeviceSize.mobileSmall
                                             ? 10
                                             : 14,
                                       ),
@@ -1206,39 +1406,53 @@ class _BookingFormState extends State<BookingForm> {
                                   SizedBox(height: fieldGap),
                                 ],
 
+                                // Quantity counters
                                 _buildCounterField(
                                   context,
                                   label: "Jumlah Tiket",
                                   value: _ticketQuantity,
-                                  min: 1,
+                                  min: 0,
                                   sizes: sizes,
                                   onChanged: (v) {
                                     setState(() => _ticketQuantity = v);
                                     _recalculateTotal();
                                   },
                                 ),
-                                SizedBox(height: fieldGap),
+                                if (_ticketQuantity > 0) ...[
+                                  SizedBox(height: fieldGap),
+                                  _buildCounterField(
+                                    context,
+                                    label: "Jumlah Pendamping",
+                                    value: _companionQuantity,
+                                    min: 0,
+                                    sizes: sizes,
+                                    onChanged: (v) {
+                                      setState(() => _companionQuantity = v);
+                                      _recalculateTotal();
+                                    },
+                                  ),
+                                ],
 
-                                _buildCounterField(
-                                  context,
-                                  label: "Jumlah Pendamping",
-                                  value: _companionQuantity,
-                                  min: 0,
-                                  sizes: sizes,
-                                  onChanged: (v) {
-                                    setState(() => _companionQuantity = v);
-                                    _recalculateTotal();
-                                  },
-                                ),
-
-                                // Breakdown gratis/bayar muncul kalau ada pendamping
-                                if (_companionQuantity > 0 &&
+                                if (_ticketQuantity > 0 &&
+                                    _companionQuantity > 0 &&
                                     widget.event.freeCompanion != true) ...[
                                   const SizedBox(height: 8),
                                   _buildCompanionBreakdown(bodyFontSize),
                                 ],
 
+                                // ── [NEW] Packages section ──────────────
                                 if (_isTunaiOrNonTunai) ...[
+                                  SizedBox(height: fieldGap),
+                                  _buildPackagesSection(
+                                    context,
+                                    sizes,
+                                    priceFormatter,
+                                  ),
+                                ],
+
+                                // Add-ons individual (disembunyikan kalau pakai paket)
+                                if (_isTunaiOrNonTunai &&
+                                    _selectedPackage == null) ...[
                                   SizedBox(height: fieldGap),
                                   _buildAddOnsSection(
                                     context,
@@ -1253,7 +1467,7 @@ class _BookingFormState extends State<BookingForm> {
                             ),
                           ),
 
-                          // FOOTER
+                          // ── FOOTER ───────────────────────────────────────
                           Padding(
                             padding: EdgeInsets.fromLTRB(
                               bodyPad,
@@ -1272,7 +1486,7 @@ class _BookingFormState extends State<BookingForm> {
                                     style: TextButton.styleFrom(
                                       padding: EdgeInsets.symmetric(
                                         vertical:
-                                            (device == DeviceSize.mobileSmall)
+                                            device == DeviceSize.mobileSmall
                                             ? 10
                                             : 12,
                                       ),
@@ -1294,16 +1508,14 @@ class _BookingFormState extends State<BookingForm> {
                                           (state is BookingLoading ||
                                               state is BookingPayLoading) ||
                                           _isPrinting;
-
                                       return ElevatedButton(
-                                        onPressed: isLoading
+                                        onPressed: (isLoading || !_canSubmit)
                                             ? null
                                             : _submitBooking,
                                         style: ElevatedButton.styleFrom(
                                           padding: EdgeInsets.symmetric(
                                             vertical:
-                                                (device ==
-                                                    DeviceSize.mobileSmall)
+                                                device == DeviceSize.mobileSmall
                                                 ? 12
                                                 : 14,
                                           ),
@@ -1356,9 +1568,341 @@ class _BookingFormState extends State<BookingForm> {
     );
   }
 
-  // =========================
-  // Widget: Rincian pendamping gratis/bayar
-  // =========================
+  // =========================================================
+  // [NEW] PACKAGES SECTION WIDGET
+  // =========================================================
+
+  Widget _buildPackagesSection(
+    BuildContext context,
+    AppSizes sizes,
+    NumberFormat priceFormatter,
+  ) {
+    final device = ResponsiveHelper.deviceSize(context);
+    final bodyFontSize = switch (device) {
+      DeviceSize.mobileSmall => sizes.body - 1,
+      DeviceSize.mobile => sizes.body,
+      DeviceSize.tablet => sizes.body + 1,
+      DeviceSize.desktop => sizes.body + 2,
+    };
+
+    if (_loadingPackages) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.purple.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.purple.shade200),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.purple.shade400,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              'Memuat paketan...',
+              style: TextStyle(
+                fontSize: bodyFontSize,
+                color: Colors.purple.shade700,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_packages.isEmpty) return const SizedBox.shrink();
+
+    final fmt = priceFormatter;
+    final priceMap = _addOnPriceMap;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.purple.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.purple.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.local_offer, color: Colors.purple.shade700, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'Paket Bundling (Opsional)',
+                style: TextStyle(
+                  fontSize: bodyFontSize + 1,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.purple.shade800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Pilih paket untuk mendapatkan diskon add-ons. Hanya 1 paket per transaksi.',
+            style: TextStyle(
+              fontSize: bodyFontSize - 1,
+              color: Colors.purple.shade600,
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          ..._packages.map((pkg) {
+            final isSelected = _selectedPackageId == pkg.id;
+            final normalTotal = pkg.computeAddOnsTotal(priceMap);
+            final finalPrice = pkg.computeFinalAddOnsPrice(priceMap);
+            final savings = pkg.computeSavings(priceMap);
+
+            final itemNames = pkg.items
+                .map((it) {
+                  final qty = it.quantity > 1 ? ' ×${it.quantity}' : '';
+                  return '${it.addOnName}$qty';
+                })
+                .join(', ');
+
+            String pricingLabel;
+            if (pkg.pricingMode == PackagePricingMode.manual) {
+              pricingLabel = fmt.format(finalPrice);
+            } else {
+              final pct = pkg.discountPercent ?? 0;
+              final pctStr = pct.truncateToDouble() == pct
+                  ? pct.toInt().toString()
+                  : pct.toStringAsFixed(1);
+              pricingLabel = 'Diskon $pctStr% → ${fmt.format(finalPrice)}';
+            }
+
+            return GestureDetector(
+              onTap: () => _selectPackage(pkg.id),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isSelected ? Colors.purple.shade100 : Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isSelected
+                        ? Colors.purple.shade500
+                        : Colors.purple.shade200,
+                    width: isSelected ? 2 : 1,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Radio visual
+                    Container(
+                      margin: const EdgeInsets.only(top: 2),
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isSelected
+                            ? Colors.purple.shade600
+                            : Colors.transparent,
+                        border: Border.all(
+                          color: isSelected
+                              ? Colors.purple.shade600
+                              : Colors.grey.shade400,
+                          width: 2,
+                        ),
+                      ),
+                      child: isSelected
+                          ? const Icon(
+                              Icons.check,
+                              size: 12,
+                              color: Colors.white,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  pkg.name,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: bodyFontSize,
+                                    color: isSelected
+                                        ? Colors.purple.shade800
+                                        : Colors.grey.shade900,
+                                  ),
+                                ),
+                              ),
+                              if (savings > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? Colors.purple.shade200
+                                        : Colors.purple.shade50,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'Hemat ${fmt.format(savings)}',
+                                    style: TextStyle(
+                                      fontSize: bodyFontSize - 2,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.purple.shade700,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (pkg.description != null &&
+                              pkg.description!.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              pkg.description!,
+                              style: TextStyle(
+                                fontSize: bodyFontSize - 2,
+                                color: Colors.grey.shade600,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 4),
+                          Text(
+                            'Isi: $itemNames',
+                            style: TextStyle(
+                              fontSize: bodyFontSize - 1,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              if (normalTotal != finalPrice) ...[
+                                Text(
+                                  fmt.format(normalTotal),
+                                  style: TextStyle(
+                                    fontSize: bodyFontSize - 2,
+                                    color: Colors.grey.shade500,
+                                    decoration: TextDecoration.lineThrough,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Text(
+                                pricingLabel,
+                                style: TextStyle(
+                                  fontSize: bodyFontSize - 1,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.purple.shade700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+
+          // Tombol batal pilih paket
+          if (_selectedPackageId != null) ...[
+            const SizedBox(height: 4),
+            GestureDetector(
+              onTap: () => _selectPackage(null),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.close, size: 14, color: Colors.purple.shade600),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Batal pilih paket (pilih add-ons individual)',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.purple.shade600,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Baris ringkasan harga paket di summary atas
+  Widget _buildPackagePriceSummaryRow(double bodyFontSize, NumberFormat fmt) {
+    final pkg = _selectedPackage!;
+    final priceMap = _addOnPriceMap;
+    final finalPrice = pkg.computeFinalAddOnsPrice(priceMap);
+    final savings = pkg.computeSavings(priceMap);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.purple.shade50,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.local_offer, size: 14, color: Colors.purple.shade600),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Paket: ${pkg.name}',
+              style: TextStyle(
+                fontSize: bodyFontSize - 1,
+                color: Colors.purple.shade800,
+                fontWeight: FontWeight.w600,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                fmt.format(finalPrice),
+                style: TextStyle(
+                  fontSize: bodyFontSize - 1,
+                  color: Colors.purple.shade700,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (savings > 0)
+                Text(
+                  'hemat ${fmt.format(savings)}',
+                  style: TextStyle(
+                    fontSize: bodyFontSize - 3,
+                    color: Colors.green.shade600,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================================
+  // EXISTING WIDGETS (tidak berubah)
+  // =========================================================
+
   Widget _buildCompanionBreakdown(double bodyFontSize) {
     final freeCount = _ticketQuantity.clamp(0, _companionQuantity);
     final paidCount = (_companionQuantity - freeCount).clamp(
@@ -1413,9 +1957,6 @@ class _BookingFormState extends State<BookingForm> {
     );
   }
 
-  // =========================
-  // Helper UI
-  // =========================
   Widget _buildInfoRow(
     BuildContext context, {
     required String label,
@@ -1430,7 +1971,6 @@ class _BookingFormState extends State<BookingForm> {
       DeviceSize.tablet => sizes.body + 1,
       DeviceSize.desktop => sizes.body + 2,
     };
-
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -1471,7 +2011,6 @@ class _BookingFormState extends State<BookingForm> {
       DeviceSize.tablet => sizes.body + 1,
       DeviceSize.desktop => sizes.body + 2,
     };
-
     final isWeekend = _isWeekend(_selectedDate);
 
     return InkWell(
@@ -1539,14 +2078,12 @@ class _BookingFormState extends State<BookingForm> {
     required ValueChanged<int> onChanged,
   }) {
     final device = ResponsiveHelper.deviceSize(context);
-
     final double bodyFontSize = switch (device) {
       DeviceSize.mobileSmall => sizes.body - 1,
       DeviceSize.mobile => sizes.body,
       DeviceSize.tablet => sizes.body + 1,
       DeviceSize.desktop => sizes.body + 2,
     };
-
     final double iconSize = switch (device) {
       DeviceSize.mobileSmall => 20,
       DeviceSize.mobile => 24,
@@ -1555,7 +2092,6 @@ class _BookingFormState extends State<BookingForm> {
     };
 
     final ctrl = TextEditingController(text: value.toString());
-
     return InputDecorator(
       decoration: InputDecoration(
         labelText: label,
@@ -1593,8 +2129,7 @@ class _BookingFormState extends State<BookingForm> {
               },
               onSubmitted: (txt) {
                 final v = _parseQty(txt, fallback: value);
-                final clamped = _clampInt(v, min: min, max: max);
-                onChanged(clamped);
+                onChanged(_clampInt(v, min: min, max: max));
               },
             ),
           ),
@@ -1606,6 +2141,34 @@ class _BookingFormState extends State<BookingForm> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPhoneFieldForStaff(
+    BuildContext context, {
+    required double bodyFontSize,
+    required DeviceSize device,
+  }) {
+    return TextFormField(
+      controller: _phoneController,
+      decoration: InputDecoration(
+        labelText: "No. Telepon (Opsional)",
+        hintText: "Contoh: 08xxxx / 628xxxx (boleh kosong)",
+        border: const OutlineInputBorder(),
+        prefixIcon: const Icon(Icons.phone),
+        filled: true,
+        fillColor: Colors.grey.shade100,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: device == DeviceSize.mobileSmall ? 10 : 14,
+        ),
+      ),
+      keyboardType: TextInputType.phone,
+      textInputAction: TextInputAction.next,
+      validator: _validatePhone,
+      onFieldSubmitted: (_) => _submitByEnter(),
+      style: TextStyle(fontSize: bodyFontSize + 1),
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]'))],
     );
   }
 
@@ -1647,7 +2210,7 @@ class _BookingFormState extends State<BookingForm> {
       );
     }
 
-    final addOnTotal = _calcAddOnTotal();
+    final addOnTotal = _calcIndividualAddOnTotal();
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -1664,7 +2227,7 @@ class _BookingFormState extends State<BookingForm> {
               Icon(Icons.shopping_bag, color: Colors.orange.shade700, size: 20),
               const SizedBox(width: 8),
               Text(
-                'Add-Ons (Opsional)',
+                'Add-Ons Individual (Opsional)',
                 style: TextStyle(
                   fontSize: bodyFontSize + 1,
                   fontWeight: FontWeight.w600,
@@ -1735,6 +2298,54 @@ class _BookingFormState extends State<BookingForm> {
                             ),
                           ),
                         ],
+                        const SizedBox(height: 2),
+                        // ✅ Badge untuk status QR/Invoice
+                        Builder(
+                          builder: (context) {
+                            // a is EventAddOn instance, accessing printQr property directly
+                            final printQr = a.printQr;
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: printQr
+                                    ? Colors.green.shade100
+                                    : Colors.orange.shade100,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: printQr
+                                      ? Colors.green.shade300
+                                      : Colors.orange.shade300,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    printQr ? Icons.qr_code : Icons.receipt,
+                                    size: 12,
+                                    color: printQr
+                                        ? Colors.green.shade700
+                                        : Colors.orange.shade700,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    printQr ? 'Cetak QR' : 'Invoice Only',
+                                    style: TextStyle(
+                                      fontSize: bodyFontSize - 2,
+                                      color: printQr
+                                          ? Colors.green.shade800
+                                          : Colors.orange.shade800,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                       ],
                     ),
                   ),

@@ -10,6 +10,8 @@ class EventAddOn {
   final DateTime? promoStartDate;
   final DateTime? promoEndDate;
   final bool isActive;
+  final bool
+  printQr; // ✅ Apakah add-on ini akan dicetak QR atau hanya masuk invoice
 
   EventAddOn({
     required this.id,
@@ -20,6 +22,7 @@ class EventAddOn {
     this.promoStartDate,
     this.promoEndDate,
     required this.isActive,
+    this.printQr = true, // ✅ Default true untuk backward compatibility
   });
 
   static int _toInt(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
@@ -43,6 +46,12 @@ class EventAddOn {
           ? json['is_active'] as bool
           : (json['is_active']?.toString() == 'true' ||
                 json['is_active']?.toString() == '1'),
+      printQr: json['print_qr'] == null
+          ? true // ✅ default true kalau field tidak ada
+          : (json['print_qr'] is bool)
+          ? json['print_qr'] as bool
+          : (json['print_qr']?.toString() == 'true' ||
+                json['print_qr']?.toString() == '1'),
     );
   }
 
@@ -55,6 +64,7 @@ class EventAddOn {
     'promo_start_date': promoStartDate?.toIso8601String(),
     'promo_end_date': promoEndDate?.toIso8601String(),
     'is_active': isActive,
+    'print_qr': printQr,
   };
 
   /// Helper untuk menghitung harga efektif berdasarkan promo period
@@ -92,6 +102,7 @@ class EventAddOn {
     DateTime? promoStartDate,
     DateTime? promoEndDate,
     bool? isActive,
+    bool? printQr,
   }) {
     return EventAddOn(
       id: id ?? this.id,
@@ -102,6 +113,7 @@ class EventAddOn {
       promoStartDate: promoStartDate ?? this.promoStartDate,
       promoEndDate: promoEndDate ?? this.promoEndDate,
       isActive: isActive ?? this.isActive,
+      printQr: printQr ?? this.printQr,
     );
   }
 }

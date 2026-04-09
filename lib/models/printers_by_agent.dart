@@ -73,30 +73,17 @@ class AgentWithPrinters {
   Map<String, dynamic> toJson() => _$AgentWithPrintersToJson(this);
 }
 
-@JsonSerializable()
+// ✅ PrinterItem: manual fromJson/toJson karena defaultValue tidak support object literal
 class PrinterItem {
   final int id;
-
-  @JsonKey(name: 'printer_key', defaultValue: '')
   final String printerKey;
-
-  @JsonKey(name: 'display_name', defaultValue: '')
   final String displayName;
-
-  @JsonKey(defaultValue: PrinterMeta.empty)
   final PrinterMeta meta;
 
   // New API fields (direct from /api/agent/me)
-  @JsonKey(name: 'name', defaultValue: '')
   final String name;
-
-  @JsonKey(defaultValue: '')
   final String type;
-
-  @BoolFromAnyConverter()
   final bool? ready;
-
-  @BoolFromAnyConverter()
   final bool? connected;
 
   const PrinterItem({
@@ -110,20 +97,37 @@ class PrinterItem {
     this.connected,
   });
 
-  factory PrinterItem.fromJson(Map<String, dynamic> json) =>
-      _$PrinterItemFromJson(json);
+  factory PrinterItem.fromJson(Map<String, dynamic> json) {
+    return PrinterItem(
+      id: _parseInt(json['id']) ?? 0,
+      printerKey: (json['printer_key'] ?? '').toString(),
+      displayName: (json['display_name'] ?? '').toString(),
+      meta: json['meta'] is Map<String, dynamic>
+          ? PrinterMeta.fromJson(json['meta'] as Map<String, dynamic>)
+          : const PrinterMeta(port: '', driver: ''),
+      name: (json['name'] ?? '').toString(),
+      type: (json['type'] ?? '').toString(),
+      ready: _parseBool(json['ready']),
+      connected: _parseBool(json['connected']),
+    );
+  }
 
-  Map<String, dynamic> toJson() => _$PrinterItemToJson(this);
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'printer_key': printerKey,
+    'display_name': displayName,
+    'meta': meta.toJson(),
+    'name': name,
+    'type': type,
+    'ready': ready,
+    'connected': connected,
+  };
 
   /// Check if printer is available for printing
-  /// For new API format: uses ready and connected fields
-  /// For old API format: uses meta.work_online
   bool get isOnline {
-    // New API format: check ready and connected
     if (ready != null || connected != null) {
       return ready == true && connected == true;
     }
-    // Old API format: check meta.work_online
     if (meta.workOnline == true) return true;
     if (meta.workOffline == true) return false;
     return false;
@@ -134,6 +138,27 @@ class PrinterItem {
     if (displayName.isNotEmpty) return displayName;
     if (name.isNotEmpty) return name;
     return printerKey;
+  }
+
+  // =====================
+  // Internal helpers
+  // =====================
+  static int? _parseInt(dynamic v) {
+    if (v == null) return null;
+    if (v is int) return v;
+    if (v is double) return v.toInt();
+    if (v is num) return v.toInt();
+    return int.tryParse(v.toString().trim());
+  }
+
+  static bool? _parseBool(dynamic v) {
+    if (v == null) return null;
+    if (v is bool) return v;
+    if (v is int) return v == 1;
+    final s = v.toString().trim().toLowerCase();
+    if (s == 'true' || s == '1') return true;
+    if (s == 'false' || s == '0') return false;
+    return null;
   }
 }
 

@@ -33,7 +33,10 @@ class EventAddOnRepository {
 
   /// Get all add-ons for an event
   Future<List<EventAddOn>> listAddOns(int eventId) async {
-    final res = await _api.get('/events/$eventId/add-ons', useCustomerToken: false);
+    final res = await _api.get(
+      '/events/$eventId/add-ons',
+      useCustomerToken: false,
+    );
     final list = _extractList(res);
     return list
         .map((e) => _asMap(e))
@@ -65,6 +68,7 @@ class EventAddOnRepository {
       'promo_start_date': a.promoStartDate?.toIso8601String(),
       'promo_end_date': a.promoEndDate?.toIso8601String(),
       'is_active': a.isActive,
+      'print_qr': a.printQr,
     };
     final res = await _api.post('/events/$eventId/add-ons', body: body);
     final root = _asMap(res) ?? {};
@@ -81,6 +85,7 @@ class EventAddOnRepository {
       'promo_start_date': a.promoStartDate?.toIso8601String(),
       'promo_end_date': a.promoEndDate?.toIso8601String(),
       'is_active': a.isActive,
+      'print_qr': a.printQr,
     };
     final res = await _api.put('/events/$eventId/add-ons/$addOnId', body: body);
     final root = _asMap(res) ?? {};
@@ -94,7 +99,11 @@ class EventAddOnRepository {
   }
 
   /// Toggle add-on active status
-  Future<EventAddOn> toggleActive(int eventId, int addOnId, bool isActive) async {
+  Future<EventAddOn> toggleActive(
+    int eventId,
+    int addOnId,
+    bool isActive,
+  ) async {
     final body = {'is_active': isActive};
     final res = await _api.put('/events/$eventId/add-ons/$addOnId', body: body);
     final root = _asMap(res) ?? {};
