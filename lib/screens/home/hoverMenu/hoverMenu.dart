@@ -147,12 +147,12 @@ class HoverMenu extends StatelessWidget {
         _MenuDef('Pengguna', Icons.people, sub: penggunaSubmenu),
 
       // Cek Tiket — Super Admin only
-      if (isSuperAdmin)
-        _MenuDef(
-          'Cek Tiket',
-          Icons.qr_code_scanner_rounded,
-          isSuperAdminOnly: true,
-        ),
+      // if (isSuperAdmin)
+      //   _MenuDef(
+      //     'Cek Tiket',
+      //     Icons.qr_code_scanner_rounded,
+      //     isSuperAdminOnly: true,
+      //   ),
 
       // Device — Super Admin only
       if (isSuperAdmin)

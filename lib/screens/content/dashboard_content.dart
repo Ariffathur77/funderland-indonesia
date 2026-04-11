@@ -11,6 +11,7 @@ import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 class DashboardContent extends StatefulWidget {
   const DashboardContent({super.key});
@@ -22,9 +23,13 @@ class DashboardContent extends StatefulWidget {
 class _DashboardContentState extends State<DashboardContent> {
   DateTime? _lastPressedAt;
 
+  // ✅ Ambil lokasi Asia/Jakarta sekali saja
+  late final tz.Location _jakarta;
+
   @override
   void initState() {
     super.initState();
+    _jakarta = tz.getLocation('Asia/Jakarta');
     context.read<DashboardBloc>().add(LoadDashboardData());
   }
 
@@ -350,7 +355,6 @@ class _DashboardContentState extends State<DashboardContent> {
     required List<Widget> children,
   }) {
     if (isMobileSmall) {
-      // ✅ NO GRID -> NO OVERFLOW
       return Column(
         children: children
             .map(
@@ -363,7 +367,6 @@ class _DashboardContentState extends State<DashboardContent> {
       );
     }
 
-    // mobile normal/tablet/desktop tetap grid
     return _summaryGrid(context, sizes: sizes, children: children);
   }
 
@@ -385,12 +388,10 @@ class _DashboardContentState extends State<DashboardContent> {
 
     switch (device) {
       case DeviceSize.mobileSmall:
-        // ga kepakai (udah di-handle _summarySection)
         childAspectRatio = 2.0;
         crossAxisCount = 1;
         break;
       case DeviceSize.mobile:
-        // ✅ bikin lebih tinggi biar title/value gak nabrak
         childAspectRatio = 1.00;
         break;
       case DeviceSize.tablet:
@@ -515,13 +516,16 @@ class _DashboardContentState extends State<DashboardContent> {
   }
 
   // =============================================================
-  // WELCOME HEADER
+  // ✅ WELCOME HEADER — JAM MENGGUNAKAN ASIA/JAKARTA
   // =============================================================
   Widget _buildWelcomeHeader(BuildContext context, {required AppSizes sizes}) {
     final device = ResponsiveHelper.deviceSize(context);
     final bool isMobileSmall = device == DeviceSize.mobileSmall;
 
-    final hour = DateTime.now().hour;
+    // ✅ Gunakan timezone Asia/Jakarta, bukan DateTime.now()
+    final nowJakarta = tz.TZDateTime.now(_jakarta);
+    final hour = nowJakarta.hour;
+
     String greeting = 'Selamat Pagi';
     IconData greetingIcon = Icons.wb_sunny_rounded;
 
@@ -659,8 +663,7 @@ class _DashboardContentState extends State<DashboardContent> {
                 padding: EdgeInsets.all(pad),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment:
-                      MainAxisAlignment.spaceBetween, // ✅ no spacer
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Container(
                       padding: EdgeInsets.all(padIcon),
@@ -943,7 +946,7 @@ class _DashboardContentState extends State<DashboardContent> {
   }
 
   // =============================================================
-  // TRANSACTIONS (ANTI OVERFLOW)
+  // ✅ TRANSACTIONS — FORMAT TANGGAL PAKAI ASIA/JAKARTA
   // =============================================================
   List<Widget> _buildLatestTransactions(
     List<RecentTransaction> transactions,
@@ -1022,6 +1025,19 @@ class _DashboardContentState extends State<DashboardContent> {
           ? currencyFormatter.format(transaction.totalAmount)
           : 'Total tidak tersedia';
 
+      // ✅ Konversi waktu transaksi ke Asia/Jakarta
+      String? formattedDate;
+      if (transaction.createdAt != null) {
+        final jakartaTime = tz.TZDateTime.from(
+          transaction.createdAt!,
+          _jakarta,
+        );
+        formattedDate = DateFormat(
+          'dd MMM yyyy, HH:mm',
+          'id_ID',
+        ).format(jakartaTime);
+      }
+
       return Container(
         margin: EdgeInsets.only(bottom: sizes.gapSm),
         decoration: BoxDecoration(
@@ -1068,13 +1084,11 @@ class _DashboardContentState extends State<DashboardContent> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            if (transaction.createdAt != null) ...[
+                            // ✅ Tampilkan tanggal yang sudah dikonversi ke WIB
+                            if (formattedDate != null) ...[
                               const SizedBox(height: 2),
                               Text(
-                                DateFormat(
-                                  'dd MMM yyyy, HH:mm',
-                                  'id_ID',
-                                ).format(transaction.createdAt!.toLocal()),
+                                formattedDate,
                                 style: GoogleFonts.poppins(
                                   fontSize: isMobileSmall ? 9.5 : 10.5,
                                   color: Colors.grey.shade600,
@@ -1247,13 +1261,11 @@ class _DashboardContentState extends State<DashboardContent> {
 
                       return Row(
                         children: [
-                          // kiri: ticket box, boleh memanjang tapi tetap ada limit biar rapi
                           Expanded(
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: ConstrainedBox(
                                 constraints: BoxConstraints(
-                                  // biar ticketBox gak ngambil 100% kalau desktop lebar
                                   maxWidth: math.min(520.0, c.maxWidth * 0.68),
                                 ),
                                 child: ticketBox,
@@ -1263,7 +1275,6 @@ class _DashboardContentState extends State<DashboardContent> {
 
                           const SizedBox(width: 12),
 
-                          // kanan: harga HARUS nempel kanan
                           Align(
                             alignment: Alignment.centerRight,
                             child: ConstrainedBox(

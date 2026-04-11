@@ -145,6 +145,7 @@ CustomerTicket _$CustomerTicketFromJson(Map<String, dynamic> json) =>
       usedAt: _nullableDateFromJson(json['used_at']),
       usedById: _nullableIntFromJson(json['used_by_id']),
       usedDeviceId: _nullableIntFromJson(json['used_device_id']),
+      ticketType: json['ticket_type'] as String?,
     );
 
 Map<String, dynamic> _$CustomerTicketToJson(CustomerTicket instance) =>
@@ -159,6 +160,7 @@ Map<String, dynamic> _$CustomerTicketToJson(CustomerTicket instance) =>
       'used_at': instance.usedAt?.toIso8601String(),
       'used_by_id': instance.usedById,
       'used_device_id': instance.usedDeviceId,
+      'ticket_type': instance.ticketType,
     };
 
 CustomerUser _$CustomerUserFromJson(Map<String, dynamic> json) => CustomerUser(

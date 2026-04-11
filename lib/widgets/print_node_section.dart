@@ -33,8 +33,8 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
   // --- Config ---
   static const String _printApiBase = 'https://funderlandindonesia.com';
   static const String _localAgentBase = 'http://127.0.0.1:8080';
-  static const String _defaultApiKey =
-      'pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0';
+  // static const String _defaultApiKey =
+  // 'pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0';
   static const String _agentDownloadUrl =
       'https://drive.google.com/file/d/16XN9iEug7CphE6Y8s6tR49KEvmgf7xdK/view?usp=sharing';
 
@@ -59,31 +59,6 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
       }
     } catch (_) {}
     return null;
-  }
-
-  // Get API key from SharedPreferences or use default
-  Future<String> _getApiKey() async {
-    try {
-      // Coba ambil dari SharedPreferences terlebih dahulu
-      final prefs = await SharedPreferences.getInstance();
-      final savedKey = prefs.getString('print_api_key');
-      if (savedKey != null && savedKey.isNotEmpty) {
-        debugPrint(
-          '[PRINT] Using API key from SharedPreferences: ${savedKey.substring(0, 10)}...',
-        );
-        return savedKey;
-      }
-    } catch (e) {
-      debugPrint('[PRINT] Error loading API key from prefs: $e');
-    }
-    // Fallback ke default - tapi default sudah expired
-    debugPrint(
-      '[PRINT] WARNING: Default API key may be expired. Please update with valid key.',
-    );
-    debugPrint(
-      '[PRINT] Using default API key: ${_defaultApiKey.substring(0, 10)}...',
-    );
-    return _defaultApiKey;
   }
 
   // =============================================================
@@ -130,12 +105,12 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
       }
 
       // Step 2: Fetch agent info dengan instance_id + Bearer token
-      final apiKey = await _getApiKey();
+      // final apiKey = await _getApiKey();
       final token = _getBearerToken();
       final headers = <String, String>{
         'Accept': 'application/json',
         'X-Instance-Id': instanceId,
-        'X-API-Key': apiKey,
+        // 'X-API-Key': apiKey,
       };
       if (token != null && token.isNotEmpty) {
         headers['Authorization'] = 'Bearer $token';
@@ -454,12 +429,12 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
     setState(() => _printing = true);
 
     try {
-      final apiKey = await _getApiKey();
+      // final apiKey = await _getApiKey();
       final token = _getBearerToken();
       final headers = <String, String>{
         'Accept': 'application/json',
         'Content-Type': 'application/json',
-        'X-API-Key': apiKey,
+        // 'X-API-Key': apiKey,
       };
       if (token != null && token.isNotEmpty) {
         headers['Authorization'] = 'Bearer $token';
@@ -529,11 +504,11 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
       await Future.delayed(const Duration(seconds: 2));
       if (!mounted) return;
       try {
-        final apiKey = await _getApiKey();
+        // final apiKey = await _getApiKey();
         final token = _getBearerToken();
         final headers = <String, String>{
           'Accept': 'application/json',
-          'X-API-Key': apiKey,
+          // 'X-API-Key': apiKey,
         };
         if (token != null && token.isNotEmpty) {
           headers['Authorization'] =

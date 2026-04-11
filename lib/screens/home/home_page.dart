@@ -90,7 +90,7 @@ class _HomePageState extends State<HomePage> {
     if (_isAdmin(user)) {
       return switch (menu) {
         'Level Akses' => false,
-        'Cek Tiket' => false,
+        // 'Cek Tiket' => false,
         'Device' => false,
         _ => true,
       };
@@ -99,7 +99,7 @@ class _HomePageState extends State<HomePage> {
     return switch (menu) {
       'Level Akses' => user.hasPermission('role:manage'),
       'Hak Akses' => user.hasPermission('user:manage'),
-      'Cek Tiket' => false,
+      // 'Cek Tiket' => false,
       'Device' => false,
       'WhatsApp Login' => false,
       _ => true,
@@ -228,10 +228,10 @@ class _HomePageState extends State<HomePage> {
         return _isSuperAdmin(user)
             ? const DeviceContent()
             : const SizedBox.shrink();
-      case 'Cek Tiket':
-        return _isSuperAdmin(user)
-            ? const CekTiketContent()
-            : const SizedBox.shrink();
+      // case 'Cek Tiket':
+      //   return _isSuperAdmin(user)
+      //       ? const CekTiketContent()
+      //       : const SizedBox.shrink();
       case 'Pengaturan':
         return const PengaturanContent();
       case 'Ganti password':
@@ -361,15 +361,13 @@ class _HomePageState extends State<HomePage> {
                   onSelect: _onMenuSelected,
                 ),
                 divider(),
-                 sectionHeader('Akun'),
+                sectionHeader('Akun'),
 
-                 PengaturanTile(
+                PengaturanTile(
+                  selectedMenu: selectedMenu,
 
-                   selectedMenu: selectedMenu,
-
-                   onSelect: _onMenuSelected,
-
-                 ),
+                  onSelect: _onMenuSelected,
+                ),
               ]
               // ======= NON-KASIR =============================
               else ...[
@@ -408,16 +406,16 @@ class _HomePageState extends State<HomePage> {
                 ],
 
                 // ── Cek Tiket (Super Admin only) ──
-                if (isSuperAdmin) ...[
-                  divider(),
-                  sectionHeader('Verifikasi'),
-                  menuTile(
-                    title: 'Cek Tiket',
-                    icon: Icons.qr_code_scanner_rounded,
-                    badge: 'SUPER ADMIN',
-                    badgeColor: Colors.deepPurple,
-                  ),
-                ],
+                // if (isSuperAdmin) ...[
+                //   divider(),
+                //   sectionHeader('Verifikasi'),
+                //   menuTile(
+                //     title: 'Cek Tiket',
+                //     icon: Icons.qr_code_scanner_rounded,
+                //     badge: 'SUPER ADMIN',
+                //     badgeColor: Colors.deepPurple,
+                //   ),
+                // ],
 
                 // ── Laporan ──
                 if (isSuperAdmin || isAdmin || can('report:view')) ...[
@@ -466,33 +464,27 @@ class _HomePageState extends State<HomePage> {
                 ],
 
                 // ── Akun ──
-                 divider(),
+                divider(),
 
-                 sectionHeader('Akun'),
+                sectionHeader('Akun'),
 
-                 PengaturanTile(
+                PengaturanTile(
+                  selectedMenu: selectedMenu,
 
-                   selectedMenu: selectedMenu,
+                  onSelect: _onMenuSelected,
+                ),
 
-                   onSelect: _onMenuSelected,
+                menuTile(
+                  title: 'Ganti password',
 
-                 ),
+                  icon: Icons.lock_outline_rounded,
+                ),
 
-                 menuTile(
+                TermTile(
+                  isSelected: selectedMenu == 'Term & Condition',
 
-                   title: 'Ganti password',
-
-                   icon: Icons.lock_outline_rounded,
-
-                 ),
-
-                 TermTile(
-
-                   isSelected: selectedMenu == 'Term & Condition',
-
-                   onTap: () => _onMenuSelected('Term & Condition'),
-
-                 ),
+                  onTap: () => _onMenuSelected('Term & Condition'),
+                ),
               ],
             ],
           ),

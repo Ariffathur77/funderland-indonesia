@@ -819,7 +819,7 @@ class _DeviceDropdown extends StatelessWidget {
             hint: Row(
               children: [
                 Icon(
-                  Icons.devices,
+                  Icons.devices_rounded,
                   size: 18,
                   color: cs.primary.withOpacity(0.6),
                 ),
@@ -837,7 +837,7 @@ class _DeviceDropdown extends StatelessWidget {
                 .map(
                   (d) => Row(
                     children: [
-                      Icon(Icons.devices, size: 18, color: cs.primary),
+                      Icon(Icons.memory, size: 18, color: cs.primary),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(

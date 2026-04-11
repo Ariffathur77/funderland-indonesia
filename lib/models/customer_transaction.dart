@@ -641,6 +641,9 @@ class CustomerTicket {
   @JsonKey(name: 'used_device_id', fromJson: _nullableIntFromJson)
   final int? usedDeviceId;
 
+  @JsonKey(name: 'ticket_type')
+  final String? ticketType;
+
   const CustomerTicket({
     this.id,
     this.qrCode,
@@ -652,6 +655,7 @@ class CustomerTicket {
     this.usedAt,
     this.usedById,
     this.usedDeviceId,
+    this.ticketType,
   });
 
   String get statusSafe => (status ?? '').trim();
@@ -702,6 +706,19 @@ class CustomerTicket {
     return '';
   }
 
+  /// true kalau tiket ini adalah tiket COMPANION
+  bool get isCompanion {
+    final t = (ticketType ?? '').trim().toUpperCase();
+    return t == 'COMPANION';
+  }
+
+  /// true kalau tiket ini adalah tiket REGULAR / utama
+  bool get isRegular {
+    final t = (ticketType ?? '').trim().toUpperCase();
+    // kalau field kosong, anggap REGULAR (fallback aman)
+    return t.isEmpty || t == 'REGULAR' || t == 'MAIN' || t == 'UTAMA';
+  }
+
   // ✅ Manual fromJson that supports both snake_case and camelCase
   factory CustomerTicket.fromJson(Map<String, dynamic> json) {
     return CustomerTicket(
@@ -725,6 +742,7 @@ class CustomerTicket {
       usedDeviceId: _nullableIntFromJson(
         json['used_device_id'] ?? json['usedDeviceId'],
       ),
+      ticketType: (json['ticket_type'] ?? json['ticketType'])?.toString(),
     );
   }
 
