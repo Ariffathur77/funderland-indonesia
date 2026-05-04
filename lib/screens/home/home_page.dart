@@ -27,7 +27,6 @@ import 'package:funderland_indonesia/screens/content/ganti_password_content.dart
 import 'package:funderland_indonesia/screens/content/term_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/riwayat_penjualan_content.dart';
-import 'package:funderland_indonesia/screens/content/cek_tiket_content.dart';
 
 import 'package:funderland_indonesia/screens/home/hoverMenu/hoverMenu.dart';
 import 'package:funderland_indonesia/screens/home/menu/dashboard_tile.dart';
@@ -74,6 +73,11 @@ class _HomePageState extends State<HomePage> {
     return r == 'kasir' || r.contains('kasir') || r == 'cashier';
   }
 
+  static bool _isFinance(User user) {
+    final r = user.role.name.toLowerCase().trim();
+    return r == 'finance';
+  }
+
   bool _isDesktopPlatform() {
     if (kIsWeb) return true;
     return defaultTargetPlatform == TargetPlatform.windows ||
@@ -92,6 +96,13 @@ class _HomePageState extends State<HomePage> {
         'Level Akses' => false,
         // 'Cek Tiket' => false,
         'Device' => false,
+        _ => true,
+      };
+    }
+
+    if (_isFinance(user)) {
+      return switch (menu) {
+        'Pengaturan' => false,
         _ => true,
       };
     }
@@ -363,11 +374,12 @@ class _HomePageState extends State<HomePage> {
                 divider(),
                 sectionHeader('Akun'),
 
-                PengaturanTile(
-                  selectedMenu: selectedMenu,
+                if (!_isFinance(user))
+                  PengaturanTile(
+                    selectedMenu: selectedMenu,
 
-                  onSelect: _onMenuSelected,
-                ),
+                    onSelect: _onMenuSelected,
+                  ),
               ]
               // ======= NON-KASIR =============================
               else ...[
@@ -468,11 +480,12 @@ class _HomePageState extends State<HomePage> {
 
                 sectionHeader('Akun'),
 
-                PengaturanTile(
-                  selectedMenu: selectedMenu,
+                if (!_isFinance(user))
+                  PengaturanTile(
+                    selectedMenu: selectedMenu,
 
-                  onSelect: _onMenuSelected,
-                ),
+                    onSelect: _onMenuSelected,
+                  ),
 
                 menuTile(
                   title: 'Ganti password',
@@ -702,6 +715,7 @@ class _DrawerHeader extends StatelessWidget {
       return 'Admin';
     }
     if (r == 'kasir' || r.contains('kasir') || r == 'cashier') return 'Kasir';
+    if (r == 'finance') return 'Finance';
     return user.role.name;
   }
 
@@ -709,6 +723,7 @@ class _DrawerHeader extends StatelessWidget {
     final r = user.role.name.toLowerCase().trim();
     if (r.contains('super')) return Colors.deepPurple.shade300;
     if (r.contains('admin')) return Colors.blue.shade300;
+    if (r == 'finance') return Colors.amber.shade300;
     return Colors.white70;
   }
 

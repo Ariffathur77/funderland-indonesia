@@ -16,6 +16,8 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
     on<CustomerAuthRegisterRequested>(_onCustomerRegisterRequested);
     on<CustomerLogoutRequested>(_onCustomerLogoutRequested);
     on<CustomerAuthChangePasswordRequested>(_onCustomerChangePasswordRequested);
+    on<CustomerAuthResetPasswordRequestOTP>(_onCustomerResetPasswordRequestOTP);
+    on<CustomerAuthResetPasswordVerifyOTP>(_onCustomerResetPasswordVerifyOTP);
   }
 
   Future<void> _onCustomerAuthAppStarted(
@@ -83,7 +85,7 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
     emit(CustomerAuthLoading());
     try {
       final User user = await customerAuthRepository.login(
-        phone: event.phone,
+        email: event.phone, // event.phone sekarang berisi email
         password: event.password,
       );
       _justLoggedOut = false;
@@ -181,6 +183,36 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
 
       // ✅ PENTING: balikin ke authenticated biar dashboard gak loading
       emit(CustomerAuthAuthenticated(currentUser));
+    }
+  }
+
+  Future<void> _onCustomerResetPasswordRequestOTP(
+    CustomerAuthResetPasswordRequestOTP event,
+    Emitter<CustomerAuthState> emit,
+  ) async {
+    emit(CustomerAuthLoading());
+    try {
+      await customerAuthRepository.resetPasswordRequestOTP(email: event.email);
+      emit(CustomerAuthResetPasswordSuccess());
+    } catch (e) {
+      emit(CustomerAuthResetPasswordFailure(e.toString()));
+    }
+  }
+
+  Future<void> _onCustomerResetPasswordVerifyOTP(
+    CustomerAuthResetPasswordVerifyOTP event,
+    Emitter<CustomerAuthState> emit,
+  ) async {
+    emit(CustomerAuthLoading());
+    try {
+      await customerAuthRepository.resetPasswordVerifyOTP(
+        email: event.email,
+        otp: event.otp,
+        newPassword: event.newPassword,
+      );
+      emit(CustomerAuthResetPasswordSuccess());
+    } catch (e) {
+      emit(CustomerAuthResetPasswordFailure(e.toString()));
     }
   }
 }

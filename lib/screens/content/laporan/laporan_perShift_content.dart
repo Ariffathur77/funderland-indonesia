@@ -92,7 +92,9 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
       final authState = context.read<AuthBloc>().state;
       if (authState is AuthAuthenticated) {
         final roleName = authState.user.role.name.toLowerCase();
-        return roleName.contains('admin') || roleName.contains('superadmin');
+        return roleName.contains('admin') ||
+            roleName.contains('superadmin') ||
+            roleName == 'finance';
       }
     } catch (_) {}
     return false;

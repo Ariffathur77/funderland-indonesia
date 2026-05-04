@@ -193,7 +193,8 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
         roleLower == 'administrator' ||
         roleLower == 'super admin' ||
         roleLower == 'superadmin' ||
-        roleLower == 'super-admin';
+        roleLower == 'super-admin' ||
+        roleLower == 'finance';
   }
 
   @override

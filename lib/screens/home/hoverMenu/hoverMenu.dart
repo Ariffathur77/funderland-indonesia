@@ -43,6 +43,11 @@ class HoverMenu extends StatelessWidget {
     return r.contains('admin') && !r.contains('super');
   }
 
+  bool _isFinance(BuildContext context) {
+    final r = _getRole(context);
+    return r == 'finance';
+  }
+
   AuthAuthenticated? _auth(BuildContext context) {
     final st = context.read<AuthBloc>().state;
     return st is AuthAuthenticated ? st : null;
@@ -61,9 +66,13 @@ class HoverMenu extends StatelessWidget {
     final isKasir = _isKasir(context);
     final isSuperAdmin = _isSuperAdmin(context);
     final isAdmin = _isAdmin(context);
+    final isFinance = _isFinance(context);
 
     // ── KASIR ─────────────────────────────────────────────
     if (isKasir) {
+      List<String> pengaturanSub = ['Ganti password', 'Term & Condition'];
+      if (!isFinance) pengaturanSub.insert(0, 'Pengaturan');
+
       return _wrapContainer(
         child: _buildRow([
           _item(
@@ -81,11 +90,7 @@ class HoverMenu extends StatelessWidget {
               'Laporan Per Kasir',
             ],
           ),
-          _item(
-            'Pengaturan',
-            Icons.settings,
-            sub: ['Pengaturan', 'Ganti password', 'Term & Condition'],
-          ),
+          _item('Pengaturan', Icons.settings, sub: pengaturanSub),
         ], context),
       );
     }
@@ -162,7 +167,7 @@ class HoverMenu extends StatelessWidget {
       if (isSuperAdmin || isAdmin) _MenuDef('WhatsApp Login', Icons.qr_code_2),
 
       // Akun
-      _MenuDef('Pengaturan', Icons.settings),
+      if (!isFinance) _MenuDef('Pengaturan', Icons.settings),
 
       _MenuDef('Ganti password', Icons.lock_rounded),
 

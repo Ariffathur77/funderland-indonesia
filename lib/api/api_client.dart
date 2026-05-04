@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' as dio;
+import 'package:funderland_indonesia/services/print_node_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -320,6 +321,12 @@ class ApiClient {
       return true;
     }
 
+    // if (endpoint.startsWith('/events') ||
+    //     endpoint.startsWith('/event-categories') ||
+    //     endpoint.startsWith('/event-locations')) {
+    //   return true;
+    // }
+
     if (endpoint.startsWith('/customer/auth/login') ||
         endpoint.startsWith('/customer/auth/register') ||
         endpoint.startsWith('/customer/auth/refresh') ||
@@ -395,28 +402,23 @@ class ApiClient {
     required String endpoint,
     required bool requestedUseCustomer,
   }) async {
-    // Hard rule: auth endpoints jangan pernah silang token
-    if (endpoint.startsWith('/auth')) return false; // staff/admin auth
-    if (endpoint.startsWith('/customer/auth')) return true; // customer auth
-
-    // Untuk endpoint /customer/*, wajib pakai customer token
+    if (endpoint.startsWith('/auth')) return false;
+    if (_isPublicAuthEndpoint(endpoint)) return false;
+    if (endpoint.startsWith('/customer/auth')) return true;
     if (endpoint.startsWith('/customer')) return true;
 
-    // Ambil token yang diminta
     final requestedToken = await _getToken(
       useCustomerToken: requestedUseCustomer,
     );
-    if (requestedToken != null && requestedToken.trim().isNotEmpty) {
-      return requestedUseCustomer;
-    }
 
-    // Fallback silang (sesuai komentar kamu)
-    final otherToken = await _getToken(useCustomerToken: !requestedUseCustomer);
-    if (otherToken != null && otherToken.trim().isNotEmpty) {
-      return !requestedUseCustomer;
-    }
+    debugPrint(
+      '[ApiClient] _resolveUseCustomerToken endpoint=$endpoint '
+      'requestedUseCustomer=$requestedUseCustomer '
+      'tokenFound=${requestedToken != null && requestedToken.isNotEmpty}',
+    );
 
-    // Kalau dua-duanya kosong, balikin yang diminta (biar errornya konsisten)
+    // ✅ HAPUS fallback silang — jangan pernah kirim token yang salah
+    // Kalau token tidak ada, biarkan _getHeaders throw 401 yang jelas
     return requestedUseCustomer;
   }
 
@@ -429,7 +431,6 @@ class ApiClient {
     bool forceJson = true,
   }) async {
     final isPublic = _isPublicAuthEndpoint(endpoint);
-
     final headers = <String, String>{
       'Accept': 'application/json',
       if (forceJson) 'Content-Type': 'application/json',
@@ -438,11 +439,19 @@ class ApiClient {
     if (isPublic) return headers;
 
     final token = await _getToken(useCustomerToken: useCustomerToken);
+
+    // ✅ Debug log
+    debugPrint(
+      '[ApiClient] _getHeaders endpoint=$endpoint '
+      'useCustomerToken=$useCustomerToken '
+      'token=${token == null ? "NULL" : "${token.substring(0, token.length.clamp(0, 15))}..."}',
+    );
+
     if (token == null || token.isEmpty) {
       throw ApiException(
         message: useCustomerToken
             ? 'Customer belum login. Silakan login customer.'
-            : 'Sesi login sudah habis. Silakan login ulang.',
+            : 'Sesi admin sudah habis. Silakan login ulang. (endpoint: $endpoint)',
         statusCode: 401,
       );
     }
@@ -1432,7 +1441,11 @@ class ApiClient {
     required String qrCode,
   }) async {
     const endpoint = '/bookings/check';
-    return await get(endpoint, queryParameters: {'api_key': apiKey, 'qr_code': qrCode}, useCustomerToken: false);
+    return await get(
+      endpoint,
+      queryParameters: {'api_key': apiKey, 'qr_code': qrCode},
+      useCustomerToken: false,
+    );
   }
 
   // ===========================

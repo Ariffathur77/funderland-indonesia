@@ -87,7 +87,8 @@ bool _canUseCash(AuthState authState) {
 }
 
 class PenjualanTiketContent extends StatefulWidget {
-  const PenjualanTiketContent({super.key});
+  final EventManagement? initialEvent;
+  const PenjualanTiketContent({super.key, this.initialEvent});
 
   @override
   State<PenjualanTiketContent> createState() => _PenjualanTiketContentState();
@@ -104,6 +105,9 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
 
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+
+  final ScrollController _scrollController = ScrollController();
+  bool _initialEventHandled = false;
 
   @override
   void initState() {
@@ -126,7 +130,24 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
   void dispose() {
     _fadeController.dispose();
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _openBookingFormForEvent(BuildContext context, EventManagement event) {
+    showDialog(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: false,
+      builder: (_) => BlocProvider(
+        create: (context) =>
+            BookingBloc(bookingRepository: context.read<BookingRepository>()),
+        child: BookingForm(
+          event: event,
+          paymentMethod: 'MIDTRANS', // customer selalu non-cash
+        ),
+      ),
+    );
   }
 
   // ============================================================
@@ -308,6 +329,23 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
       _fadeController
         ..reset()
         ..forward();
+      if (widget.initialEvent != null && !_initialEventHandled) {
+        _initialEventHandled = true;
+
+        // Cari event yang cocok di list (pakai id)
+        final target = _activeEvents.firstWhere(
+          (e) => e.id == widget.initialEvent!.id,
+          orElse: () =>
+              widget.initialEvent!, // fallback pakai event dari landing page
+        );
+
+        // Tunggu sebentar biar UI selesai render
+        await Future.delayed(const Duration(milliseconds: 400));
+        if (!mounted) return;
+
+        // Langsung buka booking form
+        _openBookingFormForEvent(context, target);
+      }
     } catch (e) {
       if (!mounted) return;
 

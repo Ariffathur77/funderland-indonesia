@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/models/add_on_draft.dart';
 import 'package:funderland_indonesia/models/event_add_on.dart';
@@ -86,6 +89,7 @@ class EventManagementRepository {
     int page = 1,
     int perPage = 20,
     bool useCustomerToken = false,
+    bool noAuth = false, // ← tambah ini
   }) async {
     final queryParams = <String, String>{
       'page': page.toString(),
@@ -97,40 +101,85 @@ class EventManagementRepository {
       queryParams['q'] = q;
       queryParams['search'] = q;
     }
-
     if (locationId != null) {
       queryParams['location_id'] = locationId.toString();
       queryParams['location'] = locationId.toString();
     }
-
     final s = sortBy?.trim();
     if (s != null && s.isNotEmpty) _applySortParams(queryParams, s);
 
-    // ignore: avoid_print
+    // ✅ TAMBAH BLOK INI — bypass ApiClient kalau noAuth
+    if (noAuth) {
+      final uri = Uri.parse(
+        '${_apiClient.baseUrl}/events',
+      ).replace(queryParameters: queryParams);
+      final response = await http.get(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+      );
+      if (response.statusCode != 200) {
+        throw Exception('HTTP ${response.statusCode}');
+      }
+      final decoded = jsonDecode(response.body);
+      final list = _extractList(decoded);
+      final events = <EventManagement>[];
+      for (final item in list) {
+        final m = _asMap(item);
+        if (m != null) events.add(EventManagement.fromJson(m));
+      }
+      return {'events': events, 'pagination': _extractPagination(decoded)};
+    }
+
+    // kode existing
     print(
       "[EventManagementRepository] GET /events params=$queryParams useCustomerToken=$useCustomerToken",
     );
-
     final response = await _apiClient.get(
       '/events',
       queryParameters: queryParams,
       useCustomerToken: useCustomerToken,
     );
-
     final list = _extractList(response);
     final events = <EventManagement>[];
     for (final item in list) {
       final m = _asMap(item);
       if (m != null) events.add(EventManagement.fromJson(m));
     }
-
-    final pagination = _extractPagination(response);
-    return {'events': events, 'pagination': pagination};
+    return {'events': events, 'pagination': _extractPagination(response)};
   }
 
   Future<List<EventManagement>> getActiveEvents({
     bool useCustomerToken = false,
+    bool noAuth = false,
   }) async {
+    if (noAuth) {
+      // ✅ Hit langsung tanpa token
+      final uri = Uri.parse('\${_apiClient.baseUrl}/events/active');
+      final response = await http.get(
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+      );
+
+      if (response.statusCode != 200) {
+        throw Exception('HTTP \${response.statusCode}');
+      }
+
+      final decoded = jsonDecode(response.body);
+      final list = _extractList(decoded);
+      final events = <EventManagement>[];
+      for (final item in list) {
+        final m = _asMap(item);
+        if (m != null) events.add(EventManagement.fromJson(m));
+      }
+      return events;
+    }
+
     final response = await _apiClient.get(
       '/events/active',
       useCustomerToken: useCustomerToken,
@@ -146,7 +195,7 @@ class EventManagementRepository {
   }
 
   Future<EventManagement> getEventById(int eventId) async {
-    final response = await _apiClient.get('/events/$eventId');
+    final response = await _apiClient.get('/events/\$eventId');
     final root = _asMap(response);
     if (root == null) throw Exception('Invalid response format');
 
@@ -292,12 +341,12 @@ class EventManagementRepository {
       };
 
       print(
-        '[updateEvent] id=$eventId bytes=${event.bannerBytes?.length} '
-        'file=${event.bannerFileName} bannerImage=${event.bannerImage}',
+        '[updateEvent] id=\$eventId bytes=\${event.bannerBytes?.length} '
+        'file=\${event.bannerFileName} bannerImage=\${event.bannerImage}',
       );
 
       final response = await _apiClient.multipartPutBytes(
-        '/events/$eventId',
+        '/events/\$eventId',
         fields: fields,
         fileField: 'banner_image',
         bytes: event.bannerBytes!,
@@ -346,7 +395,7 @@ class EventManagementRepository {
       body['banner_image'] = event.bannerImage;
     }
 
-    final response = await _apiClient.put('/events/$eventId', body: body);
+    final response = await _apiClient.put('/events/\$eventId', body: body);
 
     final root = _asMap(response);
     if (root == null) throw Exception('Invalid response format');
@@ -356,7 +405,7 @@ class EventManagementRepository {
   }
 
   Future<void> deleteEvent(int eventId) async {
-    await _apiClient.delete('/events/$eventId');
+    await _apiClient.delete('/events/\$eventId');
   }
 }
 

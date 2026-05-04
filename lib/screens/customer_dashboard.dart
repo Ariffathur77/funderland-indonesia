@@ -3,25 +3,34 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
+import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/customer_riwayat_penjualan_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
 import 'package:funderland_indonesia/screens/landing_page.dart';
 
 class CustomerDashboard extends StatefulWidget {
-  const CustomerDashboard({super.key});
+  final int initialTab;
+  final EventManagement? initialEvent;
+  const CustomerDashboard({super.key, this.initialTab = 0, this.initialEvent});
 
   @override
   State<CustomerDashboard> createState() => _CustomerDashboardState();
 }
 
 class _CustomerDashboardState extends State<CustomerDashboard> {
-  int _selectedIndex = 0;
+  late int _selectedIndex;
   DateTime? _lastPressedAt;
 
-  List<Widget> _tabs() => const <Widget>[
-    PenjualanTiketContent(),
-    CustomerRiwayatPenjualanContent(),
-    CustomerAccountPage(),
+  @override
+  void initState() {
+    super.initState();
+    _selectedIndex = widget.initialTab; // ✅ inisialisasi di sini
+  }
+
+  List<Widget> _tabs() => [
+    PenjualanTiketContent(initialEvent: widget.initialEvent), // ← pass event
+    const CustomerRiwayatPenjualanContent(),
+    const CustomerAccountPage(),
   ];
 
   void _onItemTapped(int index) {

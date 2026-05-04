@@ -9,12 +9,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/assets/gambar.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart';
+import 'package:funderland_indonesia/repositories/event_management_repository.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
 import 'package:funderland_indonesia/screens/customer_auth/customer_login.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
+import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/screens/home/home_page.dart';
 import 'package:funderland_indonesia/screens/customer_dashboard.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -109,6 +111,7 @@ class LandingPage extends StatefulWidget {
 
 class _LandingPageState extends State<LandingPage> {
   final GlobalKey homeKey = GlobalKey();
+  final GlobalKey eventAktifKey = GlobalKey();
   final GlobalKey siapaKamiKey = GlobalKey();
   final GlobalKey pelayananKey = GlobalKey();
   final GlobalKey portfolioKey = GlobalKey();
@@ -125,11 +128,9 @@ class _LandingPageState extends State<LandingPage> {
   void initState() {
     super.initState();
 
-    // ✅ FIX: delay sebentar biar splash screen bisa selese dulu
     Future.delayed(const Duration(milliseconds: 500), () {
       if (!mounted) return;
 
-      // ✅ Check if already authenticated - navigate to HomePage
       final authState = context.read<AuthBloc>().state;
       if (_isStaffLoggedIn(authState)) {
         Navigator.of(
@@ -138,7 +139,6 @@ class _LandingPageState extends State<LandingPage> {
         return;
       }
 
-      // ✅ FIX 3: safety - pastikan restore session jalan juga di landing
       final a = context.read<AuthBloc>();
       if (a.state is AuthInitial) a.add(AuthAppStarted());
 
@@ -169,6 +169,7 @@ class _LandingPageState extends State<LandingPage> {
         preferredSize: const Size.fromHeight(60.0),
         child: CustomAppBar(
           onHomeTap: () => scrollToSection(homeKey),
+          onEventAktifTap: () => scrollToSection(eventAktifKey),
           onAboutTap: () => scrollToSection(siapaKamiKey),
           onServicesTap: () => scrollToSection(pelayananKey),
           onPortofolio: () => scrollToSection(portfolioKey),
@@ -179,6 +180,7 @@ class _LandingPageState extends State<LandingPage> {
       drawer: useDrawer
           ? DrawerMenu(
               onHomeTap: () => scrollToSection(homeKey),
+              onEventAktifTap: () => scrollToSection(eventAktifKey),
               onAboutTap: () => scrollToSection(siapaKamiKey),
               onServicesTap: () => scrollToSection(pelayananKey),
               onPortofolio: () => scrollToSection(portfolioKey),
@@ -191,11 +193,12 @@ class _LandingPageState extends State<LandingPage> {
           children: [
             Home(key: homeKey),
             SizedBox(height: sizes.gapXl),
+            EventAktifSection(key: eventAktifKey),
+            SizedBox(height: sizes.gapXl),
             SiapaKami(key: siapaKamiKey),
             SizedBox(height: sizes.gapXl),
             Pelayanan(key: pelayananKey),
             SizedBox(height: sizes.gapXl),
-
             PortfolioSectionDinoLand(key: portfolioKey),
             const PortfolioSectionHelloFarm(),
             const PortfolioSectionSnowLand(),
@@ -203,7 +206,6 @@ class _LandingPageState extends State<LandingPage> {
             const PortfolioSectionJungleZoo(),
             const PortfolioSectionTropicalLand(),
             const PortfolioSectionDinoFriends(),
-
             SizedBox(height: sizes.gapXl),
             PersebaranSection(key: persebaranKey),
             SizedBox(height: sizes.gapXl),
@@ -221,6 +223,7 @@ class _LandingPageState extends State<LandingPage> {
 /// ============================================================
 class CustomAppBar extends StatelessWidget {
   final VoidCallback onHomeTap;
+  final VoidCallback onEventAktifTap;
   final VoidCallback onAboutTap;
   final VoidCallback onServicesTap;
   final VoidCallback onPortofolio;
@@ -230,6 +233,7 @@ class CustomAppBar extends StatelessWidget {
   const CustomAppBar({
     super.key,
     required this.onHomeTap,
+    required this.onEventAktifTap,
     required this.onAboutTap,
     required this.onServicesTap,
     required this.onPortofolio,
@@ -248,8 +252,6 @@ class CustomAppBar extends StatelessWidget {
   }
 
   bool _isStaffDecisionState(AuthState s) {
-    // state yang “final” untuk ambil keputusan
-    // (sesuaikan kalau class state kamu beda)
     return s is AuthAuthenticated ||
         s is AuthUnauthenticated ||
         s is AuthFailure ||
@@ -267,21 +269,15 @@ class CustomAppBar extends StatelessWidget {
   Future<AuthState> _waitForStaffAuthDecision(BuildContext context) async {
     final bloc = context.read<AuthBloc>();
     final current = bloc.state;
-
-    // ✅ kalau belum pernah restore session, trigger dulu
     if (current is AuthInitial) {
       bloc.add(AuthAppStarted());
     }
-
     if (_isStaffDecisionState(bloc.state)) return bloc.state;
-
-    // ✅ Wait with timeout - listen to stream
     try {
       return await bloc.stream
           .firstWhere(_isStaffDecisionState)
           .timeout(const Duration(seconds: 10));
     } catch (_) {
-      // ✅ Fallback: return current state if timeout
       return bloc.state;
     }
   }
@@ -292,32 +288,19 @@ class CustomAppBar extends StatelessWidget {
     final bloc = context.read<CustomerAuthBloc>();
     final current = bloc.state;
     if (_isCustomerDecisionState(current)) return current;
-
     try {
       return await bloc.stream
           .firstWhere(_isCustomerDecisionState)
-          .timeout(const Duration(seconds: 6)); // ✅ FIX 4
+          .timeout(const Duration(seconds: 6));
     } catch (_) {
       return bloc.state;
     }
   }
 
   Future<void> _goJualTiket(BuildContext context) async {
-    // ✅ trigger restore session staff dulu (pakai event baru yang reset _bootstrapped)
-    // ignore: avoid_print
-    print('[LandingPage] _goJualTiket - dispatching AuthRestoreRequested');
     context.read<AuthBloc>().add(AuthRestoreRequested());
-
-    // ignore: avoid_print
-    print('[LandingPage] _goJualTiket - waiting for auth decision...');
     final state = await _waitForStaffAuthDecision(context);
-    // ignore: avoid_print
-    print('[LandingPage] _goJualTiket - got state: $state');
-
     final bool isLoggedIn = _isStaffLoggedIn(state);
-    // ignore: avoid_print
-    print('[LandingPage] _goJualTiket - isLoggedIn: $isLoggedIn');
-
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -327,14 +310,9 @@ class CustomAppBar extends StatelessWidget {
   }
 
   Future<void> _goBeliTiket(BuildContext context) async {
-    // ✅ trigger restore session customer dulu
-    context.read<CustomerAuthBloc>().add(
-      CustomerAuthAppStarted(),
-    ); // event customer kamu harus ada
-
+    context.read<CustomerAuthBloc>().add(CustomerAuthAppStarted());
     final state = await _waitForCustomerAuthDecision(context);
     final bool isLoggedIn = _isCustomerLoggedIn(state);
-
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -379,13 +357,17 @@ class CustomAppBar extends StatelessWidget {
                 child: Row(
                   children: [
                     _navButton('Home', onPressed: onHomeTap),
+                    _navButton(
+                      'Event Aktif',
+                      onPressed: onEventAktifTap,
+                      isHighlight: true, // ← beri warna beda biar menonjol
+                    ),
+
                     _navButton('About', onPressed: onAboutTap),
                     _navButton('Services', onPressed: onServicesTap),
                     _navButton('Portofolio', onPressed: onPortofolio),
                     _navButton('Persebaran', onPressed: onPersebaran),
                     _navButton('Contact', onPressed: onContactTap),
-
-                    // ✅ tombol jadi async safe
                     _navButton(
                       'Jual Tiket',
                       onPressed: () => _goJualTiket(context),
@@ -402,12 +384,23 @@ class CustomAppBar extends StatelessWidget {
     );
   }
 
-  Widget _navButton(String text, {required VoidCallback onPressed}) {
+  Widget _navButton(
+    String text, {
+    required VoidCallback onPressed,
+    bool isHighlight = false,
+  }) {
     return TextButton(
       onPressed: onPressed,
+      style: isHighlight
+          ? TextButton.styleFrom(foregroundColor: const Color(0xFFED51C2))
+          : null,
       child: Text(
         text,
-        style: const TextStyle(color: Colors.black, fontSize: 16),
+        style: TextStyle(
+          color: isHighlight ? const Color(0xFFED51C2) : Colors.black,
+          fontSize: 16,
+          fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w400,
+        ),
       ),
     );
   }
@@ -418,6 +411,7 @@ class CustomAppBar extends StatelessWidget {
 /// ============================================================
 class DrawerMenu extends StatelessWidget {
   final VoidCallback onHomeTap;
+  final VoidCallback onEventAktifTap;
   final VoidCallback onAboutTap;
   final VoidCallback onServicesTap;
   final VoidCallback onPortofolio;
@@ -427,6 +421,7 @@ class DrawerMenu extends StatelessWidget {
   const DrawerMenu({
     super.key,
     required this.onHomeTap,
+    required this.onEventAktifTap,
     required this.onAboutTap,
     required this.onServicesTap,
     required this.onPortofolio,
@@ -459,7 +454,6 @@ class DrawerMenu extends StatelessWidget {
         s is CustomerAuthWarm;
   }
 
-  /// ✅ Helper untuk check apakah user adalah superadmin
   bool _isSuperAdmin(AuthState s) {
     if (s is AuthAuthenticated) {
       return s.user.role.name.toLowerCase() == 'superadmin' ||
@@ -479,21 +473,15 @@ class DrawerMenu extends StatelessWidget {
   Future<AuthState> _waitForStaffAuthDecision(BuildContext context) async {
     final bloc = context.read<AuthBloc>();
     final current = bloc.state;
-
-    // ✅ kalau belum restore, trigger dulu
     if (current is AuthInitial) {
       bloc.add(AuthAppStarted());
     }
-
     if (_isStaffDecisionState(bloc.state)) return bloc.state;
-
-    // ✅ Wait with timeout - listen to stream
     try {
       return await bloc.stream
           .firstWhere(_isStaffDecisionState)
           .timeout(const Duration(seconds: 10));
     } catch (_) {
-      // ✅ Fallback: return current state if timeout
       return bloc.state;
     }
   }
@@ -514,23 +502,10 @@ class DrawerMenu extends StatelessWidget {
   }
 
   Future<void> _goJualTiket(BuildContext context) async {
-    Navigator.of(context).pop(); // tutup drawer dulu
-
-    // ✅ trigger restore session staff dulu (pakai event baru yang reset _bootstrapped)
-    // ignore: avoid_print
-    print('[DrawerMenu] _goJualTiket - dispatching AuthRestoreRequested');
+    Navigator.of(context).pop();
     context.read<AuthBloc>().add(AuthRestoreRequested());
-
-    // ignore: avoid_print
-    print('[DrawerMenu] _goJualTiket - waiting for auth decision...');
     final state = await _waitForStaffAuthDecision(context);
-    // ignore: avoid_print
-    print('[DrawerMenu] _goJualTiket - got state: $state');
-    
     final bool isLoggedIn = _isStaffLoggedIn(state);
-    // ignore: avoid_print
-    print('[DrawerMenu] _goJualTiket - isLoggedIn: $isLoggedIn');
-
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -541,10 +516,8 @@ class DrawerMenu extends StatelessWidget {
 
   Future<void> _goBeliTiket(BuildContext context) async {
     Navigator.of(context).pop();
-
     final state = await _waitForCustomerAuthDecision(context);
     final bool isLoggedIn = _isCustomerLoggedIn(state);
-
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -554,10 +527,8 @@ class DrawerMenu extends StatelessWidget {
     );
   }
 
-  /// ✅ Navigasi ke halaman dashboard sesuai role
   Future<void> _goToDashboard(BuildContext context) async {
     Navigator.of(context).pop();
-
     final state = await _waitForStaffAuthDecision(context);
     if (!_isStaffLoggedIn(state)) {
       Navigator.push(
@@ -566,13 +537,9 @@ class DrawerMenu extends StatelessWidget {
       );
       return;
     }
-
-    // Redirect ke halaman yang sesuai berdasarkan role
     if (_isSuperAdmin(state)) {
-      // Superadmin ke SuperAdminDashboard atau halaman yang sesuai
       Navigator.pushNamed(context, '/superadmin');
     } else {
-      // Staff biasa ke HomePage
       Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const HomePage()),
@@ -580,7 +547,6 @@ class DrawerMenu extends StatelessWidget {
     }
   }
 
-  /// ✅ Logout untuk staff
   Future<void> _logoutStaff(BuildContext context) async {
     Navigator.of(context).pop();
     context.read<AuthBloc>().add(LogoutRequested());
@@ -589,7 +555,6 @@ class DrawerMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sizes = AppSizes.of(context);
-
     return Drawer(
       child: ListView(
         padding: EdgeInsets.zero,
@@ -602,27 +567,51 @@ class DrawerMenu extends StatelessWidget {
               fit: BoxFit.contain,
             ),
           ),
-          // Navigation items untuk semua user
           _buildNavItem(context, 'Home', onHomeTap),
+          ListTile(
+            leading: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: const Color(0xFFED51C2).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.local_activity_rounded,
+                size: 18,
+                color: Color(0xFFED51C2),
+              ),
+            ),
+            title: const Text(
+              'Event Aktif',
+              style: TextStyle(
+                color: Color(0xFFED51C2),
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
+            onTap: () {
+              onEventAktifTap();
+              Navigator.pop(context);
+            },
+          ),
+
           _buildNavItem(context, 'About', onAboutTap),
           _buildNavItem(context, 'Services', onServicesTap),
           _buildNavItem(context, 'Portofolio', onPortofolio),
           _buildNavItem(context, 'Persebaran', onPersebaran),
           _buildNavItem(context, 'Contact', onContactTap),
-          // ✅ Menu untuk user yang sudah login (staff/superadmin)
           BlocBuilder<AuthBloc, AuthState>(
             builder: (context, authState) {
               if (_isStaffLoggedIn(authState)) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Dashboard menu
                     ListTile(
                       leading: const Icon(Icons.dashboard, color: Colors.blue),
                       title: const Text('Dashboard'),
                       onTap: () => _goToDashboard(context),
                     ),
-                    // ✅ Menu khusus superadmin
                     if (_isSuperAdmin(authState)) ...[
                       const Divider(),
                       const Padding(
@@ -669,12 +658,10 @@ class DrawerMenu extends StatelessWidget {
                   ],
                 );
               }
-              // Jika belum login, tampilkan tombol login
               return Column(
                 children: [
                   const Divider(),
                   ListTile(
-                    // leading: const Icon(Icons.login, color: Colors.green),
                     title: const Text('Jual Tiket'),
                     onTap: () {
                       Navigator.of(context).pop();
@@ -689,13 +676,10 @@ class DrawerMenu extends StatelessWidget {
             },
           ),
           const Divider(),
-          // Menu Beli Tiket (untuk customer)
           ListTile(
-            // leading: const Icon(Icons.shopping_cart, color: Colors.orange),
             title: const Text('Beli Tiket'),
             onTap: () => _goBeliTiket(context),
           ),
-          // Menu Jual Tiket (untuk staff yang sudah login)
           BlocBuilder<AuthBloc, AuthState>(
             builder: (context, authState) {
               if (_isStaffLoggedIn(authState)) {
@@ -717,7 +701,6 @@ class DrawerMenu extends StatelessWidget {
     );
   }
 
-  /// ✅ Helper untuk build navigation item
   Widget _buildNavItem(BuildContext context, String title, VoidCallback onTap) {
     return ListTile(
       title: Text(title, style: const TextStyle(color: Colors.black87)),
@@ -728,7 +711,6 @@ class DrawerMenu extends StatelessWidget {
     );
   }
 
-  /// ✅ Helper untuk build admin navigation item
   Widget _buildAdminNavItem(
     BuildContext context,
     String title,
@@ -777,11 +759,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         Tween<Offset>(begin: const Offset(0, 0.5), end: Offset.zero).animate(
           CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
         );
-
     Future.delayed(const Duration(milliseconds: 100), () {
-      if (mounted && !_imageLoaded) {
-        _setImageLoaded();
-      }
+      if (mounted && !_imageLoaded) _setImageLoaded();
     });
   }
 
@@ -800,7 +779,6 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final sizes = AppSizes.of(context);
     final double h = MediaQuery.of(context).size.height;
-
     return SizedBox(
       width: double.infinity,
       height: h,
@@ -813,9 +791,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             width: double.infinity,
             fit: BoxFit.cover,
             onLoaded: () {
-              if (mounted && !_imageLoaded) {
-                _setImageLoaded();
-              }
+              if (mounted && !_imageLoaded) _setImageLoaded();
             },
           ),
           SlideTransition(
@@ -839,9 +815,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-
                     SizedBox(height: sizes.gapSm),
-
                     SizedBox(
                       width: double.infinity,
                       child: FittedBox(
@@ -859,9 +833,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                         ),
                       ),
                     ),
-
                     SizedBox(height: sizes.gapSm),
-
                     Text(
                       'Menghadirkan Hiburan Spektakuler untuk Semua',
                       style: TextStyle(
@@ -925,6 +897,546 @@ class BlobClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(CustomClipper<Path> oldClipper) => false;
+}
+
+// ============================================================
+// EVENT AKTIF SECTION — Elegant Carousel
+// ============================================================
+class EventAktifSection extends StatefulWidget {
+  const EventAktifSection({super.key});
+
+  @override
+  State<EventAktifSection> createState() => _EventAktifSectionState();
+}
+
+class _EventAktifSectionState extends State<EventAktifSection> {
+  List<EventManagement> _events = [];
+  bool _isLoading = true;
+
+  late final PageController _pageController;
+  int _currentPage = 0;
+  Timer? _autoTimer;
+  static const int _kInfiniteOffset = 10000;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(
+      viewportFraction: 0.27,
+      initialPage: _kInfiniteOffset,
+    );
+    _currentPage = _kInfiniteOffset;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadEvents();
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoTimer?.cancel();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadEvents() async {
+    final repo = context.read<EventManagementRepository>();
+
+    try {
+      final result = await repo.getEvents(
+        page: 1,
+        perPage: 50,
+        noAuth: true, // ✅ ini yang hilang
+      );
+
+      if (!mounted) return;
+
+      final rawList = result['events'];
+      if (rawList == null) {
+        setState(() => _isLoading = false);
+        return;
+      }
+
+      final now = DateTime.now();
+      final events = (rawList as List<EventManagement>).where((e) {
+        final start = DateTime(
+          e.startDate.year,
+          e.startDate.month,
+          e.startDate.day,
+        );
+        final end = DateTime(
+          e.endDate.year,
+          e.endDate.month,
+          e.endDate.day,
+          23,
+          59,
+          59,
+        );
+        return !now.isBefore(start) && now.isBefore(end);
+      }).toList();
+
+      setState(() {
+        _events = events;
+        _isLoading = false;
+      });
+
+      if (events.length > 1) _startAutoPlay();
+    } catch (e, st) {
+      debugPrint('[EventAktif] Error: $e');
+      debugPrint('[EventAktif] StackTrace: $st');
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _startAutoPlay() {
+    _autoTimer?.cancel();
+    _autoTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || _events.isEmpty) return;
+      _pageController.nextPage(
+        // ← nextPage() langsung, tidak perlu hitung manual
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeInOutCubic,
+      );
+    });
+  }
+
+  void _pauseAndResume() {
+    _autoTimer?.cancel();
+    // Resume setelah user selesai swipe
+    Future.delayed(const Duration(seconds: 5), () {
+      if (mounted && _events.length > 1) _startAutoPlay();
+    });
+  }
+
+  void _onEventTap(EventManagement event) {
+    final customerState = context.read<CustomerAuthBloc>().state;
+    final bool isLoggedIn =
+        customerState is CustomerAuthAuthenticated ||
+        customerState is CustomerAuthWarm;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => isLoggedIn
+            ? CustomerDashboard(initialTab: 0, initialEvent: event)
+            : CustomerLoginPage(redirectEvent: event),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sizes = AppSizes.of(context);
+
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      padding: EdgeInsets.symmetric(vertical: sizes.vPadding * 0.8),
+      child: Column(
+        children: [
+          // ── Header
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: sizes.hPadding),
+            child: Column(
+              children: [
+                RichText(
+                  textAlign: TextAlign.center,
+                  text: TextSpan(
+                    style: GoogleFonts.openSans(
+                      fontSize: sizes.h1,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    children: const [
+                      TextSpan(
+                        text: 'Event ',
+                        style: TextStyle(color: Color(0xFF000887)),
+                      ),
+                      TextSpan(
+                        text: 'Aktif',
+                        style: TextStyle(color: Color(0xFFED51C2)),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: sizes.gapSm),
+                Text(
+                  'Berikut adalah event yang sedang berlangsung hari ini',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.openSans(
+                    fontSize: sizes.body,
+                    color: Colors.black.withOpacity(0.55),
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          SizedBox(height: sizes.gapXl),
+
+          // ── Carousel / Loading / Empty
+          if (_isLoading)
+            _buildShimmer(sizes)
+          else if (_events.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Tidak ada event aktif saat ini',
+                style: GoogleFonts.openSans(
+                  fontSize: sizes.body,
+                  color: Colors.black38,
+                ),
+              ),
+            )
+          else ...[
+            SizedBox(
+              height: 280,
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: null, // ← null = infinite!
+                onPageChanged: (i) {
+                  setState(() => _currentPage = i);
+                },
+                itemBuilder: (ctx, i) {
+                  final event = _events[i % _events.length]; // ← modulo = loop
+                  final isActive = i == _currentPage;
+                  return GestureDetector(
+                    onTapDown: (_) => _pauseAndResume(),
+                    onTap: () => _onEventTap(event),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 400),
+                      curve: Curves.easeOutCubic,
+                      margin: EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: isActive ? 0 : 16,
+                      ),
+                      child: _EventCarouselCard(
+                        event: event,
+                        isActive: isActive,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
+            SizedBox(height: sizes.gapMd),
+
+            // ── Dot indicators
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(_events.length, (i) {
+                final active = i == (_currentPage % _events.length); // ← modulo
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 350),
+                  curve: Curves.easeOutCubic,
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  width: active ? 24 : 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: active
+                        ? const Color(0xFF000887)
+                        : const Color(0xFF000887).withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                );
+              }),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildShimmer(AppSizes sizes) {
+    return SizedBox(
+      height: 200,
+      child: PageView.builder(
+        itemCount: 3,
+        controller: PageController(viewportFraction: 0.27),
+        itemBuilder: (_, i) => Container(
+          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
+          child: Shimmer.fromColors(
+            baseColor: ShimmerWidgets.baseColor,
+            highlightColor: ShimmerWidgets.highlightColor,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// CAROUSEL CARD — Satu card event
+// ============================================================
+class _EventCarouselCard extends StatelessWidget {
+  final EventManagement event;
+  final bool isActive;
+
+  const _EventCarouselCard({required this.event, required this.isActive});
+
+  String _formatPrice(int price) {
+    return 'Rp ${price.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}';
+  }
+
+  int _effectivePrice() {
+    final now = DateTime.now();
+    final isWeekend =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
+    if (event.promoEnabled) {
+      final p = isWeekend
+          ? (event.promoWeekendPrice ?? event.promoPrice ?? 0)
+          : (event.promoPrice ?? 0);
+      if (p > 0) return p;
+    }
+    final base = event.ticketPrice ?? 0;
+    final weekend = event.weekendPrice ?? base;
+    return isWeekend ? weekend : base;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final price = _effectivePrice();
+    final bannerUrl = (event.bannerImage ?? '').trim();
+    final hasBanner = bannerUrl.isNotEmpty && bannerUrl.startsWith('http');
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: isActive
+            ? [
+                BoxShadow(
+                  color: const Color(0xFF000887).withOpacity(0.13),
+                  blurRadius: 32,
+                  offset: const Offset(0, 12),
+                  spreadRadius: 2,
+                ),
+              ]
+            : [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.06),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // ── Banner image
+            hasBanner
+                ? Image.network(
+                    bannerUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => _placeholder(),
+                  )
+                : _placeholder(),
+
+            // ── Dark gradient overlay bawah
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                height: 150,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [
+                      Colors.black.withOpacity(0.88),
+                      Colors.black.withOpacity(0.5),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.5, 1.0],
+                  ),
+                ),
+              ),
+            ),
+
+            // ── Badge promo (kiri atas)
+            if (event.promoEnabled)
+              Positioned(
+                top: 16,
+                left: 16,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFED51C2),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    'PROMO',
+                    style: GoogleFonts.openSans(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ),
+              ),
+
+            // ── Konten bawah
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Nama event
+                    Text(
+                      event.name,
+                      style: GoogleFonts.openSans(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        height: 1.2,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Lokasi & tanggal
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.location_on,
+                          color: Colors.white70,
+                          size: 14,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            event.location.name,
+                            style: GoogleFonts.openSans(
+                              fontSize: 11,
+                              color: Colors.white70,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Icon(
+                          Icons.calendar_today,
+                          color: Colors.white54,
+                          size: 12,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${event.startDate.day}/${event.startDate.month} – ${event.endDate.day}/${event.endDate.month}',
+                          style: GoogleFonts.openSans(
+                            fontSize: 10,
+                            color: Colors.white54,
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // Harga + CTA button
+                    Row(
+                      children: [
+                        // Harga
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Mulai dari',
+                              style: GoogleFonts.openSans(
+                                fontSize: 11,
+                                color: Colors.white60,
+                              ),
+                            ),
+                            Text(
+                              _formatPrice(price),
+                              style: GoogleFonts.openSans(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const Spacer(),
+
+                        // Tombol beli tiket
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 300),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isActive
+                                ? const Color(0xFFED51C2)
+                                : Colors.white.withOpacity(0.2),
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Beli Tiket',
+                                style: GoogleFonts.openSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.arrow_forward_rounded,
+                                color: Colors.white,
+                                size: 14,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _placeholder() {
+    return Container(
+      color: const Color(0xFFEEEDFE),
+      child: Center(
+        child: Icon(
+          Icons.festival_rounded,
+          size: 64,
+          color: const Color(0xFF534AB7).withOpacity(0.3),
+        ),
+      ),
+    );
+  }
 }
 
 /// ============================================================
@@ -1063,10 +1575,8 @@ class ServiceCard extends StatelessWidget {
     final double iconSize = isMobile ? 90 : 120;
 
     return Container(
-      // ❌ jangan pakai width fixed (sizes.cardWidth) -> bikin sempit dan rawan overflow
       width: double.infinity,
       padding: EdgeInsets.all(sizes.cardPadding),
-      // biar enak di desktop, kasih minimum height tapi tetap boleh nambah tinggi
       constraints: BoxConstraints(
         minHeight: isMobile ? 0 : sizes.cardMinHeight,
       ),
@@ -1120,10 +1630,8 @@ class Pelayanan extends StatelessWidget {
     final bool isDesktop = ResponsiveHelper.isDesktop(context);
     final bool isTablet = ResponsiveHelper.isTablet(context);
 
-    // 1 kolom untuk mobile, 2 kolom untuk tablet/desktop
     final int cols = (isDesktop || isTablet) ? 2 : 1;
 
-    // Data card biar nggak copy paste
     const items = <ServiceCard>[
       ServiceCard(
         imagePath: Gambar.balon,
@@ -1198,24 +1706,17 @@ class Pelayanan extends StatelessWidget {
               ),
             ),
             SizedBox(height: sizes.gapXl),
-
-            // ✅ Mobile: tetap column
             if (cols == 1) ...[
               for (int i = 0; i < items.length; i++) ...[
                 items[i],
                 if (i != items.length - 1) SizedBox(height: sizes.gapXl),
               ],
             ] else ...[
-              // ✅ Desktop/Tablet: Wrap 2 kolom -> tinggi item bebas, overflow hilang
               LayoutBuilder(
                 builder: (context, constraints) {
                   final double gap = sizes.gapXl;
                   final double totalW = constraints.maxWidth;
-
-                  // lebar per kolom
                   final double itemW = (totalW - gap) / 2;
-
-                  // biar gak jadi “kecil banget” kalau layar sempit
                   final double clampedW = itemW.clamp(320.0, 600.0);
 
                   return Center(
@@ -1300,14 +1801,11 @@ class PortfolioSectionDinoLand extends StatelessWidget {
             ),
           ),
           SizedBox(height: sizes.gapLg),
-
-          // ✅ shimmer header image
           NetImageShimmer(
             imageUrl: Gambar.dinoland,
             height: sizes.sectionImageHeight * 0.35,
             fit: BoxFit.contain,
           ),
-
           SizedBox(height: sizes.gapXl),
           Padding(
             padding: EdgeInsets.symmetric(
@@ -1570,7 +2068,7 @@ class PortfolioSectionJungleZoo extends StatelessWidget {
           NetImageShimmer(
             imageUrl: Gambar.jungleZoo,
             height: sizes.sectionImageHeight * 0.35,
-            fit: BoxFit.contain,
+            fit: BoxFit.cover,
           ),
           SizedBox(height: sizes.gapXl),
           Padding(
@@ -1702,7 +2200,7 @@ class PortfolioSectionDinoFriends extends StatelessWidget {
           NetImageShimmer(
             imageUrl: Gambar.dinoFriend,
             height: sizes.sectionImageHeight * 0.35,
-            fit: BoxFit.contain,
+            fit: BoxFit.cover,
           ),
           SizedBox(height: sizes.gapXl),
           Padding(
@@ -1809,16 +2307,12 @@ class PersebaranSection extends StatelessWidget {
             ),
           ),
           SizedBox(height: sizes.gapXl),
-
-          // ✅ peta shimmer
           NetImageShimmer(
             imageUrl: Gambar.peta,
             fit: BoxFit.contain,
             borderRadius: BorderRadius.circular(sizes.radius),
           ),
-
           SizedBox(height: sizes.gapXl),
-
           Container(
             width: double.infinity,
             padding: EdgeInsets.symmetric(
@@ -1963,12 +2457,9 @@ class _ContactSectionState extends State<ContactSection> {
 
   Widget _buildMapWidget() {
     if (kIsWeb) {
-      // ✅ Web: iframe (tidak ngeblok layout)
       return MapIframe(mapUrl: _mapUrl);
     } else if (_isIOS) {
       if (_controller != null) return WebViewWidget(controller: _controller!);
-
-      // ✅ shimmer box untuk map loading
       return Shimmer.fromColors(
         baseColor: ShimmerWidgets.baseColor,
         highlightColor: ShimmerWidgets.highlightColor,
@@ -2039,7 +2530,6 @@ class _ContactSectionState extends State<ContactSection> {
                 ),
               ),
               SizedBox(height: sizes.gapLg),
-
               ElevatedButton(
                 onPressed: () => _launchWhatsApp(context),
                 style: ButtonStyle(
@@ -2064,9 +2554,7 @@ class _ContactSectionState extends State<ContactSection> {
                   ),
                 ),
               ),
-
               SizedBox(height: sizes.gapXl),
-
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: sizes.hPadding * 0.2),
                 child: RichText(
@@ -2095,9 +2583,7 @@ class _ContactSectionState extends State<ContactSection> {
                   ),
                 ),
               ),
-
               SizedBox(height: sizes.gapXl),
-
               Container(
                 height: sizes.mapHeight,
                 width: double.infinity,
@@ -2110,9 +2596,7 @@ class _ContactSectionState extends State<ContactSection> {
                   child: _buildMapWidget(),
                 ),
               ),
-
               SizedBox(height: sizes.gapMd),
-
               ElevatedButton(
                 onPressed: () => _launchGoogleMaps(context),
                 style: ButtonStyle(
@@ -2218,7 +2702,6 @@ class FinalFooterSection extends StatelessWidget {
           ),
         ),
         SizedBox(width: sizes.gapXl),
-
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2250,7 +2733,6 @@ class FinalFooterSection extends StatelessWidget {
             ],
           ),
         ),
-
         Align(
           alignment: Alignment.topRight,
           child: Row(
@@ -2325,7 +2807,6 @@ class FinalFooterSection extends StatelessWidget {
           fontSize: sizes.body,
         ),
         SizedBox(height: sizes.gapMd),
-
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [

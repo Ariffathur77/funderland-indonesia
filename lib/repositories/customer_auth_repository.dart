@@ -157,12 +157,12 @@ class CustomerAuthRepository {
   }
 
   // ===========================================================================
-  // AUTH
+  // AUTH - LOGIN WITH EMAIL
   // ===========================================================================
-  Future<User> login({required String phone, required String password}) async {
+  Future<User> login({required String email, required String password}) async {
     final response = await _apiClient.post(
       '/customer/auth/login',
-      body: {'phone': phone, 'password': password},
+      body: {'email': email, 'password': password},
       // login tidak butuh token
     );
 
@@ -177,69 +177,41 @@ class CustomerAuthRepository {
       throw Exception(_extractMessage(root, fallback: 'Customer login failed'));
     }
 
+    // Extract data from response
+    final data = _asMap(root['data']);
+    if (data == null) {
+      throw Exception('Invalid response format: missing data');
+    }
+
     // 1) ambil token
-    final token = _extractToken(root);
+    final token = _extractTokenFromData(data);
     _d('LOGIN: extracted token length=${token?.length ?? 0}');
     if (token == null || token.isEmpty) {
-      // fallback: coba parse lewat LoginResponse kalau struktur sesuai
-      try {
-        final lr = LoginResponse.fromJson(root);
-        await _saveSession(lr);
-        // pastikan user valid dari /me
-        final me = await tryAutoLogin();
-        if (me != null) return me;
-        return lr.user;
-      } catch (_) {
-        throw Exception('Token tidak ditemukan pada response login customer');
-      }
+      throw Exception('Token tidak ditemukan pada response login customer');
     }
 
-    // 2) simpan token dulu (penting untuk panggil /me)
+    // 2) ambil user
+    final userJson = _extractUserJson(data);
+    if (userJson == null || userJson.isEmpty) {
+      throw Exception('User data tidak ditemukan pada response login');
+    }
+
+    // 3) simpan session
     await _saveToken(token);
-    _d(
-      'LOGIN: token saved, length=${token.length}, first 10 chars=${token.substring(0, token.length > 10 ? 10 : token.length)}',
-    );
+    await _saveUserJson(userJson);
+    _d('LOGIN: token and user data saved');
 
-    // 3) user json kalau ada
-    final userJson = _extractUserJson(root);
-    if (userJson != null && userJson.isNotEmpty) {
-      await _saveUserJson(userJson);
-      _d('LOGIN: userJson saved');
-    }
+    return User.fromJson(userJson);
+  }
 
-    // 4) coba ambil /me, tapi kalau gagal, pakai userJson
-    try {
-      final me = await tryAutoLogin();
-      if (me != null) {
-        // ✅ FIX: Simpan user data dari /me ke SharedPreferences
-        // Ini memastikan user data tersedia untuk penggunaan selanjutnya
-        await _saveUserJson(me.toJson());
-        _d('LOGIN: user data from /me saved');
-        return me;
-      }
-    } catch (e) {
-      _d('LOGIN: /me failed, using userJson from login response: $e');
-    }
+  String? _extractTokenFromData(Map<String, dynamic> data) {
+    final t1 = data['token'];
+    if (t1 is String && t1.trim().isNotEmpty) return t1.trim();
 
-    // fallback: pakai userJson kalau ada
-    if (userJson != null && userJson.isNotEmpty) {
-      return User.fromJson(userJson);
-    }
+    final t2 = data['access_token'];
+    if (t2 is String && t2.trim().isNotEmpty) return t2.trim();
 
-    // ✅ FIX: Jika userJson kosong tapi token sudah disimpan,
-    // coba ambil user data yang sudah tersimpan di SharedPreferences
-    // Ini menangani kasus di mana /me gagal tapi login response tidak lengkap
-    try {
-      final savedUser = await getCurrentUser();
-      if (savedUser != null) {
-        _d('LOGIN: using saved user data from SharedPreferences');
-        return savedUser;
-      }
-    } catch (e) {
-      _d('LOGIN: getCurrentUser failed: $e');
-    }
-
-    throw Exception('User tidak ditemukan setelah login');
+    return null;
   }
 
   Future<User> register({
@@ -472,6 +444,61 @@ class CustomerAuthRepository {
   }
 
   // ===========================================================================
+  // RESET PASSWORD - REQUEST OTP (STEP 1)
+  // ===========================================================================
+  Future<void> resetPasswordRequestOTP({
+    required String email,
+  }) async {
+    final response = await _apiClient.post(
+      '/customer/auth/reset-password/request',
+      body: {'email': email},
+      useCustomerToken: false, // endpoint publik (tanpa token)
+    );
+
+    final root = _asMap(response);
+    if (root == null) {
+      throw Exception('Invalid response format from reset password request');
+    }
+
+    if (!_isSuccess(root)) {
+      throw Exception(
+        _extractMessage(root, fallback: 'Failed to request OTP'),
+      );
+    }
+  }
+
+  // ===========================================================================
+  // RESET PASSWORD - VERIFY OTP & SET NEW PASSWORD (STEP 2)
+  // ===========================================================================
+  Future<void> resetPasswordVerifyOTP({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final response = await _apiClient.post(
+      '/customer/auth/reset-password/verify',
+      body: {
+        'email': email,
+        'otp': otp,
+        'new_password': newPassword,
+        'confirm_new_password': newPassword,
+      },
+      useCustomerToken: false, // endpoint publik (tanpa token)
+    );
+
+    final root = _asMap(response);
+    if (root == null) {
+      throw Exception('Invalid response format from reset password verify');
+    }
+
+    if (!_isSuccess(root)) {
+      throw Exception(
+        _extractMessage(root, fallback: 'Failed to verify OTP and reset password'),
+      );
+    }
+  }
+
+  // ===========================================================================
   // WHATSAPP SEND
   // ===========================================================================
   /// Default `useCustomerToken=false` karena endpoint gateway seringnya staff/admin.
@@ -622,7 +649,8 @@ class CustomerAuthRepository {
         // Check for success status
         final success = root['success'];
         final status = root['status'];
-        if (success == true || (status is String && status.toLowerCase() == 'success')) {
+        if (success == true ||
+            (status is String && status.toLowerCase() == 'success')) {
           // common: {data:{...}}
           final data = _asMap(root['data']);
           if (data != null && data.isNotEmpty) return data;

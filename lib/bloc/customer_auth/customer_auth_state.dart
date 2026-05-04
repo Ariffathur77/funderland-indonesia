@@ -51,3 +51,10 @@ class CustomerAuthPasswordChangeFailure extends CustomerAuthState {
   final User? user;
   const CustomerAuthPasswordChangeFailure(this.error, this.user);
 }
+
+class CustomerAuthResetPasswordSuccess extends CustomerAuthState {}
+
+class CustomerAuthResetPasswordFailure extends CustomerAuthState {
+  final String error;
+  CustomerAuthResetPasswordFailure(this.error);
+}

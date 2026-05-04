@@ -62,7 +62,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       final s = context.read<AuthBloc>().state;
       if (s is AuthAuthenticated) {
         final role = s.user.role.name.toLowerCase();
-        return role == 'admin' || role == 'superadmin';
+        return role == 'admin' || role == 'superadmin' || role == 'finance';
       }
     } catch (_) {}
     return false;

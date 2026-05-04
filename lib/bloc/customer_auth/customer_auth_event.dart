@@ -49,3 +49,24 @@ class CustomerAuthChangePasswordRequested extends CustomerAuthEvent {
   @override
   List<Object?> get props => [oldPassword, newPassword, confirmNewPassword];
 }
+
+// Reset password flow: request OTP -> verify OTP + new password
+class CustomerAuthResetPasswordRequestOTP extends CustomerAuthEvent {
+  final String email;
+  const CustomerAuthResetPasswordRequestOTP({required this.email});
+  @override
+  List<Object?> get props => [email];
+}
+
+class CustomerAuthResetPasswordVerifyOTP extends CustomerAuthEvent {
+  final String email;
+  final String otp;
+  final String newPassword;
+  const CustomerAuthResetPasswordVerifyOTP({
+    required this.email,
+    required this.otp,
+    required this.newPassword,
+  });
+  @override
+  List<Object?> get props => [email, otp, newPassword];
+}

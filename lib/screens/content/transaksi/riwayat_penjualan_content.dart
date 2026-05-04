@@ -337,7 +337,9 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
   bool _isAdmin(AuthState authState) {
     if (authState is! AuthAuthenticated) return false;
     final roleLower = authState.user.role.name.toLowerCase().trim();
-    return roleLower == 'admin' || roleLower == 'administrator';
+    return roleLower == 'admin' ||
+        roleLower == 'administrator' ||
+        roleLower == 'finance';
   }
 
   bool _canViewTransactions(AuthState authState) {
