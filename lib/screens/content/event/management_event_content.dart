@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/device/device_bloc.dart';
 import 'package:funderland_indonesia/bloc/event_category/event_category_bloc.dart';
@@ -16,6 +17,14 @@ import 'package:funderland_indonesia/screens/content/event/widgets/event_form.da
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:funderland_indonesia/widgets/shimmer_widgets.dart';
 import 'package:intl/intl.dart';
+import 'package:funderland_indonesia/api/api_client.dart';
+import 'package:share_plus/share_plus.dart';
+import 'dart:typed_data';
+import 'dart:convert';
+import 'package:path_provider/path_provider.dart';
+import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:universal_html/html.dart' as html; // untuk web download
 
 class ManagementEventContent extends StatefulWidget {
   const ManagementEventContent({super.key});
@@ -279,6 +288,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
                                       _openEventForm(context, event: event),
                                   onDelete: () =>
                                       _confirmDelete(context, event),
+                                  apiClient: context.read<ApiClient>(),
                                 );
                               },
                             );
@@ -318,6 +328,7 @@ class _ManagementEventContentState extends State<ManagementEventContent>
                                           _openEventForm(context, event: event),
                                       onDelete: () =>
                                           _confirmDelete(context, event),
+                                      apiClient: context.read<ApiClient>(),
                                     );
                                   },
                                 );
@@ -842,13 +853,215 @@ class _EventCard extends StatelessWidget {
   final int listCacheBust; // refresh key from parent
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final ApiClient apiClient;
 
   const _EventCard({
     required this.event,
     required this.listCacheBust,
     required this.onEdit,
     required this.onDelete,
+    required this.apiClient,
   });
+
+  Future<void> _showQrDialog(BuildContext context) async {
+    // Tampilkan loading dialog dulu
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: SizedBox(
+          height: 80,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ),
+    );
+
+    try {
+      // Fetch QR dari backend
+      final response = await apiClient.getBytes('/events/${event.id}/qr');
+
+      if (!context.mounted) return;
+      Navigator.of(context).pop(); // tutup loading
+
+      final bookingLink =
+          'https://funderlandindonesia.com/booking?event_id=${event.id}';
+
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
+            children: [
+              const Icon(Icons.qr_code_2, color: Colors.orange),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'QR Booking — ${event.name}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 300,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Gambar QR
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(
+                    response,
+                    width: 240,
+                    height: 240,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                // Link info
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.link, size: 16, color: Colors.grey),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          bookingLink,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.blue,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Customer scan QR ini untuk booking langsung.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            // Tombol Download/Share
+            TextButton.icon(
+              onPressed: () => _downloadOrShareQr(context, response),
+              icon: const Icon(Icons.download),
+              label: const Text('Simpan'),
+              style: TextButton.styleFrom(foregroundColor: Colors.blue),
+            ),
+            TextButton.icon(
+              onPressed: () => _shareQr(context, response, bookingLink),
+              icon: const Icon(Icons.share),
+              label: const Text('Share'),
+              style: TextButton.styleFrom(foregroundColor: Colors.green),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Tutup'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      Navigator.of(context).pop(); // tutup loading
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('❌ Gagal load QR: $e')));
+    }
+  }
+
+  Future<void> _downloadOrShareQr(BuildContext context, Uint8List bytes) async {
+    final safeName = event.name
+        .replaceAll(RegExp(r'[^\w\s-]'), '_')
+        .trim()
+        .replaceAll(' ', '_');
+
+    if (kIsWeb) {
+      // Web: trigger download via browser
+      final base64Data = base64Encode(bytes);
+      final anchor =
+          html.AnchorElement(href: 'data:image/png;base64,$base64Data')
+            ..setAttribute('download', 'qr_$safeName.png')
+            ..click();
+    } else {
+      // Mobile/Desktop: simpan ke temp lalu share
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/qr_$safeName.png');
+      await file.writeAsBytes(bytes);
+      if (!context.mounted) return;
+      await Share.shareXFiles([
+        XFile(file.path, mimeType: 'image/png'),
+      ], text: 'QR Booking ${event.name}');
+    }
+  }
+
+  Future<void> _shareQr(
+    BuildContext context,
+    Uint8List bytes,
+    String link,
+  ) async {
+    final safeName = event.name
+        .replaceAll(RegExp(r'[^\w\s-]'), '_')
+        .trim()
+        .replaceAll(' ', '_');
+
+    if (kIsWeb) {
+      // ✅ Copy link ke clipboard
+      await Clipboard.setData(ClipboardData(text: link));
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.check_circle, color: Colors.white, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Link disalin: $link',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: Colors.green.shade700,
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: 'OK',
+            textColor: Colors.white,
+            onPressed: () {},
+          ),
+        ),
+      );
+      return;
+    }
+
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/qr_$safeName.png');
+    await file.writeAsBytes(bytes);
+    if (!context.mounted) return;
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'image/png')],
+      text: '🎟️ Booking ${event.name}\n$link',
+      subject: 'QR Booking ${event.name}',
+    );
+  }
 
   String _formatDate(DateTime date) =>
       DateFormat('d MMM yyyy', 'id_ID').format(date);
@@ -1430,6 +1643,18 @@ class _EventCard extends StatelessWidget {
                           icon: Icons.edit,
                           label: 'Edit',
                           onTap: onEdit,
+                        ),
+                      ),
+                      SizedBox(width: gap),
+                      // ✅ TOMBOL QR BARU
+                      Expanded(
+                        child: buildBtn(
+                          bg: expired
+                              ? Colors.grey.shade500
+                              : Colors.teal.shade600,
+                          icon: Icons.qr_code_2,
+                          label: 'QR',
+                          onTap: () => _showQrDialog(context),
                         ),
                       ),
                       SizedBox(width: gap),

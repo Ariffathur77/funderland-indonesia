@@ -194,13 +194,32 @@ class EventManagementRepository {
     return events;
   }
 
-  Future<EventManagement> getEventById(int eventId) async {
-    final response = await _apiClient.get('/events/\$eventId');
+  Future<EventManagement> getEventById(
+    int eventId, {
+    bool useCustomerToken = false,
+  }) async {
+    final response = await _apiClient.get(
+      '/events/$eventId',
+      useCustomerToken: useCustomerToken,
+    );
     final root = _asMap(response);
     if (root == null) throw Exception('Invalid response format');
 
     final data = _asMap(root['data']);
     return EventManagement.fromJson(data ?? root);
+  }
+
+  /// Get event booking info for QR code flow
+  /// Returns event details, authentication status, and next step instruction
+  Future<Map<String, dynamic>> getEventBookingInfo(
+    int eventId, {
+    bool useCustomerToken = false,
+  }) async {
+    final response = await _apiClient.get(
+      '/events/$eventId/booking-info',
+      useCustomerToken: useCustomerToken,
+    );
+    return response as Map<String, dynamic>;
   }
 
   Future<EventManagement> createEvent(EventManagement event) async {
@@ -341,12 +360,12 @@ class EventManagementRepository {
       };
 
       print(
-        '[updateEvent] id=\$eventId bytes=\${event.bannerBytes?.length} '
+        '[updateEvent] id=$eventId bytes=\${event.bannerBytes?.length} '
         'file=\${event.bannerFileName} bannerImage=\${event.bannerImage}',
       );
 
       final response = await _apiClient.multipartPutBytes(
-        '/events/\$eventId',
+        '/events/$eventId',
         fields: fields,
         fileField: 'banner_image',
         bytes: event.bannerBytes!,
@@ -395,7 +414,7 @@ class EventManagementRepository {
       body['banner_image'] = event.bannerImage;
     }
 
-    final response = await _apiClient.put('/events/\$eventId', body: body);
+    final response = await _apiClient.put('/events/$eventId', body: body);
 
     final root = _asMap(response);
     if (root == null) throw Exception('Invalid response format');
@@ -404,8 +423,27 @@ class EventManagementRepository {
     return EventManagement.fromJson(data ?? root);
   }
 
+  // ✅ FIX
+  Future<Map<String, dynamic>> checkHolidays({
+    required String startDate,
+    required String endDate,
+    bool useCustomerToken = false, // ✅ TAMBAH parameter
+  }) async {
+    final response = await _apiClient.get(
+      '/events/check-holidays',
+      queryParameters: {'start_date': startDate, 'end_date': endDate},
+      useCustomerToken: useCustomerToken, // ✅ TAMBAH ini
+    );
+
+    final root = _asMap(response);
+    if (root == null) throw Exception('Invalid response checkHolidays');
+
+    final data = _asMap(root['data']);
+    return data ?? root;
+  }
+
   Future<void> deleteEvent(int eventId) async {
-    await _apiClient.delete('/events/\$eventId');
+    await _apiClient.delete('/events/$eventId');
   }
 }
 

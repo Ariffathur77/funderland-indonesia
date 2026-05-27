@@ -78,7 +78,7 @@ class HoverMenu extends StatelessWidget {
           _item(
             'Transaksi',
             Icons.payment,
-            sub: ['Penjualan Tiket', 'Riwayat Penjualan'],
+            sub: ['Penjualan Tiket', 'Riwayat Penjualan', 'Cek Tiket'],
           ),
           _item(
             'Laporan',
@@ -131,7 +131,7 @@ class HoverMenu extends StatelessWidget {
         _MenuDef(
           'Transaksi',
           Icons.payment,
-          sub: ['Penjualan Tiket', 'Riwayat Penjualan'],
+          sub: ['Penjualan Tiket', 'Riwayat Penjualan', 'Cek Tiket'],
         ),
 
       // Laporan
@@ -150,14 +150,6 @@ class HoverMenu extends StatelessWidget {
       // Pengguna
       if (penggunaSubmenu.isNotEmpty)
         _MenuDef('Pengguna', Icons.people, sub: penggunaSubmenu),
-
-      // Cek Tiket — Super Admin only
-      // if (isSuperAdmin)
-      //   _MenuDef(
-      //     'Cek Tiket',
-      //     Icons.qr_code_scanner_rounded,
-      //     isSuperAdminOnly: true,
-      //   ),
 
       // Device — Super Admin only
       if (isSuperAdmin)

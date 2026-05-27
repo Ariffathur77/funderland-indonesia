@@ -24,6 +24,9 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
     CustomerAuthAppStarted event,
     Emitter<CustomerAuthState> emit,
   ) async {
+    // ✅ Jangan re-check kalau sudah authenticated — cegah race condition
+    if (state is CustomerAuthAuthenticated) return;
+
     if (_justLoggedOut) {
       _justLoggedOut = false;
       emit(CustomerAuthUnauthenticated());
@@ -33,18 +36,14 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
     emit(CustomerAuthChecking(message: 'Mengecek sesi login...'));
 
     try {
-      // 1) cek token
       final token = await customerAuthRepository.getCustomerToken();
       if (token == null || token.isEmpty) {
         emit(CustomerAuthUnauthenticated());
         return;
       }
 
-      // 2) cek last login time
       final lastLogin = await SessionTime.getCustomerLastLogin();
 
-      // ✅ FIX: Jika token ada tapi lastLogin null, treat sebagai fresh session
-      // Ini menangani race condition di mana token sudah disimpan tapi lastLogin belum
       if (lastLogin == null) {
         await SessionTime.setCustomerLastLoginNow();
         final user = await customerAuthRepository.tryAutoLogin();
@@ -66,7 +65,6 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
         return;
       }
 
-      // 3) validasi token ke server
       final user = await customerAuthRepository.tryAutoLogin();
       if (user != null) {
         emit(CustomerAuthAuthenticated(user));
@@ -85,7 +83,7 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
     emit(CustomerAuthLoading());
     try {
       final User user = await customerAuthRepository.login(
-        email: event.phone, // event.phone sekarang berisi email
+        identifier: event.identifier,
         password: event.password,
       );
       _justLoggedOut = false;
@@ -192,7 +190,10 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
   ) async {
     emit(CustomerAuthLoading());
     try {
-      await customerAuthRepository.resetPasswordRequestOTP(email: event.email);
+      await customerAuthRepository.resetPasswordRequestOTP(
+        email: event.email,
+        phone: event.phone,
+      );
       emit(CustomerAuthResetPasswordSuccess());
     } catch (e) {
       emit(CustomerAuthResetPasswordFailure(e.toString()));
@@ -207,6 +208,7 @@ class CustomerAuthBloc extends Bloc<CustomerAuthEvent, CustomerAuthState> {
     try {
       await customerAuthRepository.resetPasswordVerifyOTP(
         email: event.email,
+        phone: event.phone,
         otp: event.otp,
         newPassword: event.newPassword,
       );

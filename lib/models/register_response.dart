@@ -21,15 +21,15 @@ class RegisterData {
   final int id;
   final String name;
   final String username;
-  final String email;
-  final String phone;
+  final String? email;
+  final String? phone;
 
   RegisterData({
     required this.id,
     required this.name,
     required this.username,
-    required this.email,
-    required this.phone,
+    this.email,
+    this.phone,
   });
 
   factory RegisterData.fromJson(Map<String, dynamic> json) =>

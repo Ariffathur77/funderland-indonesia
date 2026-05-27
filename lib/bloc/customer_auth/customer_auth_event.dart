@@ -11,28 +11,35 @@ class CustomerAuthAppStarted extends CustomerAuthEvent {}
 class CustomerLogoutRequested extends CustomerAuthEvent {}
 
 class CustomerAuthLoginRequested extends CustomerAuthEvent {
-  final String phone;
+  final String identifier; // email atau nomor telepon
   final String password;
+
   const CustomerAuthLoginRequested({
-    required this.phone,
+    required this.identifier,
     required this.password,
   });
+
+  @override
+  List<Object?> get props => [identifier, password];
 }
 
 class CustomerAuthRegisterRequested extends CustomerAuthEvent {
   final String name;
   final String username;
-  final String phone;
-  final String email;
+  final String? email; // opsional
+  final String? phone; // opsional
   final String password;
 
   const CustomerAuthRegisterRequested({
     required this.name,
     required this.username,
-    required this.phone,
-    required this.email,
+    this.email,
+    this.phone,
     required this.password,
   });
+
+  @override
+  List<Object?> get props => [name, username, email, phone, password];
 }
 
 class CustomerAuthChangePasswordRequested extends CustomerAuthEvent {
@@ -52,21 +59,31 @@ class CustomerAuthChangePasswordRequested extends CustomerAuthEvent {
 
 // Reset password flow: request OTP -> verify OTP + new password
 class CustomerAuthResetPasswordRequestOTP extends CustomerAuthEvent {
-  final String email;
-  const CustomerAuthResetPasswordRequestOTP({required this.email});
+  final String? email;
+  final String? phone;
+
+  const CustomerAuthResetPasswordRequestOTP({this.email, this.phone})
+      : assert(email != null || phone != null,
+            'email atau phone harus diisi');
+
   @override
-  List<Object?> get props => [email];
+  List<Object?> get props => [email, phone];
 }
 
 class CustomerAuthResetPasswordVerifyOTP extends CustomerAuthEvent {
-  final String email;
+  final String? email;
+  final String? phone;
   final String otp;
   final String newPassword;
+
   const CustomerAuthResetPasswordVerifyOTP({
-    required this.email,
+    this.email,
+    this.phone,
     required this.otp,
     required this.newPassword,
-  });
+  }) : assert(email != null || phone != null,
+            'email atau phone harus diisi');
+
   @override
-  List<Object?> get props => [email, otp, newPassword];
+  List<Object?> get props => [email, phone, otp, newPassword];
 }

@@ -1,3 +1,5 @@
+// lib/screens/customer_auth/customer_login.dart
+
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -15,7 +17,15 @@ import 'package:funderland_indonesia/widgets/loading_overlay.dart';
 
 class CustomerLoginPage extends StatefulWidget {
   final EventManagement? redirectEvent;
-  const CustomerLoginPage({super.key, this.redirectEvent});
+  final int? pendingEventId;
+  final int? redirectEventId;
+
+  const CustomerLoginPage({
+    super.key,
+    this.redirectEvent,
+    this.pendingEventId,
+    this.redirectEventId,
+  });
 
   @override
   State<CustomerLoginPage> createState() => _CustomerLoginPageState();
@@ -23,17 +33,16 @@ class CustomerLoginPage extends StatefulWidget {
 
 class _CustomerLoginPageState extends State<CustomerLoginPage> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
+  final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  final FocusNode _emailFocus = FocusNode();
+  final FocusNode _identifierFocus = FocusNode();
   final FocusNode _passwordFocus = FocusNode();
 
   bool _obscurePassword = true;
   bool _navigated = false;
   DateTime? _lastPressedAt;
 
-  // warna customer (tetap biru)
   Color get _primary => Colors.blue.shade600;
   Color get _primaryDark => Colors.blue.shade700;
 
@@ -48,11 +57,31 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _identifierController.dispose();
     _passwordController.dispose();
-    _emailFocus.dispose();
+    _identifierFocus.dispose();
     _passwordFocus.dispose();
     super.dispose();
+  }
+
+  /// Satu-satunya method navigasi setelah login berhasil.
+  /// Prioritas: redirectEventId → BookingPage, selainnya → CustomerDashboard.
+  void _onLoginSuccess() {
+    if (!mounted || _navigated) return;
+    _navigated = true;
+
+    // ✅ Selalu ke CustomerDashboard, bawa pendingEventId kalau ada
+    // PenjualanTiketContent akan auto-fetch & buka dialog booking
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CustomerDashboard(
+          initialTab: 0,
+          initialEvent: widget.redirectEvent,
+          pendingEventId: widget.redirectEventId ?? widget.pendingEventId,
+        ),
+      ),
+    );
   }
 
   void _submitLogin() {
@@ -60,26 +89,11 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     if (_formKey.currentState?.validate() ?? false) {
       context.read<CustomerAuthBloc>().add(
         CustomerAuthLoginRequested(
-          phone: _emailController.text.trim(),
+          identifier: _identifierController.text.trim(),
           password: _passwordController.text,
         ),
       );
     }
-  }
-
-  void _goDashboard() {
-    if (!mounted || _navigated) return;
-    _navigated = true;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CustomerDashboard(
-          initialTab: 0,
-          initialEvent:
-              widget.redirectEvent, // ← teruskan event dari landing page
-        ),
-      ),
-    );
   }
 
   Future<bool> _handleBack() async {
@@ -131,7 +145,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     final size = MediaQuery.of(context).size;
     final isDesktop = size.width > 900;
     final isTablet = size.width > 600 && size.width <= 900;
-
     final double sidePadding = isDesktop ? 48.0 : (isTablet ? 40.0 : 24.0);
 
     return WillPopScope(
@@ -147,7 +160,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                 behavior: SnackBarBehavior.floating,
                 backgroundColor: Colors.transparent,
                 content: AwesomeSnackbarContent(
-                  title: 'Login Customer Gagal!',
+                  title: 'Login Gagal!',
                   message: state.error,
                   contentType: ContentType.failure,
                 ),
@@ -162,13 +175,13 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                 behavior: SnackBarBehavior.floating,
                 backgroundColor: Colors.transparent,
                 content: AwesomeSnackbarContent(
-                  title: 'Login Customer Berhasil!',
+                  title: 'Login Berhasil!',
                   message: 'Selamat datang kembali!',
                   contentType: ContentType.success,
                 ),
               ),
             );
-            _goDashboard();
+            _onLoginSuccess(); // ✅ satu titik navigasi
           }
         },
         builder: (context, state) {
@@ -196,7 +209,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                 child: SafeArea(
                   child: Column(
                     children: [
-                      // ===== Custom AppBar (PILL) - SAMA KAYAK GAMBAR 1
+                      // AppBar pill
                       Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: sidePadding,
@@ -244,7 +257,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                         ),
                       ),
 
-                      // ===== Content
                       Expanded(
                         child: Center(
                           child: SingleChildScrollView(
@@ -271,29 +283,21 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     );
   }
 
-  // =========================
-  // DESKTOP LAYOUT (SAMA KAYAK GAMBAR 1)
-  // =========================
   Widget _buildDesktopLayout() {
     return Container(
       constraints: const BoxConstraints(maxWidth: 1000),
       child: Card(
-        color: Colors.blue.shade50.withOpacity(
-          0.85,
-        ), // ✅ container tengah biru soft
+        color: Colors.blue.shade50.withOpacity(0.85),
         elevation: 8,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
           side: BorderSide(
-            color: Colors.blue.shade100.withOpacity(
-              0.9,
-            ), // ✅ outline tipis biar rapi
+            color: Colors.blue.shade100.withOpacity(0.9),
             width: 1,
           ),
         ),
         child: Row(
           children: [
-            // Left side (branding)
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 48),
@@ -303,10 +307,8 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                     CachedNetworkImage(
                       imageUrl: Gambar.logo,
                       height: 80,
-                      placeholder: (context, url) =>
-                          const CircularProgressIndicator(),
-                      errorWidget: (context, url, error) =>
-                          const Icon(Icons.error),
+                      placeholder: (_, __) => const CircularProgressIndicator(),
+                      errorWidget: (_, __, ___) => const Icon(Icons.error),
                     ),
                     const SizedBox(height: 32),
                     const Text(
@@ -328,8 +330,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                 ),
               ),
             ),
-
-            // Right side - Form
             Expanded(
               child: Container(
                 padding: const EdgeInsets.all(48),
@@ -342,16 +342,11 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     );
   }
 
-  // =========================
-  // MOBILE LAYOUT (SAMA KAYAK GAMBAR 1)
-  // =========================
   Widget _buildMobileLayout() {
     return Container(
       constraints: const BoxConstraints(maxWidth: 450),
       child: Card(
-        color: Colors.blue.shade50.withOpacity(
-          0.90,
-        ), // ✅ container tengah biru soft
+        color: Colors.blue.shade50.withOpacity(0.90),
         elevation: 8,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
@@ -367,9 +362,8 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
               CachedNetworkImage(
                 imageUrl: Gambar.logo,
                 height: 80,
-                placeholder: (context, url) =>
-                    const CircularProgressIndicator(),
-                errorWidget: (context, url, error) => const Icon(Icons.error),
+                placeholder: (_, __) => const CircularProgressIndicator(),
+                errorWidget: (_, __, ___) => const Icon(Icons.error),
               ),
               const SizedBox(height: 24),
               _buildLoginForm(),
@@ -380,9 +374,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     );
   }
 
-  // =========================
-  // LOGIN FORM (warna biru)
-  // =========================
   Widget _buildLoginForm() {
     return BlocBuilder<CustomerAuthBloc, CustomerAuthState>(
       builder: (context, state) {
@@ -393,7 +384,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Animated welcome text
               AnimatedDefaultTextStyle(
                 duration: const Duration(milliseconds: 300),
                 style: TextStyle(
@@ -402,7 +392,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                   color: isLoading ? Colors.blue.shade600 : Colors.black87,
                 ),
                 child: Text(
-                  isLoading ? 'Sedang masuk...' : 'Selamat Datang Customer!',
+                  isLoading ? 'Sedang masuk...' : 'Selamat Datang!',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -424,39 +414,32 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
               ),
               const SizedBox(height: 32),
 
-              // Email field with animation
               AnimatedScale(
                 scale: isLoading ? 0.98 : 1.0,
                 duration: const Duration(milliseconds: 200),
                 child: TextFormField(
-                  controller: _emailController,
-                  focusNode: _emailFocus,
+                  controller: _identifierController,
+                  focusNode: _identifierFocus,
                   textInputAction: TextInputAction.next,
                   enabled: !isLoading,
                   decoration: _inputDecoration(
-                    labelText: 'Email',
-                    hintText: 'Masukkan email Anda',
-                    prefixIcon: Icons.email_rounded,
+                    labelText: 'Email / Nomor Telepon',
+                    hintText: 'Masukkan email atau nomor telepon',
+                    prefixIcon: Icons.person_rounded,
                   ),
                   validator: (v) {
-                    if (v?.isEmpty ?? true) return 'Email wajib diisi';
-                    final emailRegex = RegExp(
-                      r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$',
-                    );
-                    if (!emailRegex.hasMatch(v!)) {
-                      return 'Format email tidak valid';
+                    if (v == null || v.trim().isEmpty) {
+                      return 'Email atau nomor telepon wajib diisi';
                     }
                     return null;
                   },
-                  onFieldSubmitted: (_) {
-                    FocusScope.of(context).requestFocus(_passwordFocus);
-                  },
+                  onFieldSubmitted: (_) =>
+                      FocusScope.of(context).requestFocus(_passwordFocus),
                   keyboardType: TextInputType.emailAddress,
                 ),
               ),
               const SizedBox(height: 20),
 
-              // Password field with animation
               AnimatedScale(
                 scale: isLoading ? 0.98 : 1.0,
                 duration: const Duration(milliseconds: 200),
@@ -494,22 +477,19 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                 child: TextButton(
                   onPressed: isLoading
                       ? null
-                      : () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  const CustomerResetPasswordSimplePage(),
-                            ),
-                          );
-                        },
+                      : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const CustomerResetPasswordSimplePage(),
+                          ),
+                        ),
                   style: TextButton.styleFrom(foregroundColor: _primary),
                   child: const Text('Lupa Password?'),
                 ),
               ),
               const SizedBox(height: 12),
 
-              // Login button with loading animation
               AnimatedContainer(
                 duration: const Duration(milliseconds: 300),
                 height: 56,
@@ -564,7 +544,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
 
               const SizedBox(height: 24),
 
-              // Divider with fade animation
               AnimatedOpacity(
                 opacity: isLoading ? 0.5 : 1.0,
                 duration: const Duration(milliseconds: 300),
@@ -584,7 +563,6 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
               ),
               const SizedBox(height: 18),
 
-              // Register link with fade animation
               AnimatedOpacity(
                 opacity: isLoading ? 0.5 : 1.0,
                 duration: const Duration(milliseconds: 300),
@@ -592,20 +570,21 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
                   alignment: WrapAlignment.center,
                   children: [
                     Text(
-                      'Belum punya akun customer? ',
+                      'Belum punya akun? ',
                       style: TextStyle(color: Colors.grey.shade700),
                     ),
                     TextButton(
                       onPressed: isLoading
                           ? null
-                          : () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const CustomerRegisterPage(),
+                          : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => CustomerRegisterPage(
+                                  // ✅ teruskan redirectEventId ke register juga
+                                  redirectEventId: widget.redirectEventId,
                                 ),
-                              );
-                            },
+                              ),
+                            ),
                       style: TextButton.styleFrom(
                         foregroundColor: _primaryDark,
                         padding: EdgeInsets.zero,

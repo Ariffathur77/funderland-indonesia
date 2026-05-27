@@ -157,12 +157,15 @@ class CustomerAuthRepository {
   }
 
   // ===========================================================================
-  // AUTH - LOGIN WITH EMAIL
+  // AUTH - LOGIN WITH IDENTIFIER (email or phone)
   // ===========================================================================
-  Future<User> login({required String email, required String password}) async {
+  Future<User> login({
+    required String identifier,
+    required String password,
+  }) async {
     final response = await _apiClient.post(
       '/customer/auth/login',
-      body: {'email': email, 'password': password},
+      body: {'identifier': identifier, 'password': password},
       // login tidak butuh token
     );
 
@@ -217,19 +220,26 @@ class CustomerAuthRepository {
   Future<User> register({
     required String name,
     required String username,
-    required String email,
-    required String phone,
+    String? email,
+    String? phone,
     required String password,
   }) async {
+    // Build body with only non-null values
+    final body = <String, String>{
+      'name': name,
+      'username': username,
+      'password': password,
+    };
+    if (email != null && email.isNotEmpty) {
+      body['email'] = email;
+    }
+    if (phone != null && phone.isNotEmpty) {
+      body['phone'] = phone;
+    }
+
     final response = await _apiClient.post(
       '/customer/auth/register',
-      body: {
-        'name': name,
-        'username': username,
-        'email': email,
-        'phone': phone,
-        'password': password,
-      },
+      body: body,
     );
 
     final root = _asMap(response);
@@ -447,11 +457,18 @@ class CustomerAuthRepository {
   // RESET PASSWORD - REQUEST OTP (STEP 1)
   // ===========================================================================
   Future<void> resetPasswordRequestOTP({
-    required String email,
+    String? email,
+    String? phone,
   }) async {
+    // Use whichever is provided as identifier
+    final identifier = email?.isNotEmpty == true ? email : phone;
+    if (identifier == null || identifier.isEmpty) {
+      throw Exception('Email atau phone harus diisi');
+    }
+
     final response = await _apiClient.post(
       '/customer/auth/reset-password/request',
-      body: {'email': email},
+      body: {'identifier': identifier},
       useCustomerToken: false, // endpoint publik (tanpa token)
     );
 
@@ -461,9 +478,7 @@ class CustomerAuthRepository {
     }
 
     if (!_isSuccess(root)) {
-      throw Exception(
-        _extractMessage(root, fallback: 'Failed to request OTP'),
-      );
+      throw Exception(_extractMessage(root, fallback: 'Failed to request OTP'));
     }
   }
 
@@ -471,14 +486,21 @@ class CustomerAuthRepository {
   // RESET PASSWORD - VERIFY OTP & SET NEW PASSWORD (STEP 2)
   // ===========================================================================
   Future<void> resetPasswordVerifyOTP({
-    required String email,
+    String? email,
+    String? phone,
     required String otp,
     required String newPassword,
   }) async {
+    // Use whichever is provided as identifier
+    final identifier = email?.isNotEmpty == true ? email : phone;
+    if (identifier == null || identifier.isEmpty) {
+      throw Exception('Email atau phone harus diisi');
+    }
+
     final response = await _apiClient.post(
       '/customer/auth/reset-password/verify',
       body: {
-        'email': email,
+        'identifier': identifier,
         'otp': otp,
         'new_password': newPassword,
         'confirm_new_password': newPassword,
@@ -493,7 +515,10 @@ class CustomerAuthRepository {
 
     if (!_isSuccess(root)) {
       throw Exception(
-        _extractMessage(root, fallback: 'Failed to verify OTP and reset password'),
+        _extractMessage(
+          root,
+          fallback: 'Failed to verify OTP and reset password',
+        ),
       );
     }
   }

@@ -101,8 +101,8 @@ class User {
   final int id;
   final String name;
   final String username;
-  final String email;
-  final String phone;
+  final String? email;
+  final String? phone;
   final AuthRole role;
 
   @JsonKey(name: 'is_active')
@@ -132,8 +132,8 @@ class User {
     required this.id,
     required this.name,
     required this.username,
-    required this.email,
-    required this.phone,
+    this.email,
+    this.phone,
     required this.role,
     required this.isActive,
     this.shift,

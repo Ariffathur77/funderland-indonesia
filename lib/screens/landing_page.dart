@@ -103,7 +103,8 @@ class NetImageShimmer extends StatelessWidget {
 /// LANDING PAGE
 /// ============================================================
 class LandingPage extends StatefulWidget {
-  const LandingPage({super.key});
+  final int? pendingEventId;
+  const LandingPage({super.key, this.pendingEventId});
 
   @override
   State<LandingPage> createState() => _LandingPageState();
@@ -127,6 +128,19 @@ class _LandingPageState extends State<LandingPage> {
   @override
   void initState() {
     super.initState();
+
+    if (widget.pendingEventId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => CustomerLoginPage(
+              redirectEventId: widget.pendingEventId, // ✅ bukan pendingEventId:
+            ),
+          ),
+        );
+      });
+    }
 
     Future.delayed(const Duration(milliseconds: 500), () {
       if (!mounted) return;
@@ -360,9 +374,8 @@ class CustomAppBar extends StatelessWidget {
                     _navButton(
                       'Event Aktif',
                       onPressed: onEventAktifTap,
-                      isHighlight: true, // ← beri warna beda biar menonjol
+                      isHighlight: true,
                     ),
-
                     _navButton('About', onPressed: onAboutTap),
                     _navButton('Services', onPressed: onServicesTap),
                     _navButton('Portofolio', onPressed: onPortofolio),
@@ -595,7 +608,6 @@ class DrawerMenu extends StatelessWidget {
               Navigator.pop(context);
             },
           ),
-
           _buildNavItem(context, 'About', onAboutTap),
           _buildNavItem(context, 'Services', onServicesTap),
           _buildNavItem(context, 'Portofolio', onPortofolio),
@@ -900,7 +912,7 @@ class BlobClipper extends CustomClipper<Path> {
 }
 
 // ============================================================
-// EVENT AKTIF SECTION — Elegant Carousel
+// EVENT AKTIF SECTION — Elegant Carousel (Responsive Fix)
 // ============================================================
 class EventAktifSection extends StatefulWidget {
   const EventAktifSection({super.key});
@@ -913,18 +925,38 @@ class _EventAktifSectionState extends State<EventAktifSection> {
   List<EventManagement> _events = [];
   bool _isLoading = true;
 
-  late final PageController _pageController;
+  // Satu controller yang di-manage dengan benar
+  PageController? _activeController;
+  double _lastViewportFraction = 0;
+
   int _currentPage = 0;
   Timer? _autoTimer;
   static const int _kInfiniteOffset = 10000;
 
+  /// Hitung viewportFraction berdasarkan lebar layar
+  double _calcViewportFraction(double width) {
+    if (width >= 1024) return 0.27; // desktop: 3-4 kartu
+    if (width >= 600) return 0.50; // tablet: 2 kartu
+    return 0.85; // mobile: 1 kartu penuh
+  }
+
+  /// Buat atau rebuild controller jika viewportFraction berubah
+  PageController _getController(double width) {
+    final vf = _calcViewportFraction(width);
+    if (_activeController == null || _lastViewportFraction != vf) {
+      _activeController?.dispose();
+      _activeController = PageController(
+        viewportFraction: vf,
+        initialPage: _currentPage,
+      );
+      _lastViewportFraction = vf;
+    }
+    return _activeController!;
+  }
+
   @override
   void initState() {
     super.initState();
-    _pageController = PageController(
-      viewportFraction: 0.27,
-      initialPage: _kInfiniteOffset,
-    );
     _currentPage = _kInfiniteOffset;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _loadEvents();
@@ -934,7 +966,7 @@ class _EventAktifSectionState extends State<EventAktifSection> {
   @override
   void dispose() {
     _autoTimer?.cancel();
-    _pageController.dispose();
+    _activeController?.dispose();
     super.dispose();
   }
 
@@ -942,11 +974,7 @@ class _EventAktifSectionState extends State<EventAktifSection> {
     final repo = context.read<EventManagementRepository>();
 
     try {
-      final result = await repo.getEvents(
-        page: 1,
-        perPage: 50,
-        noAuth: true, // ✅ ini yang hilang
-      );
+      final result = await repo.getEvents(page: 1, perPage: 50, noAuth: true);
 
       if (!mounted) return;
 
@@ -991,8 +1019,8 @@ class _EventAktifSectionState extends State<EventAktifSection> {
     _autoTimer?.cancel();
     _autoTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted || _events.isEmpty) return;
-      _pageController.nextPage(
-        // ← nextPage() langsung, tidak perlu hitung manual
+      // Pakai _activeController yang selalu up-to-date
+      _activeController?.nextPage(
         duration: const Duration(milliseconds: 700),
         curve: Curves.easeInOutCubic,
       );
@@ -1001,7 +1029,6 @@ class _EventAktifSectionState extends State<EventAktifSection> {
 
   void _pauseAndResume() {
     _autoTimer?.cancel();
-    // Resume setelah user selesai swipe
     Future.delayed(const Duration(seconds: 5), () {
       if (mounted && _events.length > 1) _startAutoPlay();
     });
@@ -1075,7 +1102,7 @@ class _EventAktifSectionState extends State<EventAktifSection> {
 
           // ── Carousel / Loading / Empty
           if (_isLoading)
-            _buildShimmer(sizes)
+            _buildShimmer()
           else if (_events.isEmpty)
             Padding(
               padding: const EdgeInsets.all(24),
@@ -1088,35 +1115,45 @@ class _EventAktifSectionState extends State<EventAktifSection> {
               ),
             )
           else ...[
-            SizedBox(
-              height: 280,
-              child: PageView.builder(
-                controller: _pageController,
-                itemCount: null, // ← null = infinite!
-                onPageChanged: (i) {
-                  setState(() => _currentPage = i);
-                },
-                itemBuilder: (ctx, i) {
-                  final event = _events[i % _events.length]; // ← modulo = loop
-                  final isActive = i == _currentPage;
-                  return GestureDetector(
-                    onTapDown: (_) => _pauseAndResume(),
-                    onTap: () => _onEventTap(event),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 400),
-                      curve: Curves.easeOutCubic,
-                      margin: EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: isActive ? 0 : 16,
-                      ),
-                      child: _EventCarouselCard(
-                        event: event,
-                        isActive: isActive,
-                      ),
-                    ),
-                  );
-                },
-              ),
+            LayoutBuilder(
+              builder: (ctx, constraints) {
+                final w = constraints.maxWidth;
+                final isMobile = w < 600;
+                final cardH = isMobile ? 320.0 : 280.0;
+                final hMargin = isMobile ? 8.0 : 18.0;
+
+                // Dapatkan controller yang sesuai dengan lebar saat ini
+                final controller = _getController(w);
+
+                return SizedBox(
+                  height: cardH,
+                  child: PageView.builder(
+                    controller: controller,
+                    itemCount: null, // infinite scroll
+                    onPageChanged: (i) => setState(() => _currentPage = i),
+                    itemBuilder: (ctx, i) {
+                      final event = _events[i % _events.length];
+                      final isActive = i == _currentPage;
+                      return GestureDetector(
+                        onTapDown: (_) => _pauseAndResume(),
+                        onTap: () => _onEventTap(event),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 400),
+                          curve: Curves.easeOutCubic,
+                          margin: EdgeInsets.symmetric(
+                            horizontal: hMargin,
+                            vertical: isActive ? 0 : 16,
+                          ),
+                          child: _EventCarouselCard(
+                            event: event,
+                            isActive: isActive,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
             ),
 
             SizedBox(height: sizes.gapMd),
@@ -1125,7 +1162,7 @@ class _EventAktifSectionState extends State<EventAktifSection> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(_events.length, (i) {
-                final active = i == (_currentPage % _events.length); // ← modulo
+                final active = i == (_currentPage % _events.length);
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 350),
                   curve: Curves.easeOutCubic,
@@ -1147,26 +1184,37 @@ class _EventAktifSectionState extends State<EventAktifSection> {
     );
   }
 
-  Widget _buildShimmer(AppSizes sizes) {
-    return SizedBox(
-      height: 200,
-      child: PageView.builder(
-        itemCount: 3,
-        controller: PageController(viewportFraction: 0.27),
-        itemBuilder: (_, i) => Container(
-          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
-          child: Shimmer.fromColors(
-            baseColor: ShimmerWidgets.baseColor,
-            highlightColor: ShimmerWidgets.highlightColor,
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
+  Widget _buildShimmer() {
+    return LayoutBuilder(
+      builder: (ctx, constraints) {
+        final w = constraints.maxWidth;
+        final isMobile = w < 600;
+        return SizedBox(
+          height: isMobile ? 320 : 200,
+          child: PageView.builder(
+            itemCount: 3,
+            controller: PageController(
+              viewportFraction: _calcViewportFraction(w),
+            ),
+            itemBuilder: (_, i) => Container(
+              margin: EdgeInsets.symmetric(
+                horizontal: isMobile ? 8 : 10,
+                vertical: 24,
+              ),
+              child: Shimmer.fromColors(
+                baseColor: ShimmerWidgets.baseColor,
+                highlightColor: ShimmerWidgets.highlightColor,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

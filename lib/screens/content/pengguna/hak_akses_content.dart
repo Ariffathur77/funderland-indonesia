@@ -109,7 +109,7 @@ class _HakAksesContentState extends State<HakAksesContent> {
     return users.where((user) {
       final name = user.name.toLowerCase();
       final username = user.username.toLowerCase();
-      final email = user.email.toLowerCase();
+      final email = user.email?.toLowerCase() ?? "";
       final role = user.role.name.toLowerCase();
 
       return name.contains(q) ||
@@ -442,7 +442,7 @@ class _UserCard extends StatelessWidget {
                           ),
                           _InfoChip(
                             icon: Icons.mail_rounded,
-                            text: user.email,
+                            text: user.email ?? '',
                             isCompact: isCompact,
                           ),
                           _RolePill(text: roleName, isCompact: isCompact),

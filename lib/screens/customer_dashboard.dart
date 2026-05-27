@@ -11,7 +11,13 @@ import 'package:funderland_indonesia/screens/landing_page.dart';
 class CustomerDashboard extends StatefulWidget {
   final int initialTab;
   final EventManagement? initialEvent;
-  const CustomerDashboard({super.key, this.initialTab = 0, this.initialEvent});
+  final int? pendingEventId; // ✅ TAMBAH
+  const CustomerDashboard({
+    super.key,
+    this.initialTab = 0,
+    this.initialEvent,
+    this.pendingEventId,
+  });
 
   @override
   State<CustomerDashboard> createState() => _CustomerDashboardState();
@@ -28,7 +34,10 @@ class _CustomerDashboardState extends State<CustomerDashboard> {
   }
 
   List<Widget> _tabs() => [
-    PenjualanTiketContent(initialEvent: widget.initialEvent), // ← pass event
+    PenjualanTiketContent(
+      initialEvent: widget.initialEvent,
+      pendingEventId: widget.pendingEventId, // ✅ TAMBAH
+    ),
     const CustomerRiwayatPenjualanContent(),
     const CustomerAccountPage(),
   ];
@@ -211,7 +220,7 @@ class CustomerAccountPage extends StatelessWidget {
                                   style: TextStyle(color: Colors.grey.shade600),
                                 ),
                                 Text(
-                                  user.email,
+                                  user.email ?? '',
                                   style: TextStyle(color: Colors.grey.shade600),
                                 ),
                               ],
@@ -232,7 +241,7 @@ class CustomerAccountPage extends StatelessWidget {
                     _buildInfoCard(
                       icon: Icons.phone,
                       title: 'Nomor Telepon',
-                      value: user.phone,
+                      value: user.phone ?? '',
                     ),
                     _buildInfoCard(
                       icon: Icons.badge,

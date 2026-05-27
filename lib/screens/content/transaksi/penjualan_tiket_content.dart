@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
@@ -88,7 +89,12 @@ bool _canUseCash(AuthState authState) {
 
 class PenjualanTiketContent extends StatefulWidget {
   final EventManagement? initialEvent;
-  const PenjualanTiketContent({super.key, this.initialEvent});
+  final int? pendingEventId;
+  const PenjualanTiketContent({
+    super.key,
+    this.initialEvent,
+    this.pendingEventId,
+  });
 
   @override
   State<PenjualanTiketContent> createState() => _PenjualanTiketContentState();
@@ -99,6 +105,9 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
   List<EventManagement> _activeEvents = [];
   bool _isLoading = true;
   String? _error;
+
+  DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
+  Set<String> _holidayDates = {};
 
   late final AnimationController _fadeController;
   late final Animation<double> _fadeAnimation;
@@ -113,6 +122,13 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
   void initState() {
     super.initState();
 
+    // ✅ pendingEventId handler
+    if (widget.pendingEventId != null && widget.initialEvent == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _fetchAndOpenEvent(widget.pendingEventId!);
+      });
+    }
+
     _fadeController = AnimationController(
       duration: const Duration(milliseconds: 650),
       vsync: this,
@@ -126,6 +142,17 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     _loadActiveEvents();
   }
 
+  Future<void> _fetchAndOpenEvent(int eventId) async {
+    try {
+      final repo = context.read<EventManagementRepository>();
+      final event = await repo.getEventById(eventId, useCustomerToken: true);
+      if (!mounted) return;
+      await _openBookingFormForEvent(context, event); // ✅ tambah await
+    } catch (e) {
+      debugPrint('[PenjualanTiket] Failed to fetch event $eventId: $e');
+    }
+  }
+
   @override
   void dispose() {
     _fadeController.dispose();
@@ -134,7 +161,30 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     super.dispose();
   }
 
-  void _openBookingFormForEvent(BuildContext context, EventManagement event) {
+  Future<void> _openBookingFormForEvent(
+    BuildContext context,
+    EventManagement event,
+  ) async {
+    // ✅ Cek holiday untuk tanggal hari ini sebelum buka form
+    final dateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
+    try {
+      final repo = context.read<EventManagementRepository>();
+      final result = await repo.checkHolidays(
+        startDate: dateStr,
+        endDate: dateStr,
+      );
+      final premiumDates = List<String>.from(result['all_premium_dates'] ?? []);
+      if (premiumDates.contains(dateStr)) {
+        _holidayDates.add(dateStr);
+      } else {
+        _holidayDates.remove(dateStr);
+      }
+    } catch (e) {
+      debugPrint('checkHoliday error: $e');
+    }
+
+    if (!context.mounted) return;
+
     showDialog(
       context: context,
       useRootNavigator: true,
@@ -144,7 +194,9 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
             BookingBloc(bookingRepository: context.read<BookingRepository>()),
         child: BookingForm(
           event: event,
-          paymentMethod: 'MIDTRANS', // customer selalu non-cash
+          paymentMethod: 'MIDTRANS',
+          initialDate: _selectedDate, // ✅ sekarang valid
+          holidayDates: _holidayDates, // ✅ sekarang valid + sudah dicek
         ),
       ),
     );
@@ -248,12 +300,11 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
     try {
       final repo = context.read<EventManagementRepository>();
 
-      // ✅ Kasir: filter by current_location_id dari user
-      // ✅ Super Admin: semua event (locationId = null)
       int? locationId;
       final authState = context.read<AuthBloc>().state;
+      final isStaffLoggedIn = authState is AuthAuthenticated; // ✅
 
-      if (authState is AuthAuthenticated) {
+      if (isStaffLoggedIn) {
         print("[PenjualanTiket] user role: ${authState.user.role.name}");
         print(
           "[PenjualanTiket] accessibleLocations: ${authState.user.accessibleLocations}",
@@ -264,7 +315,6 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
         print("[PenjualanTiket] locationIds: ${authState.user.locationIds}");
 
         if (_isKasir(authState)) {
-          // Kasir: gunakan current_location_id
           locationId = authState.user.currentLocationId;
           print(
             "[PenjualanTiket] Kasir - using currentLocationId: $locationId",
@@ -275,17 +325,16 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
       } else {
         print("[PenjualanTiket] Not authenticated or unknown state");
       }
-      // Super Admin dan other roles: locationId tetap null (semua event)
 
       final res = await repo.getEvents(
         page: 1,
         perPage: 100,
         locationId: locationId,
+        useCustomerToken: !isStaffLoggedIn, // ✅ staff=false, customer=true
       );
 
       final now = DateTime.now();
 
-      // ✅ Debug: print first event data to see what's returned
       if (res['events'] is List && (res['events'] as List).isNotEmpty) {
         final firstEvent = (res['events'] as List).first;
         print("[PenjualanTiket] Event name: ${firstEvent.name}");
@@ -303,17 +352,14 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
 
       final events = (res['events'] as List<EventManagement>)
           .map(_fixEventBanner)
-          // ✅ buang yang sudah berakhir
           .where((e) => !_isEnded(e, now))
           .toList();
 
-      // Optional: rapihin urutan -> upcoming dulu, lalu ongoing
       events.sort((a, b) {
         final aUpcoming = _isUpcoming(a, now);
         final bUpcoming = _isUpcoming(b, now);
         if (aUpcoming != bUpcoming) return aUpcoming ? -1 : 1;
 
-        // kalau mau sort by startDate terdekat
         final as = a.startDate.toLocal();
         final bs = b.startDate.toLocal();
         return as.compareTo(bs);
@@ -329,26 +375,24 @@ class _PenjualanTiketContentState extends State<PenjualanTiketContent>
       _fadeController
         ..reset()
         ..forward();
+
       if (widget.initialEvent != null && !_initialEventHandled) {
         _initialEventHandled = true;
 
-        // Cari event yang cocok di list (pakai id)
         final target = _activeEvents.firstWhere(
           (e) => e.id == widget.initialEvent!.id,
-          orElse: () =>
-              widget.initialEvent!, // fallback pakai event dari landing page
+          orElse: () => widget.initialEvent!,
         );
 
-        // Tunggu sebentar biar UI selesai render
         await Future.delayed(const Duration(milliseconds: 400));
         if (!mounted) return;
 
-        // Langsung buka booking form
         _openBookingFormForEvent(context, target);
       }
-    } catch (e) {
+    } catch (e, st) {
+      print('[PenjualanTiket] ERROR: $e');
+      print('[PenjualanTiket] STACK: $st');
       if (!mounted) return;
-
       setState(() {
         _error = e.toString();
         _isLoading = false;
@@ -804,15 +848,61 @@ class _EventSaleCard extends StatefulWidget {
 }
 
 class _EventSaleCardState extends State<_EventSaleCard> {
-  DateTime _selectedDate = DateTime.now();
+  DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
+  Set<String> _holidayDates = {};
+
+  @override
+  void initState() {
+    super.initState();
+
+    // ✅ Cek hari ini langsung
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkHoliday(_selectedDate);
+    });
+  }
 
   bool _isUpcoming(EventManagement e) {
     final now = DateTime.now();
     return e.startDate.toLocal().isAfter(now); // ganti field kalau beda
   }
 
-  bool _isWeekend(DateTime date) {
-    return date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+  bool _isPremiumDay(DateTime date) {
+    final isWeekend =
+        date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+    final dateStr = DateFormat('yyyy-MM-dd').format(date);
+    final isHoliday = _holidayDates.contains(dateStr);
+    return isWeekend || isHoliday;
+  }
+
+  Future<void> _checkHoliday(DateTime date) async {
+    final dateStr = DateFormat('yyyy-MM-dd').format(date);
+    try {
+      final repo = context.read<EventManagementRepository>();
+
+      // ✅ Deteksi apakah user adalah customer atau staff
+      final authState = context.read<AuthBloc>().state;
+      final isStaff = authState is AuthAuthenticated;
+
+      final result = await repo.checkHolidays(
+        startDate: dateStr,
+        endDate: dateStr,
+        useCustomerToken: !isStaff, // ✅ customer pakai customer token
+      );
+
+      if (!mounted) return;
+      setState(() {
+        final premiumDates = List<String>.from(
+          result['all_premium_dates'] ?? [],
+        );
+        if (premiumDates.contains(dateStr)) {
+          _holidayDates.add(dateStr);
+        } else {
+          _holidayDates.remove(dateStr);
+        }
+      });
+    } catch (e) {
+      debugPrint('checkHoliday error: $e');
+    }
   }
 
   Future<void> _selectDate(BuildContext context) async {
@@ -847,10 +937,14 @@ class _EventSaleCardState extends State<_EventSaleCard> {
       },
     );
 
-    if (picked != null && picked != _selectedDate) {
+    if (picked != null) {
+      final normalized = DateTime(picked.year, picked.month, picked.day);
       setState(() {
-        _selectedDate = picked;
+        _selectedDate = normalized;
       });
+
+      // ✅ Cek apakah hari libur nasional
+      await _checkHoliday(normalized);
     }
   }
 
@@ -864,7 +958,7 @@ class _EventSaleCardState extends State<_EventSaleCard> {
 
   /// ✅ Get base price (saleEvents → fallback fields)
   int _regularBasePrice(EventManagement e, DateTime date) {
-    final isWeekend = _isWeekend(date);
+    final isWeekend = _isPremiumDay(date);
     final dayType = isWeekend ? 'weekend' : 'weekday';
 
     // 1) saleEvents
@@ -894,7 +988,7 @@ class _EventSaleCardState extends State<_EventSaleCard> {
       final pNormal = e.promoPrice ?? 0;
       final pWeekend = e.promoWeekendPrice ?? 0;
       // ✅ Promo adalah HARGA JADI (override), bukan potongan
-      final promoFinal = _isWeekend(date)
+      final promoFinal = _isPremiumDay(date)
           ? (pWeekend > 0 ? pWeekend : pNormal)
           : pNormal;
 
@@ -972,7 +1066,12 @@ class _EventSaleCardState extends State<_EventSaleCard> {
       builder: (_) => BlocProvider(
         create: (context) =>
             BookingBloc(bookingRepository: context.read<BookingRepository>()),
-        child: BookingForm(event: widget.event, paymentMethod: method),
+        child: BookingForm(
+          event: widget.event,
+          paymentMethod: method,
+          initialDate: _selectedDate, // ✅ TAMBAH INI
+          holidayDates: _holidayDates, // ✅ TAMBAH INI
+        ),
       ),
     );
   }
@@ -984,7 +1083,7 @@ class _EventSaleCardState extends State<_EventSaleCard> {
     final device = ResponsiveHelper.deviceSize(context);
 
     // Determine day type label
-    final isWeekendSelected = _isWeekend(_selectedDate);
+    final isWeekendSelected = _isPremiumDay(_selectedDate);
     final dayTypeLabel = isWeekendSelected ? 'Weekend' : 'Weekday';
     final dayTypeColor = isWeekendSelected ? Colors.redAccent : Colors.blue;
 

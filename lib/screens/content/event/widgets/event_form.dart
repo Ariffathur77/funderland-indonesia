@@ -1,13 +1,3 @@
-// lib/screens/content/event/widgets/event_form.dart
-// FULL CODE — EventForm + EventFormResult + ThousandsSeparatorInputFormatter
-// ✅ FIX ENTER (Flutter Web/Desktop):
-// - Enter: pindah fokus ke field berikutnya, kalau field terakhir => submit
-// - Ctrl+Enter: submit (dari mana pun, termasuk multiline)
-// - Deskripsi (multiline): Enter = newline (TIDAK next/submit)
-// ✅ [NEW] Paketan: bundling tiket + add-ons dengan diskon % atau harga manual
-
-import 'dart:typed_data';
-
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart'
     show kIsWeb, debugPrint, debugPrintStack;
@@ -25,8 +15,10 @@ import 'package:funderland_indonesia/models/event_category.dart';
 import 'package:funderland_indonesia/models/event_location.dart';
 import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/models/event_package.dart';
+import 'package:funderland_indonesia/models/event_price_schedule.dart';
 import 'package:funderland_indonesia/repositories/event_addon_repository.dart';
 import 'package:funderland_indonesia/repositories/event_package_repository.dart';
+import 'package:funderland_indonesia/repositories/event_price_schedule_repository.dart';
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -36,12 +28,54 @@ class EventFormResult {
   final EventManagement event;
   final List<EventAddOn> addOns;
   final List<EventPackage> packages;
+  final List<EventPriceSchedule> priceSchedules;
 
   EventFormResult({
     required this.event,
     required this.addOns,
     required this.packages,
+    required this.priceSchedules,
   });
+}
+
+class HolidayCheckResult {
+  final bool hasWeekend;
+  final bool hasHoliday;
+  final bool isPremium; // weekend ATAU hari libur
+  final List<String> weekendDays;
+  final List<Map<String, String>> holidayDays; // [{date, name}]
+  final List<String> allPremiumDates;
+
+  const HolidayCheckResult({
+    required this.hasWeekend,
+    required this.hasHoliday,
+    required this.isPremium,
+    required this.weekendDays,
+    required this.holidayDays,
+    required this.allPremiumDates,
+  });
+
+  factory HolidayCheckResult.empty() => const HolidayCheckResult(
+    hasWeekend: false,
+    hasHoliday: false,
+    isPremium: false,
+    weekendDays: [],
+    holidayDays: [],
+    allPremiumDates: [],
+  );
+
+  factory HolidayCheckResult.fromJson(Map<String, dynamic> json) {
+    return HolidayCheckResult(
+      hasWeekend: json['has_weekend'] as bool? ?? false,
+      hasHoliday: json['has_holiday'] as bool? ?? false,
+      isPremium: json['is_premium'] as bool? ?? false,
+      weekendDays: List<String>.from(json['weekend_days'] ?? []),
+      holidayDays: (json['holiday_days'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, String>.from(e as Map))
+          .toList(),
+      allPremiumDates: List<String>.from(json['all_premium_dates'] ?? []),
+    );
+  }
 }
 
 class EventForm extends StatefulWidget {
@@ -112,8 +146,16 @@ class _EventFormState extends State<EventForm> {
   List<EventPackage> _packages = [];
   List<EventPackage> _draftPackages = [];
 
+  // ✅ [NEW] Price Schedules
+  late final EventPriceScheduleRepository _scheduleRepo;
+  bool _loadingSchedules = false;
+  List<EventPriceSchedule> _schedules = [];
+  List<EventPriceSchedule> _draftSchedules = [];
+
   bool get _isEditMode => widget.event != null;
   bool _priceTouched = false;
+  HolidayCheckResult? _holidayResult;
+  bool _checkingHolidays = false;
 
   List<FocusNode> get _focusOrder {
     if (_promoEnabled) {
@@ -226,10 +268,12 @@ class _EventFormState extends State<EventForm> {
     final api = context.read<ApiClient>();
     _addOnRepo = EventAddOnRepository(api);
     _packageRepo = EventPackageRepository(api);
+    _scheduleRepo = EventPriceScheduleRepository(api);
 
     if (_isEditMode && (event?.id ?? 0) > 0) {
       _loadAddOns();
       _loadPackages();
+      _loadSchedules();
     }
   }
 
@@ -334,6 +378,27 @@ class _EventFormState extends State<EventForm> {
     }
   }
 
+  Future<void> _loadSchedules() async {
+    final eventId = widget.event?.id ?? 0;
+    if (eventId <= 0) return;
+    setState(() {
+      _loadingSchedules = true;
+      _schedules = [];
+    });
+    try {
+      final list = await _scheduleRepo.list(eventId);
+      if (!mounted) return;
+      setState(() => _schedules = list);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal load jadwal harga: $e')));
+    } finally {
+      if (mounted) setState(() => _loadingSchedules = false);
+    }
+  }
+
   // =========================
   // Pickers
   // =========================
@@ -418,8 +483,11 @@ class _EventFormState extends State<EventForm> {
           _startDate = picked;
         }
       }
+      // reset hasil lama supaya info text tidak stale
+      _holidayResult = null;
     });
-    _updatePricesBasedOnDates();
+    // panggil cek hari libur ke backend
+    await _fetchAndUpdatePrices();
   }
 
   Future<void> _pickPromoDateTime({required bool isStart}) async {
@@ -459,21 +527,71 @@ class _EventFormState extends State<EventForm> {
     });
   }
 
-  void _updatePricesBasedOnDates() {
+  /// Panggil endpoint backend, lalu update harga otomatis.
+  Future<void> _fetchAndUpdatePrices() async {
     if (_startDate == null || _endDate == null) return;
-    if (_isEditMode) return;
-    if (_priceTouched) return;
-    bool hasWeekendDays = false;
-    DateTime current = _startDate!;
-    while (current.isBefore(_endDate!.add(const Duration(days: 1)))) {
-      if (current.weekday == DateTime.saturday ||
-          current.weekday == DateTime.sunday) {
-        hasWeekendDays = true;
+    if (_isEditMode) return; // edit mode: jangan override harga yg sudah ada
+    if (_priceTouched) return; // user sudah isi manual: jangan override
+
+    setState(() => _checkingHolidays = true);
+    try {
+      final api = context.read<ApiClient>();
+      final startStr = DateFormat('yyyy-MM-dd').format(_startDate!);
+      final endStr = DateFormat('yyyy-MM-dd').format(_endDate!);
+
+      // Sesuaikan path dengan base URL ApiClient-mu
+      final response = await api.get(
+        '/api/v1/events/check-holidays',
+        queryParameters: {'start_date': startStr, 'end_date': endStr},
+      );
+
+      // response.data adalah Map dari success_response backend
+      final data = response['data'] as Map<String, dynamic>? ?? {};
+      final result = HolidayCheckResult.fromJson(data);
+
+      if (!mounted) return;
+      setState(() => _holidayResult = result);
+      _applyAutoPrices(result);
+    } catch (e) {
+      // fallback ke logika lokal (offline-safe)
+      debugPrint('⚠️ Gagal cek hari libur dari server: $e');
+      if (!mounted) return;
+      _applyAutoPricesLocal();
+    } finally {
+      if (mounted) setState(() => _checkingHolidays = false);
+    }
+  }
+
+  /// Terapkan harga berdasarkan hasil dari backend.
+  void _applyAutoPrices(HolidayCheckResult result) {
+    if (result.isPremium) {
+      // Ada weekend DAN/ATAU hari libur → pakai tarif premium/weekend
+      _ticketPriceController.text = '500.000';
+      _weekendPriceController.text = '500.000';
+      _companionPriceController.text = '250.000';
+      _companionWeekendPriceController.text = '250.000';
+    } else {
+      // Murni hari kerja biasa
+      _ticketPriceController.text = '300.000';
+      _weekendPriceController.text = '500.000';
+      _companionPriceController.text = '150.000';
+      _companionWeekendPriceController.text = '250.000';
+    }
+  }
+
+  /// Fallback offline: cek weekend saja (tanpa hari libur).
+  void _applyAutoPricesLocal() {
+    if (_startDate == null || _endDate == null) return;
+    bool hasWeekend = false;
+    DateTime cur = _startDate!;
+    while (cur.isBefore(_endDate!.add(const Duration(days: 1)))) {
+      if (cur.weekday == DateTime.saturday || cur.weekday == DateTime.sunday) {
+        hasWeekend = true;
         break;
       }
-      current = current.add(const Duration(days: 1));
+      cur = cur.add(const Duration(days: 1));
     }
-    if (hasWeekendDays) {
+    if (hasWeekend) {
       _ticketPriceController.text = '500.000';
       _weekendPriceController.text = '500.000';
       _companionPriceController.text = '250.000';
@@ -488,19 +606,39 @@ class _EventFormState extends State<EventForm> {
 
   String _getPriceInfoText() {
     if (_startDate == null || _endDate == null) return '';
-    bool hasWeekendDays = false;
-    DateTime current = _startDate!;
-    while (current.isBefore(_endDate!.add(const Duration(days: 1)))) {
-      if (current.weekday == DateTime.saturday ||
-          current.weekday == DateTime.sunday) {
-        hasWeekendDays = true;
-        break;
+    if (_checkingHolidays) return 'Memeriksa hari libur…';
+
+    final result = _holidayResult;
+    if (result == null) {
+      // belum ada hasil server → fallback lokal
+      bool hasWeekend = false;
+      DateTime cur = _startDate!;
+      while (cur.isBefore(_endDate!.add(const Duration(days: 1)))) {
+        if (cur.weekday == DateTime.saturday ||
+            cur.weekday == DateTime.sunday) {
+          hasWeekend = true;
+          break;
+        }
+        cur = cur.add(const Duration(days: 1));
       }
-      current = current.add(const Duration(days: 1));
+      return hasWeekend
+          ? 'Event mencakup hari weekend. Harga disesuaikan ke tarif weekend.'
+          : 'Event hanya di hari kerja. Harga menggunakan tarif weekday.';
     }
-    return hasWeekendDays
-        ? 'Event ini mencakup hari weekend (Sabtu/Minggu). Harga otomatis disesuaikan ke tarif weekend.'
-        : 'Event ini hanya di hari kerja (Senin-Jumat). Harga menggunakan tarif weekday.';
+
+    if (!result.isPremium) {
+      return 'Event hanya di hari kerja biasa. Harga menggunakan tarif weekday.';
+    }
+
+    final parts = <String>[];
+    if (result.hasWeekend) {
+      parts.add('${result.weekendDays.length} hari weekend (Sabtu/Minggu)');
+    }
+    if (result.hasHoliday) {
+      final names = result.holidayDays.map((h) => h['name'] ?? '').join(', ');
+      parts.add('hari libur nasional: $names');
+    }
+    return 'Event mencakup ${parts.join(' dan ')}. Harga disesuaikan ke tarif premium/weekend.';
   }
 
   // =========================
@@ -633,6 +771,7 @@ class _EventFormState extends State<EventForm> {
         event: eventToSubmit,
         addOns: _isEditMode ? _addOns : _draftAddOns,
         packages: _isEditMode ? _packages : _draftPackages,
+        priceSchedules: _isEditMode ? _schedules : _draftSchedules,
       );
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -943,34 +1082,134 @@ class _EventFormState extends State<EventForm> {
                       ),
 
                       if (_startDate != null && _endDate != null)
-                        Container(
-                          padding: EdgeInsets.all(sizes.cardPadding),
-                          margin: EdgeInsets.symmetric(vertical: sizes.gapSm),
-                          decoration: BoxDecoration(
-                            color: Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Colors.blue.shade200),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.info_outline,
-                                color: Colors.blue.shade600,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _getPriceInfoText(),
-                                  style: TextStyle(
-                                    color: Colors.blue.shade800,
-                                    fontSize: sizes.caption,
-                                    fontWeight: FontWeight.w500,
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 300),
+                          child: _checkingHolidays
+                              ? Padding(
+                                  key: const ValueKey('loading'),
+                                  padding: EdgeInsets.symmetric(
+                                    vertical: sizes.gapSm,
+                                  ),
+                                  child: const Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                      SizedBox(width: 10),
+                                      Text('Memeriksa hari libur nasional…'),
+                                    ],
+                                  ),
+                                )
+                              : Container(
+                                  key: ValueKey(
+                                    _holidayResult?.isPremium ?? false,
+                                  ),
+                                  padding: EdgeInsets.all(sizes.cardPadding),
+                                  margin: EdgeInsets.symmetric(
+                                    vertical: sizes.gapSm,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (_holidayResult?.isPremium ?? false)
+                                        ? Colors.orange.shade50
+                                        : Colors.blue.shade50,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color:
+                                          (_holidayResult?.isPremium ?? false)
+                                          ? Colors.orange.shade300
+                                          : Colors.blue.shade200,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            (_holidayResult?.isPremium ?? false)
+                                                ? Icons.event_busy
+                                                : Icons.info_outline,
+                                            color:
+                                                (_holidayResult?.isPremium ??
+                                                    false)
+                                                ? Colors.orange.shade700
+                                                : Colors.blue.shade600,
+                                            size: 20,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              _getPriceInfoText(),
+                                              style: TextStyle(
+                                                color:
+                                                    (_holidayResult
+                                                            ?.isPremium ??
+                                                        false)
+                                                    ? Colors.orange.shade900
+                                                    : Colors.blue.shade800,
+                                                fontSize: sizes.caption,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      // Detail hari libur (jika ada)
+                                      if (_holidayResult != null &&
+                                          _holidayResult!
+                                              .holidayDays
+                                              .isNotEmpty) ...[
+                                        const SizedBox(height: 8),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          children: _holidayResult!.holidayDays
+                                              .map((h) {
+                                                final dateStr = h['date'] ?? '';
+                                                final name = h['name'] ?? '';
+                                                // format tanggal: parse lalu tampilkan
+                                                String label = dateStr;
+                                                try {
+                                                  final d = DateTime.parse(
+                                                    dateStr,
+                                                  );
+                                                  label = DateFormat(
+                                                    'd MMM',
+                                                    'id_ID',
+                                                  ).format(d);
+                                                } catch (_) {}
+                                                return Chip(
+                                                  avatar: const Icon(
+                                                    Icons.celebration,
+                                                    size: 14,
+                                                    color: Colors.white,
+                                                  ),
+                                                  label: Text(
+                                                    '$label – $name',
+                                                    style: const TextStyle(
+                                                      fontSize: 11,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                  backgroundColor:
+                                                      Colors.orange.shade600,
+                                                  padding: EdgeInsets.zero,
+                                                  materialTapTargetSize:
+                                                      MaterialTapTargetSize
+                                                          .shrinkWrap,
+                                                );
+                                              })
+                                              .toList(),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
                         ),
 
                       SizedBox(height: sizes.gapSm),
@@ -1005,6 +1244,10 @@ class _EventFormState extends State<EventForm> {
 
                       // ✅ [NEW] Paketan section
                       _buildPackagesSection(sizes),
+                      SizedBox(height: sizes.gapMd),
+
+                      // ✅ [NEW] Price Schedules section
+                      _buildPriceScheduleSection(sizes),
                       SizedBox(height: sizes.gapMd),
 
                       // Banner preview
@@ -2139,6 +2382,697 @@ class _EventFormState extends State<EventForm> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('❌ Gagal update status paket: $e')),
+      );
+    }
+  }
+
+  // ============================
+  // ✅ [NEW] PRICE SCHEDULES
+  // ============================
+  Widget _buildPriceScheduleSection(AppSizes sizes) {
+    final canManageOnline = _isEditMode && (widget.event?.id ?? 0) > 0;
+    final list = canManageOnline ? _schedules : _draftSchedules;
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(sizes.cardPadding),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.orange.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Jadwal Harga Spesial',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: sizes.body,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Override harga tiket & pendamping untuk tanggal tertentu '
+                      '(misal: libur nasional, acara khusus).',
+                      style: TextStyle(
+                        fontSize: sizes.caption,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    _openScheduleDialog(canManageOnline: canManageOnline),
+                icon: const Icon(Icons.add),
+                label: const Text('Tambah'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.orange.shade700,
+                  side: BorderSide(color: Colors.orange.shade300),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (canManageOnline && _loadingSchedules)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (list.isNotEmpty)
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: list.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (context, i) {
+                final s = list[i];
+                return _buildScheduleTile(
+                  sizes: sizes,
+                  schedule: s,
+                  canManageOnline: canManageOnline,
+                );
+              },
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                canManageOnline
+                    ? 'Belum ada jadwal harga spesial untuk event ini.'
+                    : 'Jadwal harga akan tersimpan setelah event disimpan.',
+                style: TextStyle(fontSize: sizes.caption),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScheduleTile({
+    required AppSizes sizes,
+    required EventPriceSchedule schedule,
+    required bool canManageOnline,
+  }) {
+    final fmt = NumberFormat.decimalPattern('id_ID');
+    final dateRange =
+        '${DateFormat('d MMM', 'id_ID').format(schedule.startDate)}'
+        ' – ${DateFormat('d MMM yyyy', 'id_ID').format(schedule.endDate)}';
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openScheduleDialog(
+          editing: schedule,
+          canManageOnline: canManageOnline,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              if (canManageOnline) ...[
+                Switch(
+                  value: schedule.isActive,
+                  onChanged: (v) => _toggleScheduleActive(schedule, v),
+                  activeColor: Colors.orange,
+                ),
+                const SizedBox(width: 8),
+              ] else
+                const SizedBox(width: 4),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            schedule.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: sizes.body,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        _scheduleChip(label: dateRange, color: Colors.orange),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        _scheduleChip(
+                          label:
+                              'Tiket: Rp ${fmt.format(schedule.ticketPrice)}',
+                          color: Colors.blue,
+                        ),
+                        const SizedBox(width: 6),
+                        _scheduleChip(
+                          label:
+                              'Weekend: Rp ${fmt.format(schedule.weekendPrice)}',
+                          color: Colors.indigo,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        _scheduleChip(
+                          label:
+                              'Pendamping: Rp ${fmt.format(schedule.companionTicketPrice)}',
+                          color: Colors.green,
+                        ),
+                        const SizedBox(width: 6),
+                        _scheduleChip(
+                          label:
+                              'Pend. Weekend: Rp ${fmt.format(schedule.companionWeekendPrice)}',
+                          color: Colors.teal,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _openScheduleDialog(
+                  editing: schedule,
+                  canManageOnline: canManageOnline,
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(Icons.edit),
+                ),
+              ),
+              const SizedBox(width: 6),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () =>
+                    _deleteSchedule(schedule, canManageOnline: canManageOnline),
+                child: const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(Icons.delete_outline),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _scheduleChip({required String label, required Color color}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.4)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          color: color.withOpacity(0.85),
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openScheduleDialog({
+    EventPriceSchedule? editing,
+    required bool canManageOnline,
+  }) async {
+    final isEditing = editing != null;
+    final eventId = widget.event?.id ?? 0;
+
+    // ✅ Hanya controller untuk nama & harga, tanggal pakai DateTime state
+    final nameCtrl = TextEditingController(text: editing?.name ?? '');
+    final ticketPriceCtrl = TextEditingController(
+      text: editing?.ticketPrice != null
+          ? NumberFormat.decimalPattern('id_ID').format(editing!.ticketPrice)
+          : '',
+    );
+    final weekendPriceCtrl = TextEditingController(
+      text: editing?.weekendPrice != null
+          ? NumberFormat.decimalPattern('id_ID').format(editing!.weekendPrice)
+          : '',
+    );
+    final companionPriceCtrl = TextEditingController(
+      text: editing?.companionTicketPrice != null
+          ? NumberFormat.decimalPattern(
+              'id_ID',
+            ).format(editing!.companionTicketPrice)
+          : '',
+    );
+    final companionWeekendPriceCtrl = TextEditingController(
+      text: editing?.companionWeekendPrice != null
+          ? NumberFormat.decimalPattern(
+              'id_ID',
+            ).format(editing!.companionWeekendPrice)
+          : '',
+    );
+
+    // ✅ Tanggal pakai DateTime langsung
+    DateTime? startDate = editing?.startDate;
+    DateTime? endDate = editing?.endDate;
+    bool isActive = editing?.isActive ?? true;
+
+    int parseMoney(String s) => _parseCurrency(s);
+
+    await showDialog(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) {
+        bool saving = false;
+        return StatefulBuilder(
+          builder: (ctx, setD) {
+            Future<void> onSave() async {
+              if (saving) return;
+              setD(() => saving = true);
+              try {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('❌ Nama jadwal wajib diisi')),
+                  );
+                  return;
+                }
+
+                // ✅ Validasi dari DateTime, bukan dari string
+                if (startDate == null || endDate == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('❌ Tanggal mulai & berakhir wajib dipilih'),
+                    ),
+                  );
+                  return;
+                }
+                if (endDate!.isBefore(startDate!)) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        '❌ Tanggal berakhir tidak boleh sebelum mulai',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+
+                final ticketPrice = parseMoney(ticketPriceCtrl.text);
+                final weekendPrice = parseMoney(weekendPriceCtrl.text);
+                final companionPrice = parseMoney(companionPriceCtrl.text);
+                final companionWeekendPrice = parseMoney(
+                  companionWeekendPriceCtrl.text,
+                );
+
+                if (ticketPrice <= 0 || weekendPrice <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('❌ Harga tiket & weekend wajib > 0'),
+                    ),
+                  );
+                  return;
+                }
+
+                final newSchedule = EventPriceSchedule(
+                  id: editing?.id ?? 0,
+                  name: name,
+                  startDate: startDate!,
+                  endDate: endDate!,
+                  ticketPrice: ticketPrice,
+                  weekendPrice: weekendPrice,
+                  companionTicketPrice: companionPrice,
+                  companionWeekendPrice: companionWeekendPrice,
+                  isActive: canManageOnline ? isActive : true,
+                );
+
+                if (canManageOnline) {
+                  if (isEditing) {
+                    final updated = await _scheduleRepo.update(
+                      eventId,
+                      newSchedule.id,
+                      newSchedule,
+                    );
+                    if (!mounted) return;
+                    setState(() {
+                      final idx = _schedules.indexWhere(
+                        (x) => x.id == updated.id,
+                      );
+                      if (idx >= 0)
+                        _schedules[idx] = updated;
+                      else
+                        _schedules.add(updated);
+                    });
+                  } else {
+                    final created = await _scheduleRepo.create(
+                      eventId,
+                      newSchedule,
+                    );
+                    if (!mounted) return;
+                    setState(() => _schedules.add(created));
+                  }
+                } else {
+                  setState(() {
+                    if (isEditing) {
+                      final idx = _draftSchedules.indexWhere(
+                        (x) => x.id == newSchedule.id,
+                      );
+                      if (idx >= 0)
+                        _draftSchedules[idx] = newSchedule;
+                      else
+                        _draftSchedules.add(newSchedule);
+                    } else {
+                      _draftSchedules.add(newSchedule);
+                    }
+                  });
+                }
+
+                if (Navigator.of(ctx).canPop()) Navigator.of(ctx).pop();
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('❌ Gagal simpan jadwal harga: $e')),
+                );
+              } finally {
+                setD(() => saving = false);
+              }
+            }
+
+            // ✅ Helper format tanggal untuk tombol
+            String fmtDate(DateTime? d) => d != null
+                ? DateFormat('d MMM yyyy', 'id_ID').format(d)
+                : 'Pilih tanggal';
+
+            return AlertDialog(
+              title: Text(
+                isEditing ? "Edit Jadwal Harga" : "Tambah Jadwal Harga",
+              ),
+              content: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _scheduleTextField(
+                        controller: nameCtrl,
+                        label: 'Nama Jadwal',
+                        icon: Icons.label,
+                      ),
+                      const SizedBox(height: 12),
+
+                      // ✅ Date picker buttons (bukan text field)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: () async {
+                                final picked = await showDatePicker(
+                                  context: context,
+                                  initialDate: startDate ?? DateTime.now(),
+                                  firstDate: DateTime(2020),
+                                  lastDate: DateTime(2100),
+                                );
+                                if (picked != null) {
+                                  setD(() {
+                                    startDate = picked;
+                                    if (endDate != null &&
+                                        endDate!.isBefore(picked)) {
+                                      endDate = picked;
+                                    }
+                                  });
+                                }
+                              },
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 16,
+                                ),
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: startDate != null
+                                        ? Colors.orange.shade400
+                                        : Colors.grey.shade400,
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  color: startDate != null
+                                      ? Colors.orange.shade50
+                                      : null,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.calendar_today,
+                                      size: 16,
+                                      color: Colors.grey.shade600,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        fmtDate(startDate),
+                                        style: TextStyle(
+                                          color: startDate != null
+                                              ? Colors.black87
+                                              : Colors.grey.shade500,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 8),
+                            child: Text('–', style: TextStyle(fontSize: 18)),
+                          ),
+                          Expanded(
+                            child: InkWell(
+                              onTap: () async {
+                                final picked = await showDatePicker(
+                                  context: context,
+                                  initialDate:
+                                      endDate ?? startDate ?? DateTime.now(),
+                                  firstDate: startDate ?? DateTime(2020),
+                                  lastDate: DateTime(2100),
+                                );
+                                if (picked != null) {
+                                  setD(() => endDate = picked);
+                                }
+                              },
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 16,
+                                ),
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: endDate != null
+                                        ? Colors.orange.shade400
+                                        : Colors.grey.shade400,
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  color: endDate != null
+                                      ? Colors.orange.shade50
+                                      : null,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.event_available,
+                                      size: 16,
+                                      color: Colors.grey.shade600,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        fmtDate(endDate),
+                                        style: TextStyle(
+                                          color: endDate != null
+                                              ? Colors.black87
+                                              : Colors.grey.shade500,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+
+                      _scheduleTextField(
+                        controller: ticketPriceCtrl,
+                        label: 'Harga Tiket (Rp)',
+                        icon: Icons.local_activity,
+                        isNumber: true,
+                      ),
+                      const SizedBox(height: 10),
+                      _scheduleTextField(
+                        controller: weekendPriceCtrl,
+                        label: 'Harga Weekend (Rp)',
+                        icon: Icons.wb_sunny,
+                        isNumber: true,
+                      ),
+                      const SizedBox(height: 10),
+                      _scheduleTextField(
+                        controller: companionPriceCtrl,
+                        label: 'Harga Pendamping (Rp)',
+                        icon: Icons.people_outline,
+                        isNumber: true,
+                      ),
+                      const SizedBox(height: 10),
+                      _scheduleTextField(
+                        controller: companionWeekendPriceCtrl,
+                        label: 'Harga Pendamping Weekend (Rp)',
+                        icon: Icons.people,
+                        isNumber: true,
+                      ),
+                      const SizedBox(height: 10),
+                      if (canManageOnline)
+                        SwitchListTile(
+                          value: isActive,
+                          onChanged: (v) => setD(() => isActive = v),
+                          title: const Text('Aktif'),
+                          subtitle: const Text(
+                            'Jika nonaktif, jadwal tidak diterapkan saat transaksi.',
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          activeColor: Colors.orange,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text("Batal"),
+                ),
+                ElevatedButton(
+                  onPressed: saving ? null : onSave,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: Text(saving ? "Menyimpan..." : "Simpan"),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _scheduleTextField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    bool isNumber = false,
+    String? hint,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: isNumber ? TextInputType.number : TextInputType.text,
+      inputFormatters: isNumber
+          ? [
+              FilteringTextInputFormatter.digitsOnly,
+              ThousandsSeparatorInputFormatter(),
+            ]
+          : [],
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: Icon(icon, color: Colors.grey.shade600),
+        prefixText: isNumber ? "Rp " : null,
+        border: const OutlineInputBorder(),
+      ),
+    );
+  }
+
+  Future<void> _deleteSchedule(
+    EventPriceSchedule schedule, {
+    required bool canManageOnline,
+  }) async {
+    final eventId = widget.event?.id ?? 0;
+    final ok =
+        await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Hapus Jadwal Harga'),
+            content: Text('Yakin hapus "${schedule.name}"?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Batal'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Hapus'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    if (!ok) return;
+    try {
+      if (canManageOnline) {
+        await _scheduleRepo.delete(eventId, schedule.id);
+        if (!mounted) return;
+        setState(() => _schedules.removeWhere((x) => x.id == schedule.id));
+      } else {
+        setState(() => _draftSchedules.remove(schedule));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('❌ Gagal hapus jadwal harga: $e')));
+    }
+  }
+
+  Future<void> _toggleScheduleActive(
+    EventPriceSchedule schedule,
+    bool v,
+  ) async {
+    final eventId = widget.event?.id ?? 0;
+    if (!_isEditMode || eventId <= 0) return;
+    try {
+      final updated = schedule.copyWith(isActive: v);
+      final res = await _scheduleRepo.update(eventId, updated.id, updated);
+      if (!mounted) return;
+      setState(() {
+        final idx = _schedules.indexWhere((x) => x.id == res.id);
+        if (idx >= 0) _schedules[idx] = res;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('❌ Gagal update status jadwal harga: $e')),
       );
     }
   }

@@ -8,9 +8,11 @@ import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_event.dart
 import 'package:funderland_indonesia/bloc/customer_auth/customer_auth_state.dart';
 import 'package:funderland_indonesia/screens/customer_auth/customer_login.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:funderland_indonesia/screens/customer_dashboard.dart';
 
 class CustomerRegisterPage extends StatefulWidget {
-  const CustomerRegisterPage({super.key});
+  final int? redirectEventId;
+  const CustomerRegisterPage({super.key, this.redirectEventId});
 
   @override
   State<CustomerRegisterPage> createState() => _CustomerRegisterPageState();
@@ -56,15 +58,49 @@ class _CustomerRegisterPageState extends State<CustomerRegisterPage> {
     super.dispose();
   }
 
+  void _handleRegisterSuccess() {
+    // ✅ Sama — selalu ke CustomerDashboard dengan pendingEventId
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CustomerDashboard(
+          initialTab: 0,
+          pendingEventId: widget.redirectEventId,
+        ),
+      ),
+    );
+  }
+
   void _submitRegister() {
     FocusScope.of(context).unfocus();
+
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim();
+
+    // Validasi minimal satu diisi sebelum validate form
+    if (email.isEmpty && phone.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          elevation: 0,
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.transparent,
+          content: AwesomeSnackbarContent(
+            title: 'Gagal!',
+            message: 'Minimal email atau nomor telepon harus diisi.',
+            contentType: ContentType.failure,
+          ),
+        ),
+      );
+      return;
+    }
+
     if (_formKey.currentState?.validate() ?? false) {
       context.read<CustomerAuthBloc>().add(
         CustomerAuthRegisterRequested(
           name: _nameController.text.trim(),
           username: _usernameController.text.trim(),
-          email: _emailController.text.trim(),
-          phone: _phoneController.text.trim(),
+          email: email.isEmpty ? null : email,
+          phone: phone.isEmpty ? null : phone,
           password: _passwordController.text,
         ),
       );
@@ -138,6 +174,7 @@ class _CustomerRegisterPageState extends State<CustomerRegisterPage> {
                 ),
               ),
             );
+            _handleRegisterSuccess();
           }
         },
         child: Container(
@@ -415,7 +452,7 @@ class _CustomerRegisterPageState extends State<CustomerRegisterPage> {
                 ),
                 const SizedBox(height: 16),
 
-                // Email
+                // Email (opsional)
                 TextFormField(
                   controller: _emailController,
                   focusNode: _emailFocus,
@@ -423,24 +460,24 @@ class _CustomerRegisterPageState extends State<CustomerRegisterPage> {
                   onFieldSubmitted: (_) =>
                       FocusScope.of(context).requestFocus(_phoneFocus),
                   decoration: _decoration(
-                    label: 'Email',
+                    label: 'Email (opsional)',
                     hint: 'Masukkan email Anda',
                     icon: Icons.email_rounded,
                   ),
                   keyboardType: TextInputType.emailAddress,
                   validator: (v) {
-                    if (v?.isEmpty ?? true) return 'Email wajib diisi';
+                    if (v == null || v.trim().isEmpty) return null; // opsional
                     final emailRegex = RegExp(
                       r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$',
                     );
-                    if (!emailRegex.hasMatch(v!))
+                    if (!emailRegex.hasMatch(v.trim()))
                       return 'Format email tidak valid';
                     return null;
                   },
                 ),
                 const SizedBox(height: 16),
 
-                // Phone
+                // Phone (opsional)
                 TextFormField(
                   controller: _phoneController,
                   focusNode: _phoneFocus,
@@ -448,13 +485,12 @@ class _CustomerRegisterPageState extends State<CustomerRegisterPage> {
                   onFieldSubmitted: (_) =>
                       FocusScope.of(context).requestFocus(_passwordFocus),
                   decoration: _decoration(
-                    label: 'Nomor Telepon',
+                    label: 'Nomor Telepon (opsional)',
                     hint: 'Masukkan nomor telepon Anda',
                     icon: Icons.phone_rounded,
                   ),
                   keyboardType: TextInputType.phone,
-                  validator: (v) =>
-                      (v?.isEmpty ?? true) ? 'Nomor telepon wajib diisi' : null,
+                  validator: (v) => null, // opsional, tidak perlu validasi
                 ),
                 const SizedBox(height: 16),
 

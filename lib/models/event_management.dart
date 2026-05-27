@@ -3,6 +3,7 @@ import 'package:equatable/equatable.dart';
 import 'package:funderland_indonesia/models/device.dart';
 import 'package:funderland_indonesia/models/event_category.dart';
 import 'package:funderland_indonesia/models/event_location.dart';
+import 'package:funderland_indonesia/models/event_price_schedule.dart';
 import 'package:funderland_indonesia/models/sale_event.dart';
 import 'package:json_annotation/json_annotation.dart';
 
@@ -76,6 +77,10 @@ class EventManagement extends Equatable {
   @JsonKey(name: 'sale_events')
   final List<SaleEvent> saleEvents;
 
+  /// ✅ Price schedules untuk harga khusus periode tertentu
+  @JsonKey(name: 'price_schedules')
+  final List<EventPriceSchedule> priceSchedules;
+
   // ✅ WEB UPLOAD SUPPORT (tidak ikut json)
   @JsonKey(ignore: true)
   final Uint8List? bannerBytes;
@@ -111,6 +116,7 @@ class EventManagement extends Equatable {
     required this.location,
     required this.devices,
     this.saleEvents = const [],
+    this.priceSchedules = const [],
     this.bannerBytes,
     this.bannerFileName,
   });
@@ -219,7 +225,24 @@ class EventManagement extends Equatable {
           : [],
 
       saleEvents: saleEventsList,
+
+      // ✅ price schedules
+      priceSchedules: _parsePriceSchedules(json),
     );
+  }
+
+  static List<EventPriceSchedule> _parsePriceSchedules(
+    Map<String, dynamic> json,
+  ) {
+    final data = json['price_schedules'] ?? json['priceSchedules'];
+    if (data is! List) return const [];
+    return data
+        .map(
+          (e) =>
+              e is Map<String, dynamic> ? EventPriceSchedule.fromJson(e) : null,
+        )
+        .whereType<EventPriceSchedule>()
+        .toList();
   }
 
   Map<String, dynamic> toJson() => {
@@ -250,6 +273,7 @@ class EventManagement extends Equatable {
     'location': location.toJson(),
     'devices': devices.map((d) => d.toJson()).toList(),
     'sale_events': saleEvents.map((s) => s.toJson()).toList(),
+    'price_schedules': priceSchedules.map((s) => s.toJson()).toList(),
   };
 
   /// ✅ Helper to parse price from various JSON key formats
@@ -299,6 +323,7 @@ class EventManagement extends Equatable {
     EventLocation? location,
     List<Device>? devices,
     List<SaleEvent>? saleEvents,
+    List<EventPriceSchedule>? priceSchedules,
     Uint8List? bannerBytes,
     String? bannerFileName,
     bool clearBannerBytes = false,
@@ -338,6 +363,7 @@ class EventManagement extends Equatable {
       location: location ?? this.location,
       devices: devices ?? this.devices,
       saleEvents: saleEvents ?? this.saleEvents,
+      priceSchedules: priceSchedules ?? this.priceSchedules,
       bannerBytes: clearBannerBytes ? null : (bannerBytes ?? this.bannerBytes),
       bannerFileName: bannerFileName ?? this.bannerFileName,
     );
@@ -372,6 +398,7 @@ class EventManagement extends Equatable {
     location,
     devices,
     saleEvents,
+    priceSchedules,
     bannerBytes,
     bannerFileName,
   ];

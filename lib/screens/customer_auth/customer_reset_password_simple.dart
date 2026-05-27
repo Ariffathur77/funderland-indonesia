@@ -19,12 +19,14 @@ class _CustomerResetPasswordSimplePageState
   final _formKey = GlobalKey<FormState>();
 
   final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _otpController = TextEditingController();
   final _newPasswordController = TextEditingController();
   final _confirmController = TextEditingController();
 
   bool _obscureNew = true;
   bool _obscureConfirm = true;
+  bool _usePhone = false; // false = pakai email, true = pakai phone
 
   bool _redirecting = false;
   bool _otpSent = false;
@@ -32,6 +34,7 @@ class _CustomerResetPasswordSimplePageState
   @override
   void dispose() {
     _emailController.dispose();
+    _phoneController.dispose();
     _otpController.dispose();
     _newPasswordController.dispose();
     _confirmController.dispose();
@@ -65,29 +68,42 @@ class _CustomerResetPasswordSimplePageState
 
     FocusManager.instance.primaryFocus?.unfocus();
 
-    final email = _emailController.text.trim();
-    if (email.isEmpty) {
-      _showSnack(
-        title: 'Gagal!',
-        message: 'Email wajib diisi',
-        type: ContentType.failure,
+    if (_usePhone) {
+      final phone = _phoneController.text.trim();
+      if (phone.isEmpty) {
+        _showSnack(
+          title: 'Gagal!',
+          message: 'Nomor telepon wajib diisi',
+          type: ContentType.failure,
+        );
+        return;
+      }
+      context.read<CustomerAuthBloc>().add(
+        CustomerAuthResetPasswordRequestOTP(phone: phone),
       );
-      return;
-    }
-
-    final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-    if (!emailRegex.hasMatch(email)) {
-      _showSnack(
-        title: 'Gagal!',
-        message: 'Format email tidak valid',
-        type: ContentType.failure,
+    } else {
+      final email = _emailController.text.trim();
+      if (email.isEmpty) {
+        _showSnack(
+          title: 'Gagal!',
+          message: 'Email wajib diisi',
+          type: ContentType.failure,
+        );
+        return;
+      }
+      final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
+      if (!emailRegex.hasMatch(email)) {
+        _showSnack(
+          title: 'Gagal!',
+          message: 'Format email tidak valid',
+          type: ContentType.failure,
+        );
+        return;
+      }
+      context.read<CustomerAuthBloc>().add(
+        CustomerAuthResetPasswordRequestOTP(email: email),
       );
-      return;
     }
-
-    context.read<CustomerAuthBloc>().add(
-      CustomerAuthResetPasswordRequestOTP(email: email),
-    );
   }
 
   void _verifyAndReset() {
@@ -108,7 +124,8 @@ class _CustomerResetPasswordSimplePageState
 
     context.read<CustomerAuthBloc>().add(
       CustomerAuthResetPasswordVerifyOTP(
-        email: _emailController.text.trim(),
+        email: _usePhone ? null : _emailController.text.trim(),
+        phone: _usePhone ? _phoneController.text.trim() : null,
         otp: _otpController.text.trim(),
         newPassword: _newPasswordController.text,
       ),
@@ -143,7 +160,9 @@ class _CustomerResetPasswordSimplePageState
               });
               _showSnack(
                 title: 'OTP Terkirim!',
-                message: 'Kode OTP telah dikirim ke email Anda.',
+                message: _usePhone
+                    ? 'Kode OTP telah dikirim ke nomor telepon Anda.'
+                    : 'Kode OTP telah dikirim ke email Anda.',
                 type: ContentType.success,
               );
             } else {
@@ -271,8 +290,12 @@ class _CustomerResetPasswordSimplePageState
                                     const SizedBox(height: 8),
                                     Text(
                                       isVerifying
-                                          ? 'Kode OTP telah dikirim ke email Anda'
-                                          : 'Masukkan email untuk mengirim kode OTP',
+                                          ? _usePhone
+                                              ? 'Kode OTP telah dikirim ke nomor telepon Anda'
+                                              : 'Kode OTP telah dikirim ke email Anda'
+                                          : _usePhone
+                                              ? 'Masukkan nomor telepon untuk mengirim kode OTP'
+                                              : 'Masukkan email untuk mengirim kode OTP',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         fontSize: 14,
@@ -281,41 +304,104 @@ class _CustomerResetPasswordSimplePageState
                                     ),
                                     const SizedBox(height: 26),
 
-                                    // Email (always shown)
-                                    TextFormField(
-                                      controller: _emailController,
-                                      enabled: !isVerifying,
-                                      textInputAction: TextInputAction.next,
-                                      decoration: InputDecoration(
-                                        labelText: 'Email',
-                                        hintText: 'Masukkan email',
-                                        prefixIcon: Icon(
-                                          Icons.email_rounded,
-                                          color: Colors.blue.shade600,
-                                        ),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
+                                    // Toggle between Email and Phone
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          'Gunakan:',
+                                          style: TextStyle(
+                                            color: Colors.grey.shade600,
                                           ),
                                         ),
-                                        filled: true,
-                                        fillColor: isVerifying
-                                            ? Colors.grey.shade100
-                                            : Colors.grey.shade50,
-                                      ),
-                                      validator: (v) {
-                                        if (v == null || v.isEmpty) {
-                                          return 'Email wajib diisi';
-                                        }
-                                        final emailRegex = RegExp(
-                                          r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$',
-                                        );
-                                        if (!emailRegex.hasMatch(v)) {
-                                          return 'Format email tidak valid';
-                                        }
-                                        return null;
-                                      },
+                                        const SizedBox(width: 12),
+                                        ChoiceChip(
+                                          label: const Text('Email'),
+                                          selected: !_usePhone,
+                                          onSelected: (_) => setState(() {
+                                            _usePhone = false;
+                                          }),
+                                          selectedColor: Colors.blue.shade100,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        ChoiceChip(
+                                          label: const Text('No. Telepon'),
+                                          selected: _usePhone,
+                                          onSelected: (_) => setState(() {
+                                            _usePhone = true;
+                                          }),
+                                          selectedColor: Colors.blue.shade100,
+                                        ),
+                                      ],
                                     ),
+                                    const SizedBox(height: 16),
+
+                                    // Email or Phone field based on selection
+                                    if (!_usePhone)
+                                      TextFormField(
+                                        controller: _emailController,
+                                        enabled: !isVerifying,
+                                        textInputAction: TextInputAction.next,
+                                        decoration: InputDecoration(
+                                          labelText: 'Email',
+                                          hintText: 'Masukkan email',
+                                          prefixIcon: Icon(
+                                            Icons.email_rounded,
+                                            color: Colors.blue.shade600,
+                                          ),
+                                          border: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                          ),
+                                          filled: true,
+                                          fillColor: isVerifying
+                                              ? Colors.grey.shade100
+                                              : Colors.grey.shade50,
+                                        ),
+                                        validator: (v) {
+                                          if (v == null || v.isEmpty) {
+                                            return 'Email wajib diisi';
+                                          }
+                                          final emailRegex = RegExp(
+                                            r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$',
+                                          );
+                                          if (!emailRegex.hasMatch(v)) {
+                                            return 'Format email tidak valid';
+                                          }
+                                          return null;
+                                        },
+                                      )
+                                    else
+                                      TextFormField(
+                                        controller: _phoneController,
+                                        enabled: !isVerifying,
+                                        textInputAction: TextInputAction.next,
+                                        keyboardType: TextInputType.phone,
+                                        decoration: InputDecoration(
+                                          labelText: 'Nomor Telepon',
+                                          hintText: 'Masukkan nomor telepon',
+                                          prefixIcon: Icon(
+                                            Icons.phone_rounded,
+                                            color: Colors.blue.shade600,
+                                          ),
+                                          border: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                          ),
+                                          filled: true,
+                                          fillColor: isVerifying
+                                              ? Colors.grey.shade100
+                                              : Colors.grey.shade50,
+                                        ),
+                                        validator: (v) {
+                                          if (v == null || v.isEmpty) {
+                                            return 'Nomor telepon wajib diisi';
+                                          }
+                                          return null;
+                                        },
+                                      ),
 
                                     const SizedBox(height: 16),
 

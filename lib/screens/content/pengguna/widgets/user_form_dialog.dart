@@ -88,7 +88,10 @@ class _UserFormDialogState extends State<UserFormDialog> {
         name.contains('kasir') ||
         name.contains('cashier') ||
         name == 'customer' ||
-        name.contains('customer');
+        name.contains('customer') ||
+        name == 'finance' ||
+        name.contains('finance') ||
+        _isSuperAdminRole(name);
   }
 
   dynamic _findRoleById(RoleManagementLoaded roleState, int? roleId) {
@@ -215,6 +218,10 @@ class _UserFormDialogState extends State<UserFormDialog> {
   // ------------------------------------------------------------
 
   void _submitForm({required bool isKasirRole}) {
+    debugPrint('=== SUBMIT ===');
+    debugPrint('locationMode: $_locationMode');
+    debugPrint('selectedLocationIds: $_selectedLocationIds');
+    debugPrint('cachedLocations count: ${_cachedLocations.length}');
     if (!_formKey.currentState!.validate()) return;
 
     if (!_isEditing && _passwordController.text.isEmpty) {
@@ -393,7 +400,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Sebagai Admin, Anda hanya dapat membuat user dengan role Kasir atau Customer.',
+                              'Sebagai Admin, Anda dapat membuat user dengan role Kasir, Customer, Finance, atau SuperAdmin.',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: Colors.orange.shade800,
@@ -773,6 +780,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                               (loc as dynamic)
                                                                       .id
                                                                   as int;
+                                                          // ✅ Ambil name sekali saja dari objek yang sama
                                                           final name =
                                                               (loc as dynamic)
                                                                   .name
@@ -783,6 +791,9 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                                   .contains(id);
 
                                                           return FilterChip(
+                                                            key: ValueKey(
+                                                              id,
+                                                            ), // ✅ Tambahkan ini!
                                                             label: Text(
                                                               name,
                                                               maxLines: 1,
@@ -795,6 +806,9 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                                 isLoading
                                                                 ? null
                                                                 : (val) {
+                                                                    debugPrint(
+                                                                      'Chip tapped: id=$id, name=$name, val=$val',
+                                                                    );
                                                                     setState(() {
                                                                       if (val) {
                                                                         _selectedLocationIds
@@ -806,6 +820,9 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                                             .remove(
                                                                               id,
                                                                             );
+                                                                        debugPrint(
+                                                                          'selectedLocationIds after: $_selectedLocationIds',
+                                                                        );
                                                                       }
                                                                     });
                                                                   },

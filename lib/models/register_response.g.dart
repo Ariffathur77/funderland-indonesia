@@ -26,8 +26,8 @@ RegisterData _$RegisterDataFromJson(Map<String, dynamic> json) => RegisterData(
   id: (json['id'] as num).toInt(),
   name: json['name'] as String,
   username: json['username'] as String,
-  email: json['email'] as String,
-  phone: json['phone'] as String,
+  email: json['email'] as String?,
+  phone: json['phone'] as String?,
 );
 
 Map<String, dynamic> _$RegisterDataToJson(RegisterData instance) =>

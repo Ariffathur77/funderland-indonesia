@@ -8,12 +8,10 @@
   <meta http-equiv="X-UA-Compatible" content="IE=Edge">
   <meta name="description" content="Funderland Indonesia Web App">
 
-  <!-- ✅ Paksa browser tidak cache halaman ini sama sekali -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
 
-  <!-- ✅ Unregister service worker lama supaya tidak serve cache lama -->
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations()
@@ -23,13 +21,38 @@
     }
   </script>
 
-  <!-- iOS meta tags -->
+  <!-- ✅ FIX QR DEEP LINK — baca event_id dari URL path/query SEBELUM Flutter load -->
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+
+      console.log('[QR] URL:', window.location.href);
+      console.log('[QR] search:', window.location.search);
+
+      var token = params.get('t');
+      console.log('[QR] token dari URL:', token);
+
+      if (token) {
+        sessionStorage.setItem('pending_booking_token', token);
+        console.log('[QR] token DISIMPAN ke sessionStorage');
+        return;
+      }
+
+      var eventId = params.get('event_id');
+      console.log('[QR] event_id dari URL:', eventId);
+      if (eventId) {
+        sessionStorage.setItem('pending_event_id', eventId);
+        console.log('[QR] event_id DISIMPAN ke sessionStorage');
+        return;
+      }
+    })();
+  </script>
+
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Funderland Indonesia">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
-  <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon_2026.png">
 
   <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons">
@@ -47,7 +70,6 @@
       font-family: 'Segoe UI', sans-serif;
     }
 
-    /* ===================== SPLASH ===================== */
     #splash {
       position: fixed;
       inset: 0;
@@ -70,7 +92,6 @@
       transition: opacity 300ms ease, transform 300ms ease;
     }
 
-    /* CARD */
     .splash-card {
       width: min(520px, 92vw);
       padding: 40px 32px;
@@ -98,7 +119,6 @@
       }
     }
 
-    /* BRAND */
     .brand {
       display: flex;
       flex-direction: column;
@@ -129,7 +149,6 @@
       color: rgba(255, 255, 255, 0.9);
     }
 
-    /* SPINNER */
     .spinner {
       margin: 28px auto 18px;
       width: 42px;
@@ -146,7 +165,6 @@
       }
     }
 
-    /* PROGRESS BAR — real progress, bukan infinite loop */
     .bar {
       width: 100%;
       height: 6px;
@@ -162,7 +180,6 @@
       width: 0%;
       background: #ffffff;
       border-radius: 50px;
-      /* ✅ transition width dikendalikan JS, bukan animasi infinite */
       transition: width 0.4s ease;
     }
 
@@ -174,7 +191,6 @@
 </head>
 
 <body>
-  <!-- ✅ Splash muncul INSTAN, sebelum Flutter engine load -->
   <div id="splash" aria-label="Loading">
     <div class="splash-card">
       <div class="brand">
@@ -186,7 +202,6 @@
       <div class="spinner" role="progressbar" aria-valuetext="Loading"></div>
 
       <div class="bar" aria-hidden="true">
-        <!-- ✅ Pakai id agar bisa dikontrol dari JS -->
         <span class="bar-fill" id="splash-bar"></span>
       </div>
 
@@ -195,18 +210,12 @@
   </div>
 
   <script>
-    // =====================================================
-    // ✅ PROGRESS BAR — simulasi progress yang terasa nyata
-    // Naik cepat di awal, melambat mendekati 90%, lalu
-    // langsung 100% begitu Flutter siap.
-    // =====================================================
     var _bar = document.getElementById('splash-bar');
     var _pct = 0;
     var _done = false;
 
     function _tick() {
       if (_done) return;
-      // Makin lambat makin dekat ke 90
       var step = _pct < 30 ? 8 : _pct < 60 ? 4 : _pct < 80 ? 2 : 0.5;
       _pct = Math.min(_pct + step, 90);
       if (_bar) _bar.style.width = _pct + '%';
@@ -214,37 +223,22 @@
     }
     _tick();
 
-    // =====================================================
-    // ✅ SEMBUNYIKAN SPLASH saat Flutter sudah render frame pertama
-    // Event 'flutter-first-frame' dipancarkan oleh flutter_bootstrap.js
-    // tepat setelah widget tree pertama kali digambar ke canvas.
-    // =====================================================
     function _hideSplash() {
       if (_done) return;
       _done = true;
-
-      // Selesaikan progress bar dulu (terasa responsif)
       if (_bar) _bar.style.width = '100%';
-
       setTimeout(function () {
         var splash = document.getElementById('splash');
         if (!splash) return;
         splash.classList.add('hide');
-        // Hapus dari DOM setelah animasi selesai
         setTimeout(function () { splash.remove(); }, 350);
       }, 200);
     }
 
     window.addEventListener('flutter-first-frame', _hideSplash);
-
-    // =====================================================
-    // ✅ FALLBACK — kalau event tidak terpanggil (misal error)
-    // splash tetap hilang setelah 15 detik, tidak stuck selamanya.
-    // =====================================================
     setTimeout(_hideSplash, 15000);
   </script>
 
-  <!-- ✅ flutter_bootstrap.js adalah entry point Flutter Web (mengganti main.dart.js langsung) -->
   <script src="flutter_bootstrap.js" async></script>
 </body>
 

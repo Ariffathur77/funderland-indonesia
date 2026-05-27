@@ -312,6 +312,9 @@ class ApiClient {
   // ENDPOINT RULES
   // ===========================
   bool _isPublicAuthEndpoint(String endpoint) {
+    // ✅ resolve-token harus di luar, sebelum semua kondisi lain
+    if (endpoint.startsWith('/events/resolve-token')) return true;
+
     if (endpoint.startsWith('/auth/login') ||
         endpoint.startsWith('/auth/register') ||
         endpoint.startsWith('/auth/register-customer') ||
@@ -320,12 +323,6 @@ class ApiClient {
         endpoint.startsWith('/auth/reset-password')) {
       return true;
     }
-
-    // if (endpoint.startsWith('/events') ||
-    //     endpoint.startsWith('/event-categories') ||
-    //     endpoint.startsWith('/event-locations')) {
-    //   return true;
-    // }
 
     if (endpoint.startsWith('/customer/auth/login') ||
         endpoint.startsWith('/customer/auth/register') ||

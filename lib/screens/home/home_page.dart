@@ -10,6 +10,7 @@ import 'package:funderland_indonesia/bloc/auth/auth_event.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
 import 'package:funderland_indonesia/models/login_response.dart';
 import 'package:funderland_indonesia/screens/auth/login.dart';
+import 'package:funderland_indonesia/screens/content/cek_tiket_content.dart';
 
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/device_content.dart';
@@ -53,6 +54,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   String selectedMenu = "";
+  String? _lastUserId;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   // ──────────────────────────────────────────────────────────
@@ -94,8 +96,15 @@ class _HomePageState extends State<HomePage> {
     if (_isAdmin(user)) {
       return switch (menu) {
         'Level Akses' => false,
-        // 'Cek Tiket' => false,
         'Device' => false,
+        'Cek Tiket' => true, // tambahkan ini
+        _ => true,
+      };
+    }
+
+    if (_isKasir(user)) {
+      return switch (menu) {
+        'Cek Tiket' => true,
         _ => true,
       };
     }
@@ -110,7 +119,7 @@ class _HomePageState extends State<HomePage> {
     return switch (menu) {
       'Level Akses' => user.hasPermission('role:manage'),
       'Hak Akses' => user.hasPermission('user:manage'),
-      // 'Cek Tiket' => false,
+      'Cek Tiket' => false, // role lain tidak bisa
       'Device' => false,
       'WhatsApp Login' => false,
       _ => true,
@@ -148,7 +157,16 @@ class _HomePageState extends State<HomePage> {
   }
 
   String _pickDefaultMenu(User user) {
+    // Kasir → selalu Penjualan Tiket
     if (_isKasir(user)) return "Penjualan Tiket";
+
+    // Finance → selalu Laporan Penjualan
+    if (_isFinance(user)) return "Laporan Penjualan";
+
+    // Super Admin & Admin → selalu Dashboard
+    if (_isSuperAdmin(user) || _isAdmin(user)) return "Dashboard";
+
+    // Role lain → cek permission
     if (user.hasPermission('dashboard:view')) return "Dashboard";
     if (user.hasPermission('report:view')) return "Laporan Penjualan";
     if (user.hasPermission('transaction:create') ||
@@ -164,6 +182,19 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _ensureDefaultMenu(User user) {
+    // Reset menu jika user berganti (logout → login user lain)
+    final currentUserId = user.id.toString();
+    if (_lastUserId != null && _lastUserId != currentUserId) {
+      _lastUserId = currentUserId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => selectedMenu = _pickDefaultMenu(user));
+      });
+      return;
+    }
+
+    _lastUserId = currentUserId;
+
     if (selectedMenu.isNotEmpty) return;
     final next = _pickDefaultMenu(user);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -191,6 +222,11 @@ class _HomePageState extends State<HomePage> {
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () {
               Navigator.of(dialogCtx).pop();
+              // ← Reset state sebelum logout
+              setState(() {
+                selectedMenu = "";
+                _lastUserId = null;
+              });
               context.read<AuthBloc>().add(LogoutRequested());
             },
             child: const Text("Logout", style: TextStyle(color: Colors.white)),
@@ -239,10 +275,10 @@ class _HomePageState extends State<HomePage> {
         return _isSuperAdmin(user)
             ? const DeviceContent()
             : const SizedBox.shrink();
-      // case 'Cek Tiket':
-      //   return _isSuperAdmin(user)
-      //       ? const CekTiketContent()
-      //       : const SizedBox.shrink();
+      case 'Cek Tiket':
+        return (_isSuperAdmin(user) || _isAdmin(user) || _isKasir(user))
+            ? const CekTiketContent()
+            : const SizedBox.shrink();
       case 'Pengaturan':
         return const PengaturanContent();
       case 'Ganti password':
@@ -358,12 +394,11 @@ class _HomePageState extends State<HomePage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
             children: [
-              // ======= KASIR =================================
-              if (isKasir) ...[
-                sectionHeader('Transaksi'),
-                TransaksiTile(
-                  selectedMenu: selectedMenu,
-                  onSelect: _onMenuSelected,
+              // ======= KASIR ONLY =================================
+              if (isKasir && !isAdmin && !isSuperAdmin) ...[
+                menuTile(
+                  title: 'Cek Tiket',
+                  icon: Icons.qr_code_scanner_rounded,
                 ),
                 divider(),
                 sectionHeader('Laporan'),
@@ -373,15 +408,21 @@ class _HomePageState extends State<HomePage> {
                 ),
                 divider(),
                 sectionHeader('Akun'),
-
                 if (!_isFinance(user))
                   PengaturanTile(
                     selectedMenu: selectedMenu,
-
                     onSelect: _onMenuSelected,
                   ),
+                menuTile(
+                  title: 'Ganti password',
+                  icon: Icons.lock_outline_rounded,
+                ),
+                TermTile(
+                  isSelected: selectedMenu == 'Term & Condition',
+                  onTap: () => _onMenuSelected('Term & Condition'),
+                ),
               ]
-              // ======= NON-KASIR =============================
+              // ======= NON-KASIR (Admin, Super Admin, Finance, dll) =====
               else ...[
                 // ── Utama ──
                 sectionHeader('Utama'),
@@ -415,19 +456,12 @@ class _HomePageState extends State<HomePage> {
                     selectedMenu: selectedMenu,
                     onSelect: _onMenuSelected,
                   ),
+                  if (isSuperAdmin || isAdmin || isKasir)
+                    menuTile(
+                      title: 'Cek Tiket',
+                      icon: Icons.qr_code_scanner_rounded,
+                    ),
                 ],
-
-                // ── Cek Tiket (Super Admin only) ──
-                // if (isSuperAdmin) ...[
-                //   divider(),
-                //   sectionHeader('Verifikasi'),
-                //   menuTile(
-                //     title: 'Cek Tiket',
-                //     icon: Icons.qr_code_scanner_rounded,
-                //     badge: 'SUPER ADMIN',
-                //     badgeColor: Colors.deepPurple,
-                //   ),
-                // ],
 
                 // ── Laporan ──
                 if (isSuperAdmin || isAdmin || can('report:view')) ...[
@@ -452,7 +486,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ],
 
-                // ── Sistem (Super Admin: Device + WA + Cek Tiket) ──
+                // ── Sistem ──
                 if (isSuperAdmin) ...[
                   divider(),
                   sectionHeader('Sistem'),
@@ -464,9 +498,7 @@ class _HomePageState extends State<HomePage> {
                     title: 'WhatsApp Login',
                     icon: Icons.qr_code_2_rounded,
                   ),
-                ]
-                // ── Sistem (Admin: WA saja) ──
-                else if (isAdmin) ...[
+                ] else if (isAdmin) ...[
                   divider(),
                   sectionHeader('Sistem'),
                   menuTile(
@@ -477,25 +509,18 @@ class _HomePageState extends State<HomePage> {
 
                 // ── Akun ──
                 divider(),
-
                 sectionHeader('Akun'),
-
                 if (!_isFinance(user))
                   PengaturanTile(
                     selectedMenu: selectedMenu,
-
                     onSelect: _onMenuSelected,
                   ),
-
                 menuTile(
                   title: 'Ganti password',
-
                   icon: Icons.lock_outline_rounded,
                 ),
-
                 TermTile(
                   isSelected: selectedMenu == 'Term & Condition',
-
                   onTap: () => _onMenuSelected('Term & Condition'),
                 ),
               ],
@@ -787,7 +812,7 @@ class _DrawerHeader extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              user.email,
+              user.email ?? '',
               style: TextStyle(
                 color: Colors.white.withOpacity(0.85),
                 fontSize: isMobileSmall ? 11 : 13,

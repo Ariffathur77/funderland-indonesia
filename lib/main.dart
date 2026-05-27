@@ -1,14 +1,18 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:funderland_indonesia/models/event_management.dart';
+import 'package:funderland_indonesia/screens/customer_auth/customer_login.dart';
 import 'package:funderland_indonesia/services/ticketPrintAPI.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:universal_html/html.dart' as html;
 
 import 'package:funderland_indonesia/api/api_client.dart';
 
@@ -342,6 +346,10 @@ class _AppSplashScreenState extends State<AppSplashScreen>
   late final AnimationController _c;
   late final Animation<double> _fade;
   late final Animation<double> _scale;
+  int? _pendingEventId;
+
+  EventManagement? _makeEventPlaceholder(int? id) =>
+      null; // handled di LandingPage
 
   bool _navigated = false;
 
@@ -377,7 +385,9 @@ class _AppSplashScreenState extends State<AppSplashScreen>
       s is CustomerAuthAuthenticated ||
       s is CustomerAuthUnauthenticated ||
       s is CustomerAuthFailure ||
-      s is CustomerAuthWarm;
+      s is CustomerAuthWarm ||
+      s is CustomerAuthPasswordChangeSuccess ||
+      s is CustomerAuthPasswordChangeFailure;
 
   bool _isStaffLoggedIn(AuthState s) =>
       s is AuthAuthenticated ||
@@ -421,19 +431,65 @@ class _AppSplashScreenState extends State<AppSplashScreen>
     }
   }
 
-  void _goNext() {
+  void _goNext() async {
     if (_navigated || !mounted) return;
 
     final staff = context.read<AuthBloc>().state;
     final cust = context.read<CustomerAuthBloc>().state;
 
+    int? pendingEventId;
+
+    if (kIsWeb) {
+      try {
+        final token = html.window.sessionStorage['pending_booking_token'];
+        if (token != null && token.isNotEmpty) {
+          html.window.sessionStorage.remove('pending_booking_token');
+
+          // ✅ Pakai ApiClient langsung — baseUrl sudah benar
+          final apiClient = context.read<ApiClient>();
+          try {
+            final resp = await apiClient.get(
+              '/events/resolve-token',
+              queryParameters: {'t': token},
+            );
+            if (resp is Map) {
+              final data = resp['data'];
+              if (data is Map) {
+                pendingEventId = data['event_id'] as int?;
+              }
+            }
+          } catch (e) {
+            print('[QR] resolve-token error: $e');
+          }
+        }
+
+        // fallback: event_id langsung
+        if (pendingEventId == null) {
+          final stored = html.window.sessionStorage['pending_event_id'];
+          if (stored != null && stored.isNotEmpty) {
+            pendingEventId = int.tryParse(stored);
+            html.window.sessionStorage.remove('pending_event_id');
+          }
+        }
+      } catch (e) {
+        final raw = Uri.base.queryParameters['event_id'];
+        if (raw != null) pendingEventId = int.tryParse(raw);
+      }
+    }
     Widget next;
+
     if (_isStaffLoggedIn(staff)) {
       next = const HomePage();
     } else if (_isCustomerLoggedIn(cust)) {
-      next = const CustomerDashboard();
+      // ✅ Customer sudah login — langsung ke dashboard, pendingEventId akan auto-buka dialog
+      next = CustomerDashboard(initialTab: 0, pendingEventId: pendingEventId);
     } else {
-      next = const LandingPage();
+      // ✅ Belum login — kalau ada event, bawa ke login dulu dengan redirectEventId
+      if (pendingEventId != null) {
+        next = CustomerLoginPage(redirectEventId: pendingEventId);
+      } else {
+        next = LandingPage(pendingEventId: null);
+      }
     }
 
     _navigated = true;
