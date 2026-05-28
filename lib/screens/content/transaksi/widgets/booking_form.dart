@@ -526,16 +526,11 @@ class _BookingFormState extends State<BookingForm> {
     // ✅ Cek schedule khusus dulu
     final schedule = _activeScheduleFor(date);
     if (schedule != null) {
-      final isPremium = _isPremiumDay(date);
-      if (isPremium && (schedule.weekendPrice ?? 0) > 0) {
-        return schedule.weekendPrice!;
-      }
-      if (!isPremium && (schedule.ticketPrice ?? 0) > 0) {
-        return schedule.ticketPrice!;
-      }
+      // ✅ Semua hari dalam schedule = premium, pakai weekendPrice
+      return schedule.weekendPrice ?? schedule.ticketPrice ?? 0;
     }
 
-    // fallback ke logika normal
+    // fallback ke logika normal (tidak ada perubahan)
     final isPremium = _isPremiumDay(date);
     final dayType = isPremium ? 'weekend' : 'weekday';
     if (e.saleEvents.isNotEmpty) {
@@ -575,13 +570,10 @@ class _BookingFormState extends State<BookingForm> {
     // ✅ Cek schedule khusus dulu
     final schedule = _activeScheduleFor(date);
     if (schedule != null) {
-      final isPremium = _isPremiumDay(date);
-      if (isPremium && (schedule.companionWeekendPrice ?? 0) > 0) {
-        return schedule.companionWeekendPrice!;
-      }
-      if (!isPremium && (schedule.companionTicketPrice ?? 0) > 0) {
-        return schedule.companionTicketPrice!;
-      }
+      // ✅ Semua hari dalam schedule = premium
+      return schedule.companionWeekendPrice ??
+          schedule.companionTicketPrice ??
+          0;
     }
 
     final isW = _isPremiumDay(date);
@@ -2347,14 +2339,15 @@ class _BookingFormState extends State<BookingForm> {
               name: nameCtrl.text.trim(),
               startDate: startDate!,
               endDate: endDate!,
+              // ✅ weekday auto-sama dengan weekend
               ticketPrice: _parseCurrency(
-                ticketCtrl.text,
+                weekendCtrl.text,
               ).let((v) => v > 0 ? v : null),
               weekendPrice: _parseCurrency(
                 weekendCtrl.text,
               ).let((v) => v > 0 ? v : null),
               companionTicketPrice: _parseCurrency(
-                companionCtrl.text,
+                companionWeekendCtrl.text,
               ).let((v) => v > 0 ? v : null),
               companionWeekendPrice: _parseCurrency(
                 companionWeekendCtrl.text,

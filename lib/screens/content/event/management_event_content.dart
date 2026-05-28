@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -1080,10 +1081,32 @@ class _EventCard extends StatelessWidget {
       decimalDigits: 0,
     );
 
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    // ✅ Cek price_schedule aktif duluan
+    if (event.priceSchedules != null && event.priceSchedules!.isNotEmpty) {
+      final activeSchedule = event.priceSchedules.firstWhereOrNull(
+        (s) =>
+            s.isActive &&
+            !today.isBefore(s.startDate) &&
+            !today.isAfter(s.endDate),
+      );
+      if (activeSchedule != null) {
+        // semua hari = premium, pakai weekendPrice dari schedule
+        return '${fmt.format(activeSchedule.weekendPrice)} ✦';
+      }
+    }
+
+    // fallback: promo / normal
+    final isWeekend =
+        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
     final normalPrice = event.ticketPrice ?? 0;
     final weekendPrice = event.weekendPrice;
+    final basePrice = (isWeekend && weekendPrice != null && weekendPrice > 0)
+        ? weekendPrice
+        : normalPrice;
 
-    final now = DateTime.now();
     final isPromoActive =
         event.promoEnabled &&
         event.promoStartDate != null &&
@@ -1091,26 +1114,11 @@ class _EventCard extends StatelessWidget {
         !now.isBefore(event.promoStartDate!) &&
         !now.isAfter(event.promoEndDate!);
 
-    final isWeekend =
-        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
-
-    final basePrice = (isWeekend && weekendPrice != null && weekendPrice > 0)
-        ? weekendPrice
-        : normalPrice;
-
     if (isPromoActive) {
-      int? promoFinal;
-      if (isWeekend &&
-          event.promoWeekendPrice != null &&
-          event.promoWeekendPrice! > 0) {
-        promoFinal = event.promoWeekendPrice;
-      } else if (event.promoPrice != null && event.promoPrice! > 0) {
-        promoFinal = event.promoPrice;
-      }
-
-      if (promoFinal != null) {
-        return 'Harga Promo: ${fmt.format(promoFinal)}';
-      }
+      final promoFinal = (isWeekend && (event.promoWeekendPrice ?? 0) > 0)
+          ? event.promoWeekendPrice
+          : event.promoPrice;
+      if (promoFinal != null) return fmt.format(promoFinal);
     }
 
     return fmt.format(basePrice);

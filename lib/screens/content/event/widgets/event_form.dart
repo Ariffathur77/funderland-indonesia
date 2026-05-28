@@ -2533,24 +2533,8 @@ class _EventFormState extends State<EventForm> {
                       children: [
                         _scheduleChip(
                           label:
-                              'Tiket: Rp ${fmt.format(schedule.ticketPrice)}',
-                          color: Colors.blue,
-                        ),
-                        const SizedBox(width: 6),
-                        _scheduleChip(
-                          label:
                               'Weekend: Rp ${fmt.format(schedule.weekendPrice)}',
-                          color: Colors.indigo,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        _scheduleChip(
-                          label:
-                              'Pendamping: Rp ${fmt.format(schedule.companionTicketPrice)}',
-                          color: Colors.green,
+                          color: Colors.orange,
                         ),
                         const SizedBox(width: 6),
                         _scheduleChip(
@@ -2620,21 +2604,9 @@ class _EventFormState extends State<EventForm> {
 
     // ✅ Hanya controller untuk nama & harga, tanggal pakai DateTime state
     final nameCtrl = TextEditingController(text: editing?.name ?? '');
-    final ticketPriceCtrl = TextEditingController(
-      text: editing?.ticketPrice != null
-          ? NumberFormat.decimalPattern('id_ID').format(editing!.ticketPrice)
-          : '',
-    );
     final weekendPriceCtrl = TextEditingController(
       text: editing?.weekendPrice != null
           ? NumberFormat.decimalPattern('id_ID').format(editing!.weekendPrice)
-          : '',
-    );
-    final companionPriceCtrl = TextEditingController(
-      text: editing?.companionTicketPrice != null
-          ? NumberFormat.decimalPattern(
-              'id_ID',
-            ).format(editing!.companionTicketPrice)
           : '',
     );
     final companionWeekendPriceCtrl = TextEditingController(
@@ -2691,18 +2663,14 @@ class _EventFormState extends State<EventForm> {
                   return;
                 }
 
-                final ticketPrice = parseMoney(ticketPriceCtrl.text);
                 final weekendPrice = parseMoney(weekendPriceCtrl.text);
-                final companionPrice = parseMoney(companionPriceCtrl.text);
                 final companionWeekendPrice = parseMoney(
                   companionWeekendPriceCtrl.text,
                 );
 
-                if (ticketPrice <= 0 || weekendPrice <= 0) {
+                if (weekendPrice <= 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('❌ Harga tiket & weekend wajib > 0'),
-                    ),
+                    const SnackBar(content: Text('❌ Harga weekend wajib > 0')),
                   );
                   return;
                 }
@@ -2712,9 +2680,10 @@ class _EventFormState extends State<EventForm> {
                   name: name,
                   startDate: startDate!,
                   endDate: endDate!,
-                  ticketPrice: ticketPrice,
+                  // ✅ ticket = weekend (semua hari dianggap premium)
+                  ticketPrice: weekendPrice,
                   weekendPrice: weekendPrice,
-                  companionTicketPrice: companionPrice,
+                  companionTicketPrice: companionWeekendPrice,
                   companionWeekendPrice: companionWeekendPrice,
                   isActive: canManageOnline ? isActive : true,
                 );
@@ -2920,24 +2889,11 @@ class _EventFormState extends State<EventForm> {
                       ),
                       const SizedBox(height: 12),
 
-                      _scheduleTextField(
-                        controller: ticketPriceCtrl,
-                        label: 'Harga Tiket (Rp)',
-                        icon: Icons.local_activity,
-                        isNumber: true,
-                      ),
                       const SizedBox(height: 10),
                       _scheduleTextField(
                         controller: weekendPriceCtrl,
                         label: 'Harga Weekend (Rp)',
                         icon: Icons.wb_sunny,
-                        isNumber: true,
-                      ),
-                      const SizedBox(height: 10),
-                      _scheduleTextField(
-                        controller: companionPriceCtrl,
-                        label: 'Harga Pendamping (Rp)',
-                        icon: Icons.people_outline,
                         isNumber: true,
                       ),
                       const SizedBox(height: 10),

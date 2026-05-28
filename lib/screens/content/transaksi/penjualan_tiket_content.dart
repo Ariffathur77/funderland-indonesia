@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
@@ -982,17 +983,30 @@ class _EventSaleCardState extends State<_EventSaleCard> {
 
   /// ✅ Get effective price (promo = harga jadi/override)
   int _regularEffectivePrice(EventManagement e, DateTime date) {
-    final base = _regularBasePrice(e, date);
+    final today = DateUtils.dateOnly(date);
 
+    // ✅ Cek price_schedule aktif duluan
+    if (e.priceSchedules != null && e.priceSchedules!.isNotEmpty) {
+      final activeSchedule = e.priceSchedules!.firstWhereOrNull(
+        (s) =>
+            s.isActive &&
+            !today.isBefore(s.startDate) &&
+            !today.isAfter(s.endDate),
+      );
+      if (activeSchedule != null) {
+        // semua hari dalam schedule = premium
+        return activeSchedule.weekendPrice ?? 0;
+      }
+    }
+
+    // fallback: promo / normal
+    final base = _regularBasePrice(e, date);
     if (_promoActive(e, date)) {
       final pNormal = e.promoPrice ?? 0;
       final pWeekend = e.promoWeekendPrice ?? 0;
-      // ✅ Promo adalah HARGA JADI (override), bukan potongan
       final promoFinal = _isPremiumDay(date)
           ? (pWeekend > 0 ? pWeekend : pNormal)
           : pNormal;
-
-      // Langsung kembalikan harga promo
       if (promoFinal > 0) return promoFinal;
     }
 
