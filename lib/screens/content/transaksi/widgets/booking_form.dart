@@ -1122,16 +1122,21 @@ class _BookingFormState extends State<BookingForm> {
 
   String _getTicketPriceDisplay() {
     final price = _regularPrice(_selectedDate);
-    final dayType = _isPremiumDay(_selectedDate) ? "weekend" : "weekday";
+    final schedule = _activeScheduleFor(_selectedDate);
+    final dayType = schedule != null
+        ? "harga spesial"
+        : (_isPremiumDay(_selectedDate) ? "weekend" : "weekday");
     return "${_formatCurrency(price)} ($dayType)";
   }
 
   String _getCompanionPriceDisplay() {
     final unitPrice = _companionUnitPrice(_selectedDate);
-    final dayType = _isPremiumDay(_selectedDate) ? "weekend" : "weekday";
+    final schedule = _activeScheduleFor(_selectedDate);
+    final dayType = schedule != null
+        ? "harga spesial"
+        : (_isPremiumDay(_selectedDate) ? "weekend" : "weekday");
 
     if (widget.event.freeCompanion == true) {
-      // Ada mekanisme gratis
       if (_companionQuantity == 0) {
         return "1 gratis/tiket utama, selanjutnya ${_formatCurrency(unitPrice)} ($dayType)";
       }
@@ -1143,7 +1148,6 @@ class _BookingFormState extends State<BookingForm> {
       if (paidCount == 0) return "$freeCount gratis semua";
       return "$freeCount gratis + $paidCount bayar × ${_formatCurrency(unitPrice)}";
     } else {
-      // Semua pendamping bayar
       if (_companionQuantity == 0) {
         return "Berbayar ${_formatCurrency(unitPrice)} ($dayType)";
       }
@@ -2717,6 +2721,7 @@ class _BookingFormState extends State<BookingForm> {
     };
     final isWeekend = _isPremiumDay(_selectedDate);
     final schedule = _activeScheduleFor(_selectedDate);
+    final isPremium = isWeekend || schedule != null;
 
     return Column(
       children: [
@@ -2740,17 +2745,19 @@ class _BookingFormState extends State<BookingForm> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: isWeekend
+                      color: isPremium
                           ? Colors.orange.shade100
                           : Colors.green.shade100,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      isWeekend ? 'Weekend' : 'Weekday',
+                      schedule != null
+                          ? 'Harga Spesial'
+                          : (isWeekend ? 'Weekend' : 'Weekday'),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: isWeekend
+                        color: isPremium
                             ? Colors.orange.shade800
                             : Colors.green.shade800,
                       ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,6 +10,45 @@ import 'package:intl/intl.dart';
 // ─────────────────────────────────────────────────────────────
 // MODEL
 // ─────────────────────────────────────────────────────────────
+class _SearchResult {
+  final String id;
+  final String orderId;
+  final String customerPhone;
+  final String customerName;
+  final String paymentStatus;
+  final String paymentStatusText;
+  final String eventName;
+  final int ticketQuantity;
+  final double grandTotal;
+  final String? createdAt;
+
+  _SearchResult({
+    required this.id,
+    required this.orderId,
+    required this.customerPhone,
+    required this.customerName,
+    required this.paymentStatus,
+    required this.paymentStatusText,
+    required this.eventName,
+    required this.ticketQuantity,
+    required this.grandTotal,
+    this.createdAt,
+  });
+
+  factory _SearchResult.fromJson(Map<String, dynamic> j) => _SearchResult(
+    id: j['id'] ?? '',
+    orderId: j['order_id'] ?? '',
+    customerPhone: j['customer_phone'] ?? '',
+    customerName: j['customer_name'] ?? '-',
+    paymentStatus: j['payment_status'] ?? '',
+    paymentStatusText: j['payment_status_text'] ?? '',
+    eventName: j['event_name'] ?? '-',
+    ticketQuantity: j['ticket_quantity'] ?? 0,
+    grandTotal: (j['grand_total'] ?? 0).toDouble(),
+    createdAt: j['created_at'],
+  );
+}
+
 class _TicketDetail {
   final int id;
   final String qrCode;
@@ -154,33 +194,69 @@ class CekTiketContent extends StatefulWidget {
 }
 
 class _CekTiketContentState extends State<CekTiketContent> {
-  final _searchCtrl = TextEditingController();
-  final _focusNode = FocusNode();
-  Map<int, String> _deviceMap = {}; // id → name
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
 
-  bool _loading = false;
+  Map<int, String> _deviceMap = {};
+  Timer? _debounce;
+
+  // Search suggestion state
+  bool _searching = false;
+  List<_SearchResult> _suggestions = [];
+  bool _showSuggestions = false;
+
+  // Detail state
+  bool _loadingDetail = false;
   String? _error;
   _BookingData? _data;
 
-  // ── API ────────────────────────────────────────────────────
+  @override
+  void initState() {
+    super.initState();
+    _searchCtrl.addListener(_onInputChanged);
+    _fetchDevices();
+  }
+
   String? _getToken() {
     final state = context.read<AuthBloc>().state;
     if (state is AuthAuthenticated) return state.token;
     return null;
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _fetchDevices();
+  // ── Debounce input → auto search suggestion ────────────────
+  void _onInputChanged() {
+    final text = _searchCtrl.text.trim();
+    setState(() {
+      // Reset detail kalau user ngedit lagi
+      if (_data != null || _error != null) {
+        _data = null;
+        _error = null;
+      }
+      if (text.length < 3) {
+        _suggestions = [];
+        _showSuggestions = false;
+      }
+    });
+
+    if (text.length < 3) return;
+
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), () {
+      _fetchSuggestions(text);
+    });
   }
 
-  Future<void> _fetchDevices() async {
+  Future<void> _fetchSuggestions(String q) async {
     final token = _getToken();
     if (token == null) return;
+
+    setState(() => _searching = true);
+
     try {
-      final uri = Uri.parse('https://funderlandindonesia.com/api/v1/devices');
-      final response = await http
+      final uri = Uri.parse(
+        'https://funderlandindonesia.com/api/v1/transactions/search?q=${Uri.encodeComponent(q)}',
+      );
+      final res = await http
           .get(
             uri,
             headers: {
@@ -190,31 +266,47 @@ class _CekTiketContentState extends State<CekTiketContent> {
           )
           .timeout(const Duration(seconds: 10));
 
-      if (response.statusCode == 200) {
-        final json = jsonDecode(response.body);
-        if (json['success'] == true && json['data'] is List) {
-          final map = <int, String>{};
-          for (final d in json['data']) {
-            final device = _DeviceInfo.fromJson(d);
-            map[device.id] = device.name;
-          }
-          if (mounted) setState(() => _deviceMap = map);
+      if (!mounted) return;
+
+      if (res.statusCode == 200) {
+        final json = jsonDecode(res.body);
+        if (json['success'] == true) {
+          final list = (json['data']['results'] as List? ?? [])
+              .map((e) => _SearchResult.fromJson(e))
+              .toList();
+          setState(() {
+            _suggestions = list;
+            _showSuggestions = list.isNotEmpty;
+          });
         }
       }
     } catch (_) {
-      // Devices gagal fetch → tidak perlu tampilkan error, nama device hanya kosong
+      // silent fail — biarkan user tetap bisa ketik manual
+    } finally {
+      if (mounted) setState(() => _searching = false);
     }
   }
 
-  Future<void> _search() async {
-    String input = _searchCtrl.text.trim();
-    if (input.isEmpty) return;
+  // ── Pilih suggestion → langsung load detail ────────────────
+  Future<void> _selectSuggestion(_SearchResult s) async {
+    _focusNode.unfocus();
+    setState(() {
+      _showSuggestions = false;
+      _suggestions = [];
+      // Tampilkan order_id di field (tanpa prefix FN-ORDER-)
+      final display = s.orderId.startsWith('FN-ORDER-')
+          ? s.orderId.substring('FN-ORDER-'.length)
+          : s.orderId;
+      _searchCtrl.text = display;
+      _searchCtrl.selection = TextSelection.fromPosition(
+        TextPosition(offset: _searchCtrl.text.length),
+      );
+    });
+    await _loadDetail(s.id); // pakai id "booking-123" langsung
+  }
 
-    // Auto-prefix FN-ORDER- kalau belum ada
-    if (!input.toUpperCase().startsWith('FN-ORDER-')) {
-      input = 'FN-ORDER-$input'.toUpperCase();
-    }
-
+  // ── Load detail by sales_id ────────────────────────────────
+  Future<void> _loadDetail(String salesId) async {
     final token = _getToken();
     if (token == null) {
       setState(() => _error = 'Sesi login tidak valid. Silakan login ulang.');
@@ -222,19 +314,16 @@ class _CekTiketContentState extends State<CekTiketContent> {
     }
 
     setState(() {
-      _loading = true;
+      _loadingDetail = true;
       _error = null;
       _data = null;
     });
 
     try {
-      // ✅ Gunakan endpoint /detail/<order_id> bukan /search?order_id=
-      // Backend sudah handle FN-ORDER-xxxx di get_transaction_detail (section 2)
       final uri = Uri.parse(
-        'https://funderlandindonesia.com/api/v1/transactions/detail/${Uri.encodeComponent(input)}',
+        'https://funderlandindonesia.com/api/v1/transactions/detail/${Uri.encodeComponent(salesId)}',
       );
-
-      final response = await http
+      final res = await http
           .get(
             uri,
             headers: {
@@ -244,98 +333,138 @@ class _CekTiketContentState extends State<CekTiketContent> {
           )
           .timeout(const Duration(seconds: 15));
 
-      if (response.statusCode == 200) {
-        final json = jsonDecode(response.body);
+      if (!mounted) return;
+
+      if (res.statusCode == 200) {
+        final json = jsonDecode(res.body);
         if (json['success'] == true && json['data'] != null) {
           setState(() => _data = _BookingData.fromJson(json['data']));
         } else {
           setState(() => _error = json['message'] ?? 'Order tidak ditemukan.');
         }
-      } else if (response.statusCode == 404) {
-        setState(() => _error = 'Order ID tidak ditemukan.');
-      } else if (response.statusCode == 403) {
-        setState(
-          () => _error = 'Akun Anda tidak memiliki akses ke transaksi ini.',
-        );
+      } else if (res.statusCode == 404) {
+        setState(() => _error = 'Order tidak ditemukan.');
+      } else if (res.statusCode == 403) {
+        setState(() => _error = 'Akses ditolak.');
       } else {
-        setState(() => _error = 'Terjadi kesalahan (${response.statusCode}).');
+        setState(() => _error = 'Terjadi kesalahan (${res.statusCode}).');
       }
-    } catch (e) {
-      setState(
-        () => _error = 'Gagal terhubung ke server. Periksa koneksi Anda.',
-      );
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Gagal terhubung ke server.');
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loadingDetail = false);
     }
   }
 
-  // ── FORMAT ─────────────────────────────────────────────────
+  // ── Search manual (tombol Cari / enter) ───────────────────
+  Future<void> _searchManual() async {
+    _focusNode.unfocus();
+    final input = _searchCtrl.text.trim();
+    if (input.isEmpty) return;
+
+    setState(() => _showSuggestions = false);
+
+    // Wrap jadi FN-ORDER-... lalu hit detail endpoint
+    final upper = input.toUpperCase();
+    final salesId = upper.startsWith('FN-ORDER-') ? upper : 'FN-ORDER-$upper';
+    await _loadDetail(salesId);
+  }
+
+  Future<void> _fetchDevices() async {
+    final token = _getToken();
+    if (token == null) return;
+    try {
+      final res = await http
+          .get(
+            Uri.parse('https://funderlandindonesia.com/api/v1/devices'),
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final json = jsonDecode(res.body);
+        if (json['success'] == true && json['data'] is List) {
+          final map = <int, String>{};
+          for (final d in json['data']) {
+            map[d['id']] = d['name'] ?? '-';
+          }
+          if (mounted) setState(() => _deviceMap = map);
+        }
+      }
+    } catch (_) {}
+  }
+
+  // ── FORMAT helpers (sama seperti sebelumnya) ──────────────
   String _formatDate(String iso) {
     try {
-      final dt = DateTime.parse(iso).toLocal();
-      return DateFormat('dd MMM yyyy, HH:mm', 'id_ID').format(dt);
+      return DateFormat(
+        'dd MMM yyyy, HH:mm',
+        'id_ID',
+      ).format(DateTime.parse(iso).toLocal());
     } catch (_) {
       return iso;
     }
   }
 
-  String _formatCurrency(double amount) {
-    return NumberFormat.currency(
-      locale: 'id_ID',
-      symbol: 'Rp ',
-      decimalDigits: 0,
-    ).format(amount);
-  }
+  String _formatCurrency(double v) => NumberFormat.currency(
+    locale: 'id_ID',
+    symbol: 'Rp ',
+    decimalDigits: 0,
+  ).format(v);
 
-  // ── STATUS HELPERS ─────────────────────────────────────────
-  Color _statusColor(String status) => switch (status.toLowerCase()) {
+  Color _statusColor(String s) => switch (s.toLowerCase()) {
     'available' => const Color(0xFF22C55E),
     'used' => const Color(0xFF6B7280),
     'expired' => const Color(0xFFEF4444),
     _ => const Color(0xFFF59E0B),
   };
 
-  String _statusLabel(String status) => switch (status.toLowerCase()) {
+  String _statusLabel(String s) => switch (s.toLowerCase()) {
     'available' => 'Valid',
     'used' => 'Sudah Digunakan',
     'expired' => 'Kedaluwarsa',
-    _ => status,
+    _ => s,
   };
 
-  IconData _statusIcon(String status) => switch (status.toLowerCase()) {
+  IconData _statusIcon(String s) => switch (s.toLowerCase()) {
     'available' => Icons.check_circle_rounded,
     'used' => Icons.cancel_rounded,
     'expired' => Icons.timer_off_rounded,
     _ => Icons.help_rounded,
   };
 
-  // ── UI ─────────────────────────────────────────────────────
+  // ── BUILD ──────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.grey[100],
       body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildHeader(),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildSearchBar(),
-                  const SizedBox(height: 20),
-                  if (_loading) _buildLoading(),
-                  if (_error != null) _buildError(),
-                  if (_data != null) ...[
-                    _buildOrderSummary(_data!),
-                    const SizedBox(height: 16),
-                    _buildTicketStats(_data!),
-                    const SizedBox(height: 16),
-                    ..._data!.details.map((d) => _buildDetailSection(d)),
+            child: GestureDetector(
+              // tap di luar → tutup suggestion
+              onTap: () => setState(() => _showSuggestions = false),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildSearchBar(),
+                    const SizedBox(height: 20),
+                    if (_loadingDetail) _buildLoading(),
+                    if (_error != null) _buildError(),
+                    if (_data != null) ...[
+                      _buildOrderSummary(_data!),
+                      const SizedBox(height: 16),
+                      _buildTicketStats(_data!),
+                      const SizedBox(height: 16),
+                      ..._data!.details.map(_buildDetailSection),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -385,7 +514,7 @@ class _CekTiketContentState extends State<CekTiketContent> {
                 ),
               ),
               Text(
-                'Verifikasi tiket berdasarkan Order ID',
+                'Cari by order ID atau no. HP',
                 style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
               ),
             ],
@@ -396,127 +525,267 @@ class _CekTiketContentState extends State<CekTiketContent> {
   }
 
   Widget _buildSearchBar() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Cari Order',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
-              color: Colors.black87,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchCtrl,
-                  focusNode: _focusNode,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _search(),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'Masukkan kode order (contoh: 9B157EA1CD)',
-                    hintStyle: TextStyle(
-                      color: Colors.grey.shade400,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w400,
-                    ),
-                    prefixIcon: Icon(Icons.search, color: Colors.grey.shade400),
-                    suffixIcon: _searchCtrl.text.isNotEmpty
-                        ? IconButton(
-                            icon: Icon(
-                              Icons.close,
-                              size: 18,
-                              color: Colors.grey.shade400,
-                            ),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() {
-                                _data = null;
-                                _error = null;
-                              });
-                            },
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: Colors.grey.shade50,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade200),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade200),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: Colors.orange.shade400,
-                        width: 1.5,
-                      ),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              SizedBox(
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: _loading ? null : _search,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange.shade600,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: _loading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Text(
-                          'Cari',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.06),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
               ),
             ],
           ),
-        ],
-      ),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Cari Order',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Ketik kode unik FN-ORDER-',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _searchCtrl,
+                      focusNode: _focusNode,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => _searchManual(),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: '9B157EA1',
+                        hintStyle: TextStyle(
+                          color: Colors.grey.shade400,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w400,
+                        ),
+                        prefixIcon: _searching
+                            ? const Padding(
+                                padding: EdgeInsets.all(14),
+                                child: SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.orange,
+                                  ),
+                                ),
+                              )
+                            : Icon(Icons.search, color: Colors.grey.shade400),
+                        suffixIcon: _searchCtrl.text.isNotEmpty
+                            ? IconButton(
+                                icon: Icon(
+                                  Icons.close,
+                                  size: 18,
+                                  color: Colors.grey.shade400,
+                                ),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() {
+                                    _data = null;
+                                    _error = null;
+                                    _suggestions = [];
+                                    _showSuggestions = false;
+                                  });
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade200),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade200),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: Colors.orange.shade400,
+                            width: 1.5,
+                          ),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    height: 50,
+                    child: ElevatedButton(
+                      onPressed: _loadingDetail ? null : _searchManual,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange.shade600,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: _loadingDetail
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Text(
+                              'Cari',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        // ── Suggestion dropdown ────────────────────────────
+        if (_showSuggestions && _suggestions.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 4),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.1),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              children: _suggestions.map((s) {
+                final isPaid =
+                    s.paymentStatus == 'paid' ||
+                    s.paymentStatus == 'settlement';
+                return InkWell(
+                  onTap: () => _selectSuggestion(s),
+                  borderRadius: BorderRadius.circular(14),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: isPaid
+                                ? Colors.green.shade50
+                                : Colors.orange.shade50,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            isPaid
+                                ? Icons.check_circle_rounded
+                                : Icons.pending_rounded,
+                            color: isPaid
+                                ? Colors.green.shade600
+                                : Colors.orange.shade600,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.orderId.startsWith('FN-ORDER-')
+                                    ? s.orderId.substring(9)
+                                    : s.orderId,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                              Text(
+                                '${s.customerName} · ${s.customerPhone}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                              Text(
+                                '${s.eventName} · ${s.ticketQuantity} tiket',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isPaid
+                                    ? Colors.green.shade50
+                                    : Colors.orange.shade50,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                s.paymentStatusText,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: isPaid
+                                      ? Colors.green.shade700
+                                      : Colors.orange.shade700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1062,6 +1331,7 @@ class _CekTiketContentState extends State<CekTiketContent> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchCtrl.dispose();
     _focusNode.dispose();
     super.dispose();

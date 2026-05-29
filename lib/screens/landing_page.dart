@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform, debugPrint;
 import 'package:flutter/material.dart';
@@ -1232,19 +1233,75 @@ class _EventCarouselCard extends StatelessWidget {
     return 'Rp ${price.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}';
   }
 
-  int _effectivePrice() {
-    final now = DateTime.now();
-    final isWeekend =
-        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
-    if (event.promoEnabled) {
-      final p = isWeekend
-          ? (event.promoWeekendPrice ?? event.promoPrice ?? 0)
-          : (event.promoPrice ?? 0);
-      if (p > 0) return p;
+  // ✅ Sama persis dengan _EventSaleCard di penjualan_tiket_content.dart
+  bool _isPremiumDay(DateTime date) {
+    return date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+    // Catatan: holiday check via API tidak dilakukan di landing page
+    // karena ini halaman publik tanpa auth. Weekend sudah cukup.
+  }
+
+  bool _promoActive(EventManagement e, DateTime date) {
+    if (!e.promoEnabled) return false;
+    if (e.promoStartDate == null || e.promoEndDate == null) return false;
+    return !date.isBefore(e.promoStartDate!) && !date.isAfter(e.promoEndDate!);
+  }
+
+  /// Sama dengan _regularBasePrice di _EventSaleCard
+  int _regularBasePrice(EventManagement e, DateTime date) {
+    final isWeekend = _isPremiumDay(date);
+    final dayType = isWeekend ? 'weekend' : 'weekday';
+
+    // 1) Cek saleEvents dulu
+    if (e.saleEvents.isNotEmpty) {
+      for (final se in e.saleEvents) {
+        final t = se.ticketType.toUpperCase();
+        final d = se.dayType.toLowerCase();
+        if (t.contains('REGULAR') && d.contains(dayType) && se.price > 0) {
+          return se.price;
+        }
+      }
     }
-    final base = event.ticketPrice ?? 0;
-    final weekend = event.weekendPrice ?? base;
-    return isWeekend ? weekend : base;
+
+    // 2) Fallback ke field lama
+    final weekday = e.ticketPrice ?? 0;
+    final weekend = e.weekendPrice ?? 0;
+    return isWeekend
+        ? (weekend > 0 ? weekend : weekday)
+        : (weekday > 0 ? weekday : weekend);
+  }
+
+  /// Sama dengan _regularEffectivePrice di _EventSaleCard
+  int _effectivePrice() {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final isWeekend = _isPremiumDay(today);
+
+    // 1) Cek priceSchedules aktif dulu
+    if (event.priceSchedules != null && event.priceSchedules!.isNotEmpty) {
+      final activeSchedule = event.priceSchedules!.firstWhereOrNull(
+        (s) =>
+            s.isActive &&
+            !today.isBefore(s.startDate) &&
+            !today.isAfter(s.endDate),
+      );
+      if (activeSchedule != null) {
+        return activeSchedule.weekendPrice ?? 0;
+      }
+    }
+
+    // 2) Base price dari saleEvents / fallback fields
+    final base = _regularBasePrice(event, today);
+
+    // 3) Promo override
+    if (_promoActive(event, today)) {
+      final pNormal = event.promoPrice ?? 0;
+      final pWeekend = event.promoWeekendPrice ?? 0;
+      final promoFinal = isWeekend
+          ? (pWeekend > 0 ? pWeekend : pNormal)
+          : pNormal;
+      if (promoFinal > 0) return promoFinal;
+    }
+
+    return base;
   }
 
   @override
@@ -1312,7 +1369,7 @@ class _EventCarouselCard extends StatelessWidget {
             ),
 
             // ── Badge promo (kiri atas)
-            if (event.promoEnabled)
+            if (event.promoEnabled && _promoActive(event, DateTime.now()))
               Positioned(
                 top: 16,
                 left: 16,
@@ -1389,7 +1446,8 @@ class _EventCarouselCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          '${event.startDate.day}/${event.startDate.month} – ${event.endDate.day}/${event.endDate.month}',
+                          '${event.startDate.day}/${event.startDate.month}'
+                          ' – ${event.endDate.day}/${event.endDate.month}',
                           style: GoogleFonts.openSans(
                             fontSize: 10,
                             color: Colors.white54,

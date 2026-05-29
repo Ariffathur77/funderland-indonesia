@@ -1098,8 +1098,20 @@ class _EventSaleCardState extends State<_EventSaleCard> {
 
     // Determine day type label
     final isWeekendSelected = _isPremiumDay(_selectedDate);
-    final dayTypeLabel = isWeekendSelected ? 'Weekend' : 'Weekday';
-    final dayTypeColor = isWeekendSelected ? Colors.redAccent : Colors.blue;
+    final today = DateUtils.dateOnly(_selectedDate);
+    final hasActiveSchedule =
+        (event.priceSchedules != null && event.priceSchedules!.isNotEmpty) &&
+        event.priceSchedules!.any(
+          (s) =>
+              s.isActive &&
+              !today.isBefore(s.startDate) &&
+              !today.isAfter(s.endDate),
+        );
+    final isPremium = isWeekendSelected || hasActiveSchedule;
+    final dayTypeLabel = hasActiveSchedule
+        ? 'Harga Spesial'
+        : (isWeekendSelected ? 'Weekend' : 'Weekday');
+    final dayTypeColor = isPremium ? Colors.orange : Colors.blue;
 
     final titleSize = switch (device) {
       DeviceSize.mobileSmall => sizes.body,
