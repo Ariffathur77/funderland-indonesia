@@ -3551,9 +3551,11 @@ class _EventFormState extends State<EventForm> {
                   );
                   return;
                 }
-                if (price <= 0) {
+                if (price < 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('❌ Harga add-on wajib > 0')),
+                    const SnackBar(
+                      content: Text('❌ Harga add-on tidak boleh negatif'),
+                    ),
                   );
                   return;
                 }

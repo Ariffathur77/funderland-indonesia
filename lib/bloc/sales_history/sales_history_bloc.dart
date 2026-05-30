@@ -54,7 +54,10 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
 
       // ✅ fetch sekali per mode (atau forced)
       final bool needFetch =
-          !_loadedOf(mode) || event.forceRefresh || _cacheOf(mode).isEmpty;
+          !_loadedOf(mode) ||
+          event.forceRefresh ||
+          _cacheOf(mode).isEmpty ||
+          (event.searchQuery != null && event.searchQuery!.trim().isNotEmpty);
 
       if (needFetch) {
         // ✅ batas aman supaya gak nabrak 100k
@@ -110,7 +113,7 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
             );
           } else {
             raw = await bookingRepository.getPaidTransactions(
-              searchQuery: null,
+              searchQuery: event.searchQuery, // ← ubah ini
               locationId: event.locationId,
               limit: bigLimit,
               startDate: startDateStr,
@@ -125,7 +128,11 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
           );
         }
 
-        _setCache(mode, List.of(raw));
+        // Kalau search mode, jangan simpan ke cache utama
+        // supaya saat user clear search, data lengkap di-fetch ulang
+        if (event.searchQuery == null || event.searchQuery!.trim().isEmpty) {
+          _setCache(mode, List.of(raw));
+        }
       }
 
       // ✅ apply filters client-side

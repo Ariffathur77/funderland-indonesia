@@ -565,12 +565,11 @@ class _BookingFormState extends State<BookingForm> {
 
   int _companionUnitPrice(DateTime date) {
     final e = widget.event;
-    if (e.freeCompanion == true) return 0;
+    // ❌ HAPUS ini — jangan return 0 di sini
+    // if (e.freeCompanion == true) return 0;
 
-    // ✅ Cek schedule khusus dulu
     final schedule = _activeScheduleFor(date);
     if (schedule != null) {
-      // ✅ Semua hari dalam schedule = premium
       return schedule.companionWeekendPrice ??
           schedule.companionTicketPrice ??
           0;
@@ -587,14 +586,16 @@ class _BookingFormState extends State<BookingForm> {
   int _calcCompanionTotal(DateTime date, int companionQty, int ticketQty) {
     if (companionQty <= 0) return 0;
 
+    final unitPrice = _companionUnitPrice(
+      date,
+    ); // sekarang selalu dapat harga benar
+
     if (widget.event.freeCompanion == true) {
-      // 1 pendamping gratis per tiket utama, sisanya bayar
       final freeCount = ticketQty.clamp(0, companionQty);
       final paidCount = (companionQty - freeCount).clamp(0, companionQty);
-      return paidCount * _companionUnitPrice(date);
+      return paidCount * unitPrice; // ✅ 2 × Rp 20.000 = Rp 40.000
     } else {
-      // Semua pendamping bayar
-      return companionQty * _companionUnitPrice(date);
+      return companionQty * unitPrice;
     }
   }
 

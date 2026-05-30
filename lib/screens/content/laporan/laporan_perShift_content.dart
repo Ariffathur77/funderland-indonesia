@@ -38,6 +38,12 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
   String? _selectedKasirName;
   String? _selectedLokasiId;
 
+  // Event filter
+  String? _selectedEventId;
+  String? _selectedEventName;
+  List<dynamic> _activeEvents = [];
+  bool _loadingEvents = false;
+
   String _selectedFormat = 'PDF';
   DateTime? _startDate;
   DateTime? _endDate;
@@ -169,6 +175,58 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _loadActiveEvents() async {
+    if (_startDate == null || _endDate == null) return;
+
+    final startStr = DateFormat('yyyy-MM-dd').format(_pickerToWib(_startDate!));
+    final endStr = DateFormat('yyyy-MM-dd').format(_pickerToWib(_endDate!));
+
+    setState(() {
+      _loadingEvents = true;
+      _selectedEventId = null;
+      _selectedEventName = null;
+    });
+
+    try {
+      final api = context.read<ApiClient>();
+      final params = <String, String>{
+        'start_date': startStr,
+        'end_date': endStr,
+      };
+      if (_includeLokasi && (_selectedLokasiId ?? '').isNotEmpty) {
+        params['location_id'] = _selectedLokasiId!;
+      }
+
+      final res = await api.get(
+        '/reports/events/active',
+        queryParameters: params,
+        useCustomerToken: false,
+      );
+
+      List<dynamic> events = [];
+      if (res is Map) {
+        final data = res['data'];
+        if (data is Map) {
+          final inner = data['data'];
+          if (inner is Map) {
+            final ev = inner['events'];
+            if (ev is List) events = ev;
+          }
+        }
+      }
+
+      if (!mounted) return;
+      setState(() => _activeEvents = events);
+    } catch (e) {
+      developer.log('Load active events error: $e', name: 'LaporanShift');
+      if (!mounted) return;
+      setState(() => _activeEvents = []);
+    } finally {
+      if (!mounted) return;
+      setState(() => _loadingEvents = false);
+    }
+  }
+
   bool _isShiftValid() {
     if (_startDate == null || _endDate == null) return false;
     if (!_endDate!.isAfter(_startDate!)) return false;
@@ -251,6 +309,11 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
           _selectedLokasiId != null &&
           _selectedLokasiId!.trim().isNotEmpty) {
         queryParams['location_id'] = _selectedLokasiId!.trim();
+      }
+
+      // Event filter
+      if ((_selectedEventId ?? '').trim().isNotEmpty) {
+        queryParams['event_id'] = _selectedEventId!.trim();
       }
 
       developer.log('Shift export params: $queryParams', name: 'LaporanShift');
@@ -370,6 +433,104 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  InputDecoration _inputDecShift({
+    String? label,
+    String? hint,
+    IconData? prefixIcon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      filled: true,
+      fillColor: Colors.grey.shade50,
+      isDense: true,
+      prefixIcon: prefixIcon == null
+          ? null
+          : Icon(prefixIcon, size: 18, color: Colors.grey.shade700),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.blue.shade700, width: 1.4),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+    );
+  }
+
+  Widget _eventDropdownWidget() {
+    if (_loadingEvents) {
+      return Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Memuat event...',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              color: Colors.grey.shade600,
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (_activeEvents.isEmpty) {
+      return Text(
+        _isShiftValid()
+            ? 'Tidak ada event pada periode ini'
+            : 'Pilih periode shift dulu',
+        style: GoogleFonts.poppins(color: Colors.grey.shade500, fontSize: 12),
+      );
+    }
+
+    String evId(dynamic e) => (e is Map ? e['id'] : null)?.toString() ?? '';
+    String evName(dynamic e) => (e is Map ? e['name'] : null)?.toString() ?? '';
+
+    final items = _activeEvents
+        .where((e) => evId(e).isNotEmpty)
+        .map(
+          (e) => DropdownMenuItem<String>(
+            value: evId(e),
+            child: Text(
+              evName(e).isEmpty ? '-' : evName(e),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
+          ),
+        )
+        .toList();
+
+    return DropdownButtonFormField<String>(
+      value: _selectedEventId,
+      isExpanded: true,
+      hint: const Text('Semua event (opsional)'),
+      items: items,
+      onChanged: (v) => setState(() {
+        _selectedEventId = v;
+        _selectedEventName = v != null
+            ? evName(
+                _activeEvents.firstWhere((e) => evId(e) == v, orElse: () => {}),
+              )
+            : null;
+      }),
+      decoration: _inputDecShift(
+        label: 'Filter Event',
+        hint: 'Kosong = semua event',
+        prefixIcon: Icons.event_rounded,
+      ),
+    );
   }
 
   // =========================
@@ -593,7 +754,12 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
         value: _selectedLokasiId,
         hint: const Text('Pilih lokasi (opsional)'),
         items: items,
-        onChanged: (v) => setState(() => _selectedLokasiId = v),
+        onChanged: (v) => setState(() {
+          _selectedLokasiId = v;
+          _selectedEventId = null;
+          _selectedEventName = null;
+          if (_isShiftValid()) _loadActiveEvents();
+        }),
         decoration: inputDec(
           label: 'Lokasi',
           hint: 'Kosong = semua lokasi',
@@ -745,6 +911,42 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
                 if (_includeLokasi) ...[
                   const SizedBox(height: 10),
                   lokasiDropdown(),
+                ],
+                const SizedBox(height: 14),
+                if (_isShiftValid()) ...[
+                  Text(
+                    'Filter Event',
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _eventDropdownWidget(),
+                  if (_selectedEventId != null) ...[
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: () => setState(() {
+                          _selectedEventId = null;
+                          _selectedEventName = null;
+                        }),
+                        icon: const Icon(Icons.clear, size: 14),
+                        label: Text(
+                          'Reset filter event',
+                          style: GoogleFonts.poppins(fontSize: 11),
+                        ),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ],
             ),
@@ -1027,5 +1229,8 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
       else
         _endDate = newDt;
     });
+    if (_startDate != null && _endDate != null && _isShiftValid()) {
+      _loadActiveEvents();
+    }
   }
 }

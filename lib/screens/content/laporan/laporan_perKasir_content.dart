@@ -11,6 +11,7 @@ import 'package:intl/intl.dart';
 import 'package:funderland_indonesia/api/api_client.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
+import 'package:funderland_indonesia/repositories/event_location_repository.dart';
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -39,6 +40,17 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   String? _selectedKasirName;
   bool _kasirLoading = false;
 
+  // Lokasi filter (sama seperti laporan_penjualan & laporan_per_shift)
+  bool _includeLokasi = false;
+  List<dynamic> _locations = [];
+  String? _selectedLokasiId;
+
+  // Event filter (sama seperti laporan_penjualan & laporan_per_shift)
+  String? _selectedEventId;
+  String? _selectedEventName;
+  List<dynamic> _activeEvents = [];
+  bool _loadingEvents = false;
+
   bool _isLoading = false;
   double _downloadProgress = 0.0;
   String _progressMessage = '';
@@ -62,7 +74,10 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       final s = context.read<AuthBloc>().state;
       if (s is AuthAuthenticated) {
         final role = s.user.role.name.toLowerCase();
-        return role == 'admin' || role == 'superadmin' || role == 'finance';
+        return role == 'admin' ||
+            role == 'superadmin' ||
+            role == 'finance' ||
+            role.contains('admin');
       }
     } catch (_) {}
     return false;
@@ -86,7 +101,10 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   void initState() {
     super.initState();
     _jakarta();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadKasirList());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadKasirList();
+      _loadLocations();
+    });
   }
 
   // Role yang boleh tampil di dropdown kasir (exclude customer)
@@ -127,7 +145,6 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     setState(() => _kasirLoading = true);
     try {
       if (!_isAdminOrSuperadmin()) {
-        // Role kasir: hanya tampilkan dirinya sendiri
         final info = _currentUserInfo();
         if (info != null) {
           setState(() {
@@ -144,7 +161,6 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         return;
       }
 
-      // Admin/Superadmin: ambil semua user lalu filter di Flutter
       final api = context.read<ApiClient>();
       final res = await api.get('/users?limit=200', useCustomerToken: false);
 
@@ -156,7 +172,6 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         users = (data['users'] ?? data['data'] ?? []) as List;
       }
 
-      // Hanya admin, superadmin, kasir — buang customer & role lain
       final allowed = users.where(_isAllowedRole).toList();
 
       developer.log(
@@ -199,6 +214,72 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     }
   }
 
+  // ── Load Locations (sama seperti laporan_per_shift) ──────────────────────
+  Future<void> _loadLocations() async {
+    try {
+      final locationRepository = context.read<EventLocationRepository>();
+      final locs = await locationRepository.getEventLocations();
+      if (mounted) setState(() => _locations = locs);
+    } catch (e) {
+      developer.log('_loadLocations error: $e', name: 'LaporanPerKasir');
+      if (mounted) setState(() => _locations = []);
+    }
+  }
+
+  // ── Load Active Events (sama seperti laporan_per_shift & laporan_penjualan) ──
+  Future<void> _loadActiveEvents() async {
+    if (!_isDateSelected()) return;
+
+    final startStr = _startDateStr();
+    final endStr = _endDateStr();
+    if (startStr.isEmpty || endStr.isEmpty) return;
+
+    setState(() {
+      _loadingEvents = true;
+      _selectedEventId = null;
+      _selectedEventName = null;
+    });
+
+    try {
+      final api = context.read<ApiClient>();
+      final params = <String, String>{
+        'start_date': startStr,
+        'end_date': endStr,
+      };
+      if (_includeLokasi && (_selectedLokasiId ?? '').isNotEmpty) {
+        params['location_id'] = _selectedLokasiId!;
+      }
+
+      final res = await api.get(
+        '/reports/events/active',
+        queryParameters: params,
+        useCustomerToken: false,
+      );
+
+      List<dynamic> events = [];
+      if (res is Map) {
+        final data = res['data'];
+        if (data is Map) {
+          final inner = data['data'];
+          if (inner is Map) {
+            final ev = inner['events'];
+            if (ev is List) events = ev;
+          }
+        }
+      }
+
+      if (!mounted) return;
+      setState(() => _activeEvents = events);
+    } catch (e) {
+      developer.log('Load active events error: $e', name: 'LaporanPerKasir');
+      if (!mounted) return;
+      setState(() => _activeEvents = []);
+    } finally {
+      if (!mounted) return;
+      setState(() => _loadingEvents = false);
+    }
+  }
+
   // ── Date helpers ─────────────────────────────────────────────────────────
   bool _isReady() => _isDateSelected() && _selectedKasirId != null;
 
@@ -208,18 +289,22 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
   }
 
   String _startDateStr() {
-    if (_dateType == KasirReportDateType.daily && _selectedDate != null)
+    if (_dateType == KasirReportDateType.daily && _selectedDate != null) {
       return DateFormat('yyyy-MM-dd').format(_selectedDate!);
-    if (_dateType == KasirReportDateType.range && _selectedDateRange != null)
+    }
+    if (_dateType == KasirReportDateType.range && _selectedDateRange != null) {
       return DateFormat('yyyy-MM-dd').format(_selectedDateRange!.start);
+    }
     return '';
   }
 
   String _endDateStr() {
-    if (_dateType == KasirReportDateType.daily && _selectedDate != null)
+    if (_dateType == KasirReportDateType.daily && _selectedDate != null) {
       return DateFormat('yyyy-MM-dd').format(_selectedDate!);
-    if (_dateType == KasirReportDateType.range && _selectedDateRange != null)
+    }
+    if (_dateType == KasirReportDateType.range && _selectedDateRange != null) {
       return DateFormat('yyyy-MM-dd').format(_selectedDateRange!.end);
+    }
     return '';
   }
 
@@ -243,7 +328,10 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         firstDate: DateTime(2020),
         lastDate: DateTime.now(),
       );
-      if (d != null) setState(() => _selectedDate = d);
+      if (d != null) {
+        setState(() => _selectedDate = d);
+        _loadActiveEvents();
+      }
     } else {
       final r = await showDateRangePicker(
         context: context,
@@ -251,7 +339,10 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         lastDate: DateTime.now(),
         initialDateRange: _selectedDateRange,
       );
-      if (r != null) setState(() => _selectedDateRange = r);
+      if (r != null) {
+        setState(() => _selectedDateRange = r);
+        _loadActiveEvents();
+      }
     }
   }
 
@@ -288,6 +379,18 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
         'user_id': _selectedKasirId!,
       };
 
+      // ── Filter Lokasi (sama seperti laporan_per_shift) ──
+      if (_includeLokasi &&
+          _selectedLokasiId != null &&
+          _selectedLokasiId!.trim().isNotEmpty) {
+        qp['location_id'] = _selectedLokasiId!.trim();
+      }
+
+      // ── Filter Event (sama seperti laporan_penjualan & laporan_per_shift) ──
+      if ((_selectedEventId ?? '').trim().isNotEmpty) {
+        qp['event_id'] = _selectedEventId!.trim();
+      }
+
       developer.log('Kasir export: $qp', name: 'LaporanPerKasir');
       _updateProgress(0.2, 'Memuat data kasir...');
 
@@ -299,12 +402,13 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           if (total > 0) {
             final pct = (received / total * 100).toInt();
             String spd;
-            if (speed >= 1024 * 1024)
+            if (speed >= 1024 * 1024) {
               spd = '${(speed / (1024 * 1024)).toStringAsFixed(1)} MB/s';
-            else if (speed >= 1024)
+            } else if (speed >= 1024) {
               spd = '${(speed / 1024).toStringAsFixed(1)} KB/s';
-            else
+            } else {
               spd = '${speed.toStringAsFixed(0)} B/s';
+            }
             setState(() {
               _downloadProgress = received / total;
               _progressMessage = 'Mengunduh: $pct% • $spd';
@@ -369,12 +473,13 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       developer.log('Kasir export error: $e\n$st', name: 'LaporanPerKasir');
       if (!mounted) return;
       String msg = 'Gagal mengunduh laporan';
-      if (e.toString().contains('timeout'))
+      if (e.toString().contains('timeout')) {
         msg = 'Timeout — coba kurangi periode';
-      else if (e.toString().contains('kosong'))
+      } else if (e.toString().contains('kosong')) {
         msg = 'Tidak ada data untuk kasir/periode ini';
-      else
+      } else {
         msg = 'Error: $e';
+      }
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('❌ $msg')));
@@ -464,6 +569,32 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       );
     }
 
+    Widget toggleRow({
+      required String title,
+      required bool value,
+      required ValueChanged<bool> onChanged,
+    }) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+              ),
+            ),
+            Switch.adaptive(value: value, onChanged: onChanged),
+          ],
+        ),
+      );
+    }
+
     InputDecoration inputDec({String? label, String? hint, IconData? prefix}) =>
         InputDecoration(
           labelText: label,
@@ -492,7 +623,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           ),
         );
 
-    // Kasir dropdown
+    // ── Kasir dropdown ────────────────────────────────────────────────────
     Widget kasirDropdown() {
       if (_kasirLoading) {
         return Container(
@@ -583,7 +714,125 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       );
     }
 
-    // Format dropdown
+    // ── Lokasi dropdown (sama seperti laporan_per_shift) ──────────────────
+    Widget lokasiDropdown() {
+      if (_locations.isEmpty) {
+        return Text(
+          'Data lokasi belum tersedia',
+          style: GoogleFonts.poppins(color: Colors.grey.shade600, fontSize: 12),
+        );
+      }
+      String locId(dynamic l) =>
+          (l?.id ?? (l is Map ? l['id'] : null) ?? '').toString().trim();
+      String locName(dynamic l) =>
+          (l?.name ?? (l is Map ? l['name'] : null) ?? '').toString().trim();
+      final items = _locations
+          .map((l) {
+            final id = locId(l);
+            if (id.isEmpty) return null;
+            return DropdownMenuItem<String>(
+              value: id,
+              child: Text(
+                locName(l).isEmpty ? '-' : locName(l),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
+            );
+          })
+          .whereType<DropdownMenuItem<String>>()
+          .toList();
+      return DropdownButtonFormField<String>(
+        isExpanded: true,
+        value: _selectedLokasiId,
+        hint: const Text('Pilih lokasi (opsional)'),
+        items: items,
+        onChanged: (v) => setState(() {
+          _selectedLokasiId = v;
+          _selectedEventId = null;
+          _selectedEventName = null;
+          if (_isDateSelected()) _loadActiveEvents();
+        }),
+        decoration: inputDec(
+          label: 'Lokasi',
+          hint: 'Kosong = semua lokasi',
+          prefix: Icons.location_on_rounded,
+        ),
+      );
+    }
+
+    // ── Event dropdown (sama seperti laporan_penjualan & laporan_per_shift) ─
+    Widget eventDropdown() {
+      if (_loadingEvents) {
+        return Row(
+          children: [
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'Memuat event...',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: Colors.grey.shade600,
+              ),
+            ),
+          ],
+        );
+      }
+      if (_activeEvents.isEmpty) {
+        return Text(
+          _isDateSelected()
+              ? 'Tidak ada event pada periode ini'
+              : 'Pilih tanggal dulu',
+          style: GoogleFonts.poppins(color: Colors.grey.shade500, fontSize: 12),
+        );
+      }
+
+      String evId(dynamic e) => (e is Map ? e['id'] : null)?.toString() ?? '';
+      String evName(dynamic e) =>
+          (e is Map ? e['name'] : null)?.toString() ?? '';
+
+      final items = _activeEvents
+          .where((e) => evId(e).isNotEmpty)
+          .map(
+            (e) => DropdownMenuItem<String>(
+              value: evId(e),
+              child: Text(
+                evName(e).isEmpty ? '-' : evName(e),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
+            ),
+          )
+          .toList();
+
+      return DropdownButtonFormField<String>(
+        value: _selectedEventId,
+        isExpanded: true,
+        hint: const Text('Semua event (opsional)'),
+        items: items,
+        onChanged: (v) => setState(() {
+          _selectedEventId = v;
+          _selectedEventName = v != null
+              ? evName(
+                  _activeEvents.firstWhere(
+                    (e) => evId(e) == v,
+                    orElse: () => {},
+                  ),
+                )
+              : null;
+        }),
+        decoration: inputDec(
+          label: 'Filter Event',
+          hint: 'Kosong = semua event',
+          prefix: Icons.event_rounded,
+        ),
+      );
+    }
+
+    // ── Format dropdown ───────────────────────────────────────────────────
     Widget formatDropdown() => DropdownButtonFormField<String>(
       value: _selectedFormat,
       isExpanded: true,
@@ -595,7 +844,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
       decoration: inputDec(label: 'Format', prefix: Icons.description_rounded),
     );
 
-    // Date section
+    // ── Date section ──────────────────────────────────────────────────────
     Widget dateSection() {
       final seg = SegmentedButton<KasirReportDateType>(
         segments: const [
@@ -613,6 +862,9 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           _dateType = s.first;
           _selectedDate = null;
           _selectedDateRange = null;
+          _activeEvents = [];
+          _selectedEventId = null;
+          _selectedEventName = null;
         }),
       );
 
@@ -683,7 +935,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Header ───────────────────────────────────────────────────────────
+        // ── Header ────────────────────────────────────────────────────────
         Container(
           width: double.infinity,
           padding: EdgeInsets.all(isMobile ? 16 : 20),
@@ -742,7 +994,72 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
 
         const SizedBox(height: 18),
 
-        // ── Card: Kasir + Format + Tanggal ────────────────────────────────────
+        // ── Card: Filter (Lokasi + Event) — hanya admin/superadmin ────────
+        if (_isAdminOrSuperadmin()) ...[
+          card(
+            title: 'Filter Data',
+            subtitle: 'Filter lokasi dan event akan dikirim ke server.',
+            icon: Icons.filter_alt_rounded,
+            child: Column(
+              children: [
+                toggleRow(
+                  title: 'Filter Lokasi',
+                  value: _includeLokasi,
+                  onChanged: (v) => setState(() {
+                    _includeLokasi = v;
+                    if (!v) {
+                      _selectedLokasiId = null;
+                    }
+                    if (_isDateSelected()) _loadActiveEvents();
+                  }),
+                ),
+                if (_includeLokasi) ...[
+                  const SizedBox(height: 10),
+                  lokasiDropdown(),
+                ],
+                const SizedBox(height: 14),
+                if (_isDateSelected()) ...[
+                  Text(
+                    'Filter Event',
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  eventDropdown(),
+                  if (_selectedEventId != null) ...[
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: () => setState(() {
+                          _selectedEventId = null;
+                          _selectedEventName = null;
+                        }),
+                        icon: const Icon(Icons.clear, size: 14),
+                        label: Text(
+                          'Reset filter event',
+                          style: GoogleFonts.poppins(fontSize: 11),
+                        ),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
+
+        // ── Card: Kasir + Format + Tanggal ─────────────────────────────────
         card(
           title: 'Kasir, Format & Periode',
           subtitle: 'Pilih kasir, format file, dan periode laporan.',
@@ -779,7 +1096,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
 
         const SizedBox(height: 18),
 
-        // ── CTA ───────────────────────────────────────────────────────────────
+        // ── CTA ───────────────────────────────────────────────────────────
         Container(
           padding: EdgeInsets.all(isMobile ? 14 : 16),
           decoration: BoxDecoration(
@@ -861,7 +1178,7 @@ class _LaporanPerKasirContentState extends State<LaporanPerKasirContent> {
           ),
         ),
 
-        // ── Progress bar ─────────────────────────────────────────────────────
+        // ── Progress bar ──────────────────────────────────────────────────
         if (_isLoading) ...[
           const SizedBox(height: 12),
           Container(

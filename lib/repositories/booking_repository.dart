@@ -577,7 +577,7 @@ class BookingRepository {
         'page': page.toString(),
         if (locationId != null) 'location_id': locationId.toString(),
         if (searchQuery != null && searchQuery.trim().isNotEmpty)
-          'q': searchQuery.trim(),
+          'search': searchQuery.trim(),
         // Params baru
         if (startDate != null && startDate.isNotEmpty) 'start_date': startDate,
         if (endDate != null && endDate.isNotEmpty) 'end_date': endDate,

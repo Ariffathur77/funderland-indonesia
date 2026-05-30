@@ -77,6 +77,12 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
   String? _selectedKasirId; // ✅ Store user ID directly
   String? _selectedLokasiId;
 
+  // Event filter
+  String? _selectedEventId;
+  String? _selectedEventName;
+  List<dynamic> _activeEvents = [];
+  bool _loadingEvents = false;
+
   String _selectedFormat = 'PDF';
 
   ReportDateType _reportDateType = ReportDateType.daily;
@@ -259,6 +265,60 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
     }
   }
 
+  Future<void> _loadActiveEvents() async {
+    final startDate = _eventStartDate();
+    final endDate = _eventEndDate();
+    if (startDate == null || endDate == null) return;
+
+    final startStr = DateFormat('yyyy-MM-dd').format(startDate);
+    final endStr = DateFormat('yyyy-MM-dd').format(endDate);
+
+    setState(() {
+      _loadingEvents = true;
+      _selectedEventId = null;
+      _selectedEventName = null;
+    });
+
+    try {
+      final api = context.read<ApiClient>();
+      final params = <String, String>{
+        'start_date': startStr,
+        'end_date': endStr,
+      };
+      if (_includeLokasi && (_selectedLokasiId ?? '').isNotEmpty) {
+        params['location_id'] = _selectedLokasiId!;
+      }
+
+      final res = await api.get(
+        '/reports/events/active',
+        queryParameters: params,
+        useCustomerToken: false,
+      );
+
+      List<dynamic> events = [];
+      if (res is Map) {
+        final data = res['data'];
+        if (data is Map) {
+          final innerData = data['data']; // ← tambah ini
+          if (innerData is Map) {
+            final ev = innerData['events'];
+            if (ev is List) events = ev;
+          }
+        }
+      }
+
+      if (!mounted) return;
+      setState(() => _activeEvents = events);
+    } catch (e) {
+      developer.log('Load active events error: $e', name: 'LaporanPenjualan');
+      if (!mounted) return;
+      setState(() => _activeEvents = []);
+    } finally {
+      if (!mounted) return;
+      setState(() => _loadingEvents = false);
+    }
+  }
+
   bool _isDateSelected() {
     if (_reportDateType == ReportDateType.daily) return _selectedDate != null;
     return _selectedDateRange != null;
@@ -321,6 +381,11 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
           _selectedKasirId != null &&
           _selectedKasirId!.trim().isNotEmpty) {
         queryParams['user_id'] = _selectedKasirId!.trim();
+      }
+
+      // Event filter
+      if ((_selectedEventId ?? '').trim().isNotEmpty) {
+        queryParams['event_id'] = _selectedEventId!.trim();
       }
 
       // Build the full URL
@@ -1709,7 +1774,12 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
             isExpanded: true,
             hint: const Text('Pilih lokasi (opsional)'),
             items: items,
-            onChanged: (v) => setState(() => _selectedLokasiId = v),
+            onChanged: (v) => setState(() {
+              _selectedLokasiId = v;
+              _selectedEventId = null; // reset event saat lokasi ganti
+              _selectedEventName = null;
+              if (_isDateSelected()) _loadActiveEvents();
+            }),
             decoration: inputDecBlue(
               label: 'Lokasi',
               hint: 'Kosong = semua lokasi',
@@ -1786,6 +1856,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
                 );
                 if (d != null) {
                   setState(() => _selectedDate = d);
+                  _loadActiveEvents();
                 }
               } else {
                 final r = await showDateRangePicker(
@@ -1795,6 +1866,7 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
                 );
                 if (r != null) {
                   setState(() => _selectedDateRange = r);
+                  _loadActiveEvents();
                 }
               }
             },
@@ -1931,6 +2003,42 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
                     if (_includeLokasi) ...[
                       const SizedBox(height: 10),
                       lokasiDropdownBlue(),
+                    ],
+                    const SizedBox(height: 14),
+                    if (_isDateSelected()) ...[
+                      Text(
+                        'Filter Event',
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _eventDropdownWidget(), // ← panggil method class, bukan local function
+                      if (_selectedEventId != null) ...[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () => setState(() {
+                              _selectedEventId = null;
+                              _selectedEventName = null;
+                            }),
+                            icon: const Icon(Icons.clear, size: 14),
+                            label: Text(
+                              'Reset filter event',
+                              style: GoogleFonts.poppins(fontSize: 11),
+                            ),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ],
                 ),
@@ -2968,5 +3076,104 @@ class _LaporanPenjualanContentState extends State<LaporanPenjualanContent> {
   String _safeString(dynamic v) {
     if (v == null) return '';
     return v.toString().trim();
+  }
+
+  InputDecoration _inputDecBlue({
+    String? label,
+    String? hint,
+    IconData? prefixIcon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      filled: true,
+      fillColor: Colors.grey.shade50,
+      isDense: true,
+      prefixIcon: prefixIcon == null
+          ? null
+          : Icon(prefixIcon, size: 18, color: Colors.grey.shade700),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.blue.shade700, width: 1.4),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+    );
+  }
+
+  // ✅ Event dropdown widget
+  Widget _eventDropdownWidget() {
+    if (_loadingEvents) {
+      return Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Memuat event...',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              color: Colors.grey.shade600,
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (_activeEvents.isEmpty) {
+      return Text(
+        _isDateSelected()
+            ? 'Tidak ada event pada periode ini'
+            : 'Pilih tanggal dulu',
+        style: GoogleFonts.poppins(color: Colors.grey.shade500, fontSize: 12),
+      );
+    }
+
+    String evId(dynamic e) => (e is Map ? e['id'] : null)?.toString() ?? '';
+    String evName(dynamic e) => (e is Map ? e['name'] : null)?.toString() ?? '';
+
+    final items = _activeEvents
+        .where((e) => evId(e).isNotEmpty)
+        .map(
+          (e) => DropdownMenuItem<String>(
+            value: evId(e),
+            child: Text(
+              evName(e).isEmpty ? '-' : evName(e),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
+          ),
+        )
+        .toList();
+
+    return DropdownButtonFormField<String>(
+      value: _selectedEventId,
+      isExpanded: true,
+      hint: const Text('Semua event (opsional)'),
+      items: items,
+      onChanged: (v) => setState(() {
+        _selectedEventId = v;
+        _selectedEventName = v != null
+            ? evName(
+                _activeEvents.firstWhere((e) => evId(e) == v, orElse: () => {}),
+              )
+            : null;
+      }),
+      decoration: _inputDecBlue(
+        label: 'Filter Event',
+        hint: 'Kosong = semua event',
+        prefixIcon: Icons.event_rounded,
+      ),
+    );
   }
 }

@@ -38,6 +38,15 @@ class EventManagement extends Equatable {
   @JsonKey(name: 'midtrans_enabled')
   final bool midtransEnabled;
 
+  @JsonKey(name: 'promo_b2g1_enabled')
+  final bool promoB2g1Enabled;
+
+  @JsonKey(name: 'promo_b2g1_min_qty')
+  final int promoB2g1MinQty;
+
+  @JsonKey(name: 'promo_b2g1_get_qty')
+  final int promoB2g1GetQty;
+
   @JsonKey(name: 'promo_enabled')
   final bool promoEnabled;
 
@@ -101,6 +110,10 @@ class EventManagement extends Equatable {
     // ✅ NEW (default aman)
     this.cashEnabled = true,
     this.midtransEnabled = true,
+
+    this.promoB2g1Enabled = false,
+    this.promoB2g1MinQty = 2,
+    this.promoB2g1GetQty = 1,
 
     required this.promoEnabled,
     this.promoPrice,
@@ -177,6 +190,16 @@ class EventManagement extends Equatable {
       // ✅ NEW
       cashEnabled: fixedCash,
       midtransEnabled: fixedMidtrans,
+
+      promoB2g1Enabled:
+          _parseBool(json['promo_b2g1_enabled'] ?? json['promoB2g1Enabled']) ??
+          false,
+      promoB2g1MinQty: json['promo_b2g1_min_qty'] is int
+          ? json['promo_b2g1_min_qty'] as int
+          : int.tryParse('${json['promo_b2g1_min_qty'] ?? ''}') ?? 2,
+      promoB2g1GetQty: json['promo_b2g1_get_qty'] is int
+          ? json['promo_b2g1_get_qty'] as int
+          : int.tryParse('${json['promo_b2g1_get_qty'] ?? ''}') ?? 1,
 
       promoEnabled:
           _parseBool(json['promo_enabled'] ?? json['promoEnabled']) ?? false,
@@ -259,6 +282,10 @@ class EventManagement extends Equatable {
     'cash_enabled': cashEnabled,
     'midtrans_enabled': midtransEnabled,
 
+    'promo_b2g1_enabled': promoB2g1Enabled,
+    'promo_b2g1_min_qty': promoB2g1MinQty,
+    'promo_b2g1_get_qty': promoB2g1GetQty,
+
     'promo_enabled': promoEnabled,
     'promo_price': promoPrice,
     'promo_weekend_price': promoWeekendPrice,
@@ -309,6 +336,10 @@ class EventManagement extends Equatable {
     bool? cashEnabled,
     bool? midtransEnabled,
 
+    bool? promoB2g1Enabled,
+    int? promoB2g1MinQty,
+    int? promoB2g1GetQty,
+
     bool? promoEnabled,
     int? promoPrice,
     int? promoWeekendPrice,
@@ -349,6 +380,10 @@ class EventManagement extends Equatable {
       cashEnabled: fixedCash,
       midtransEnabled: fixedMid,
 
+      promoB2g1Enabled: promoB2g1Enabled ?? this.promoB2g1Enabled,
+      promoB2g1MinQty: promoB2g1MinQty ?? this.promoB2g1MinQty,
+      promoB2g1GetQty: promoB2g1GetQty ?? this.promoB2g1GetQty,
+
       promoEnabled: promoEnabled ?? this.promoEnabled,
       promoPrice: promoPrice ?? this.promoPrice,
       promoWeekendPrice: promoWeekendPrice ?? this.promoWeekendPrice,
@@ -383,6 +418,10 @@ class EventManagement extends Equatable {
     // ✅ NEW
     cashEnabled,
     midtransEnabled,
+
+    promoB2g1Enabled,
+    promoB2g1MinQty,
+    promoB2g1GetQty,
 
     promoEnabled,
     promoPrice,

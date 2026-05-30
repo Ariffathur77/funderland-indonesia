@@ -130,15 +130,13 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     required int ticketPrice,
     required int compQty,
     required int companionPrice,
-    required int apiTotal, // d.total dari backend
+    required int apiTotal,
   }) {
-    final expected = (qty * ticketPrice) + (compQty * companionPrice);
+    // ✅ Backend total adalah sumber kebenaran
+    if (apiTotal > 0) return apiTotal;
 
-    // ✅ kalau backend total valid, pakai
-    if (apiTotal > 0 && apiTotal == expected) return apiTotal;
-
-    // ✅ kalau backend total gak match (kasus data lama / bug), fallback ke expected
-    return expected;
+    // fallback kalau backend tidak kirim total
+    return (qty * ticketPrice) + (compQty * companionPrice);
   }
 
   // ✅ Fixed: Don't fall back to user phone as it might be the cashier's phone
@@ -923,7 +921,9 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
 
       int companionPrice = d.companionPriceAtTransaction;
       if (companionPrice <= 0) {
-        companionPrice = ticketPrice;
+        // Jangan fallback ke ticketPrice!
+        // Biarkan 0 atau ambil dari event.companionTicketPrice
+        companionPrice = 0;
       }
 
       final lineTotal = _safeTicketLineTotal(
@@ -1094,7 +1094,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
 
       int companionPrice = d.companionPriceAtTransaction;
       if (companionPrice <= 0) {
-        companionPrice = ticketPrice;
+        companionPrice = 0; // ← ubah dari ticketPrice ke 0
       }
 
       final lineTotal = _safeTicketLineTotal(
@@ -2005,7 +2005,13 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
         final qrCode = (addOn['qr_code'] ?? '').toString().trim();
         final name = (addOn['name'] ?? 'Add-On').toString();
         if (qrCode.isNotEmpty) {
-          addOnQrItems.add({'qr_code': qrCode, 'type': 'addon', 'name': name});
+          final status = (addOn['status'] ?? 'available').toString();
+          addOnQrItems.add({
+            'qr_code': qrCode,
+            'type': 'addon',
+            'name': name,
+            'status': status, // ✅
+          });
         }
       }
     }
@@ -2318,8 +2324,14 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             final qrData = item['qr_code'] as String;
             final name = item['name'] as String;
             final type = item['type'] as String;
-
-            return _buildQRCardAll(context, qrData, name, type: type);
+            final status = (item['status'] ?? 'available').toString();
+            return _buildQRCardAll(
+              context,
+              qrData,
+              name,
+              type: type,
+              status: status,
+            );
           },
         );
       },
@@ -2679,10 +2691,13 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
     String qrData,
     String name, {
     required String type,
+    String status = 'available',
   }) {
     final device = ResponsiveHelper.deviceSize(context);
     final isDesktopLike =
         device == DeviceSize.desktop || device == DeviceSize.tablet;
+
+    final bool isUsed = status.toLowerCase().trim() == 'used';
 
     final titleSize = switch (device) {
       DeviceSize.desktop => 14.0,
@@ -2713,7 +2728,10 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.grey.shade200),
+          border: Border.all(
+            color: isUsed ? Colors.green.shade300 : Colors.grey.shade200,
+            width: isUsed ? 1.5 : 1,
+          ),
           color: Colors.white,
         ),
         padding: EdgeInsets.all(pad),
@@ -2740,6 +2758,8 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(width: 6),
+                Flexible(child: _buildScanStatusBadge(isUsed)),
                 const Spacer(),
                 IconButton(
                   tooltip: 'Copy QR',
@@ -2767,30 +2787,77 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             ),
             const SizedBox(height: 10),
             Expanded(
-              child: Container(
-                width: double.infinity,
+              child: Stack(
                 alignment: Alignment.center,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.grey.shade200),
-                ),
-                child: LayoutBuilder(
-                  builder: (context, c) {
-                    final size = c.maxWidth.clamp(140.0, 190.0);
-                    return SizedBox(
-                      width: size,
-                      height: size,
-                      child: QrImageView(
-                        data: safeData,
-                        version: QrVersions.auto,
-                        size: size,
-                        gapless: false,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.grey.shade200),
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, c) {
+                        final size = c.maxWidth.clamp(140.0, 190.0);
+                        return ColorFiltered(
+                          colorFilter: isUsed
+                              ? const ColorFilter.matrix(<double>[
+                                  0.2126,
+                                  0.7152,
+                                  0.0722,
+                                  0,
+                                  0,
+                                  0.2126,
+                                  0.7152,
+                                  0.0722,
+                                  0,
+                                  0,
+                                  0.2126,
+                                  0.7152,
+                                  0.0722,
+                                  0,
+                                  0,
+                                  0,
+                                  0,
+                                  0,
+                                  1,
+                                  0,
+                                ])
+                              : const ColorFilter.mode(
+                                  Colors.transparent,
+                                  BlendMode.color,
+                                ),
+                          child: SizedBox(
+                            width: size,
+                            height: size,
+                            child: QrImageView(
+                              data: safeData,
+                              version: QrVersions.auto,
+                              size: size,
+                              gapless: false,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  if (isUsed)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.green.withOpacity(0.15),
+                        shape: BoxShape.circle,
                       ),
-                    );
-                  },
-                ),
+                      child: Icon(
+                        Icons.check_circle,
+                        color: Colors.green.shade600,
+                        size: 48,
+                      ),
+                    ),
+                ],
               ),
             ),
             const SizedBox(height: 10),
@@ -2798,14 +2865,33 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: Colors.grey.shade50,
+                color: isUsed ? Colors.green.shade50 : Colors.grey.shade50,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade200),
+                border: Border.all(
+                  color: isUsed ? Colors.green.shade200 : Colors.grey.shade200,
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Could add status here if needed
+                  Icon(
+                    isUsed ? Icons.check_circle : Icons.qr_code_scanner,
+                    size: 14,
+                    color: isUsed
+                        ? Colors.green.shade700
+                        : Colors.grey.shade600,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    isUsed ? 'Add-on sudah di-scan' : 'Belum di-scan',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: isUsed
+                          ? Colors.green.shade700
+                          : Colors.grey.shade600,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -2897,9 +2983,8 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                   ),
                 ),
                 const SizedBox(width: 6),
-
-                // Badge scan — Flexible supaya menyusut kalau sempit
                 Flexible(child: _buildScanStatusBadge(isUsed)),
+                const Spacer(),
 
                 // Copy button — fixed di kanan
                 IconButton(
@@ -2934,6 +3019,7 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
             const SizedBox(height: 10),
 
             // ── QR Image (greyed-out overlay kalau sudah di-scan) ──
+            // Ganti Expanded section:
             Expanded(
               child: Stack(
                 alignment: Alignment.center,
@@ -2992,7 +3078,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                       },
                     ),
                   ),
-                  // Overlay centang besar kalau sudah di-scan
                   if (isUsed)
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -3009,7 +3094,6 @@ class _SalesDetailScreenState extends State<SalesDetailScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 10),
 
             // ── Footer: teks keterangan status ──
             Container(

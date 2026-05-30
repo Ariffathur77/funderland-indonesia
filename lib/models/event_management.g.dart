@@ -19,6 +19,9 @@ EventManagement _$EventManagementFromJson(
   freeCompanion: json['free_companion'] as bool,
   cashEnabled: json['cash_enabled'] as bool? ?? true,
   midtransEnabled: json['midtrans_enabled'] as bool? ?? true,
+  promoB2g1Enabled: json['promo_b2g1_enabled'] as bool? ?? false,
+  promoB2g1MinQty: (json['promo_b2g1_min_qty'] as num?)?.toInt() ?? 2,
+  promoB2g1GetQty: (json['promo_b2g1_get_qty'] as num?)?.toInt() ?? 1,
   promoEnabled: json['promo_enabled'] as bool,
   promoPrice: (json['promo_price'] as num?)?.toInt(),
   promoWeekendPrice: (json['promo_weekend_price'] as num?)?.toInt(),
@@ -43,32 +46,42 @@ EventManagement _$EventManagementFromJson(
           ?.map((e) => SaleEvent.fromJson(e as Map<String, dynamic>))
           .toList() ??
       const [],
+  priceSchedules:
+      (json['price_schedules'] as List<dynamic>?)
+          ?.map((e) => EventPriceSchedule.fromJson(e as Map<String, dynamic>))
+          .toList() ??
+      const [],
 );
 
-Map<String, dynamic> _$EventManagementToJson(EventManagement instance) =>
-    <String, dynamic>{
-      'id': instance.id,
-      'name': instance.name,
-      'description': instance.description,
-      'ticket_price': instance.ticketPrice,
-      'weekend_price': instance.weekendPrice,
-      'companion_ticket_price': instance.companionTicketPrice,
-      'companion_weekend_price': instance.companionWeekendPrice,
-      'free_companion': instance.freeCompanion,
-      'cash_enabled': instance.cashEnabled,
-      'midtrans_enabled': instance.midtransEnabled,
-      'promo_enabled': instance.promoEnabled,
-      'promo_price': instance.promoPrice,
-      'promo_weekend_price': instance.promoWeekendPrice,
-      'promo_start_date': instance.promoStartDate?.toIso8601String(),
-      'promo_end_date': instance.promoEndDate?.toIso8601String(),
-      'start_date': instance.startDate.toIso8601String(),
-      'end_date': instance.endDate.toIso8601String(),
-      'banner_image': instance.bannerImage,
-      'created_at': instance.createdAt.toIso8601String(),
-      'updated_at': instance.updatedAt.toIso8601String(),
-      'category': instance.category.toJson(),
-      'location': instance.location.toJson(),
-      'devices': instance.devices.map((e) => e.toJson()).toList(),
-      'sale_events': instance.saleEvents.map((e) => e.toJson()).toList(),
-    };
+Map<String, dynamic> _$EventManagementToJson(
+  EventManagement instance,
+) => <String, dynamic>{
+  'id': instance.id,
+  'name': instance.name,
+  'description': instance.description,
+  'ticket_price': instance.ticketPrice,
+  'weekend_price': instance.weekendPrice,
+  'companion_ticket_price': instance.companionTicketPrice,
+  'companion_weekend_price': instance.companionWeekendPrice,
+  'free_companion': instance.freeCompanion,
+  'cash_enabled': instance.cashEnabled,
+  'midtrans_enabled': instance.midtransEnabled,
+  'promo_b2g1_enabled': instance.promoB2g1Enabled,
+  'promo_b2g1_min_qty': instance.promoB2g1MinQty,
+  'promo_b2g1_get_qty': instance.promoB2g1GetQty,
+  'promo_enabled': instance.promoEnabled,
+  'promo_price': instance.promoPrice,
+  'promo_weekend_price': instance.promoWeekendPrice,
+  'promo_start_date': instance.promoStartDate?.toIso8601String(),
+  'promo_end_date': instance.promoEndDate?.toIso8601String(),
+  'start_date': instance.startDate.toIso8601String(),
+  'end_date': instance.endDate.toIso8601String(),
+  'banner_image': instance.bannerImage,
+  'created_at': instance.createdAt.toIso8601String(),
+  'updated_at': instance.updatedAt.toIso8601String(),
+  'category': instance.category.toJson(),
+  'location': instance.location.toJson(),
+  'devices': instance.devices.map((e) => e.toJson()).toList(),
+  'sale_events': instance.saleEvents.map((e) => e.toJson()).toList(),
+  'price_schedules': instance.priceSchedules.map((e) => e.toJson()).toList(),
+};
