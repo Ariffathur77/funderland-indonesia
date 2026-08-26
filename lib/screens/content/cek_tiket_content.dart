@@ -56,6 +56,7 @@ class _TicketDetail {
   final String? usedAt;
   final String ticketType;
   final int? usedDeviceId;
+  final String? usedDeviceName;
 
   _TicketDetail({
     required this.id,
@@ -64,6 +65,7 @@ class _TicketDetail {
     this.usedAt,
     required this.ticketType,
     this.usedDeviceId,
+    this.usedDeviceName,
   });
 
   factory _TicketDetail.fromJson(Map<String, dynamic> j) => _TicketDetail(
@@ -73,17 +75,8 @@ class _TicketDetail {
     usedAt: j['used_at'],
     ticketType: j['ticket_type'] ?? 'REGULAR',
     usedDeviceId: j['used_device_id'],
+    usedDeviceName: j['used_device_name'],
   );
-}
-
-class _DeviceInfo {
-  final int id;
-  final String name;
-
-  _DeviceInfo({required this.id, required this.name});
-
-  factory _DeviceInfo.fromJson(Map<String, dynamic> j) =>
-      _DeviceInfo(id: j['id'], name: j['name'] ?? '-');
 }
 
 class _BookingDetail {
@@ -122,6 +115,48 @@ class _BookingDetail {
   }
 }
 
+class _AddOn {
+  final int id;
+  final String name;
+  final double basePrice;
+  final bool printQr;
+  final int qty;
+  final double priceAtTransaction;
+  final double total;
+  final String? qrCode;
+  final String status;
+  final String? usedAt;
+  final String? usedDeviceName;
+
+  _AddOn({
+    required this.id,
+    required this.name,
+    required this.basePrice,
+    required this.printQr,
+    required this.qty,
+    required this.priceAtTransaction,
+    required this.total,
+    this.qrCode,
+    required this.status,
+    this.usedAt,
+    this.usedDeviceName,
+  });
+
+  factory _AddOn.fromJson(Map<String, dynamic> j) => _AddOn(
+    id: j['id'] ?? 0,
+    name: j['name'] ?? '-',
+    basePrice: (j['base_price'] ?? 0).toDouble(),
+    printQr: j['print_qr'] ?? false,
+    qty: j['qty'] ?? 1,
+    priceAtTransaction: (j['price_at_transaction'] ?? 0).toDouble(),
+    total: (j['total'] ?? 0).toDouble(),
+    qrCode: j['qr_code'],
+    status: j['status'] ?? 'available',
+    usedAt: j['used_at'],
+    usedDeviceName: j['used_device_name'],
+  );
+}
+
 class _BookingData {
   final String bookingId;
   final String orderId;
@@ -137,6 +172,8 @@ class _BookingData {
   final String paymentStatusText;
   final String paymentMethod;
   final List<_BookingDetail> details;
+  final List<_AddOn> addOns;
+  final double addOnTotal;
 
   _BookingData({
     required this.bookingId,
@@ -153,6 +190,8 @@ class _BookingData {
     required this.paymentStatusText,
     required this.paymentMethod,
     required this.details,
+    required this.addOns,
+    required this.addOnTotal,
   });
 
   factory _BookingData.fromJson(Map<String, dynamic> j) => _BookingData(
@@ -171,6 +210,10 @@ class _BookingData {
     paymentMethod: j['payment_method'] ?? '-',
     details: (j['details'] as List<dynamic>? ?? [])
         .map((d) => _BookingDetail.fromJson(d))
+        .toList(),
+    addOnTotal: (j['add_on_total'] ?? 0).toDouble(),
+    addOns: (j['add_ons'] as List<dynamic>? ?? [])
+        .map((a) => _AddOn.fromJson(a))
         .toList(),
   );
 
@@ -197,8 +240,9 @@ class _CekTiketContentState extends State<CekTiketContent> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _focusNode = FocusNode();
 
-  Map<int, String> _deviceMap = {};
   Timer? _debounce;
+
+  Map<int, String> _deviceMap = {};
 
   // Search suggestion state
   bool _searching = false;
@@ -287,6 +331,32 @@ class _CekTiketContentState extends State<CekTiketContent> {
     }
   }
 
+  Future<void> _fetchDevices() async {
+    final token = _getToken();
+    if (token == null) return;
+    try {
+      final res = await http
+          .get(
+            Uri.parse('https://funderlandindonesia.com/api/v1/devices'),
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final json = jsonDecode(res.body);
+        if (json['success'] == true && json['data'] is List) {
+          final map = <int, String>{};
+          for (final d in json['data']) {
+            map[d['id']] = d['name'] ?? '-';
+          }
+          if (mounted) setState(() => _deviceMap = map);
+        }
+      }
+    } catch (_) {}
+  }
+
   // ── Pilih suggestion → langsung load detail ────────────────
   Future<void> _selectSuggestion(_SearchResult s) async {
     _focusNode.unfocus();
@@ -370,32 +440,6 @@ class _CekTiketContentState extends State<CekTiketContent> {
     await _loadDetail(salesId);
   }
 
-  Future<void> _fetchDevices() async {
-    final token = _getToken();
-    if (token == null) return;
-    try {
-      final res = await http
-          .get(
-            Uri.parse('https://funderlandindonesia.com/api/v1/devices'),
-            headers: {
-              'Accept': 'application/json',
-              'Authorization': 'Bearer $token',
-            },
-          )
-          .timeout(const Duration(seconds: 10));
-      if (res.statusCode == 200) {
-        final json = jsonDecode(res.body);
-        if (json['success'] == true && json['data'] is List) {
-          final map = <int, String>{};
-          for (final d in json['data']) {
-            map[d['id']] = d['name'] ?? '-';
-          }
-          if (mounted) setState(() => _deviceMap = map);
-        }
-      }
-    } catch (_) {}
-  }
-
   // ── FORMAT helpers (sama seperti sebelumnya) ──────────────
   String _formatDate(String iso) {
     try {
@@ -461,6 +505,10 @@ class _CekTiketContentState extends State<CekTiketContent> {
                       const SizedBox(height: 16),
                       _buildTicketStats(_data!),
                       const SizedBox(height: 16),
+                      if (_data!.addOns.isNotEmpty) ...[
+                        _buildAddOnsSection(_data!),
+                        const SizedBox(height: 16),
+                      ],
                       ..._data!.details.map(_buildDetailSection),
                     ],
                   ],
@@ -1228,10 +1276,25 @@ class _CekTiketContentState extends State<CekTiketContent> {
     final statusLabel = _statusLabel(ticket.status);
     final statusIcon = _statusIcon(ticket.status);
 
-    // ← TAMBAH: resolve nama device
-    final deviceName = ticket.usedDeviceId != null
+    // Nama device terdaftar di sistem (mis. "Trial Device") dari used_device_id
+    final registeredDeviceName = ticket.usedDeviceId != null
         ? _deviceMap[ticket.usedDeviceId!]
         : null;
+
+    // Nama HP gate keeper yang melakukan scan (kalau scan via app gate keeper)
+    final scannerDeviceName = ticket.usedDeviceName;
+
+    // Gabungkan untuk tampilan
+    String? deviceLabel;
+    if (registeredDeviceName != null && registeredDeviceName.isNotEmpty) {
+      if (scannerDeviceName != null && scannerDeviceName.isNotEmpty) {
+        deviceLabel = '$registeredDeviceName · $scannerDeviceName';
+      } else {
+        deviceLabel = registeredDeviceName;
+      }
+    } else if (scannerDeviceName != null && scannerDeviceName.isNotEmpty) {
+      deviceLabel = scannerDeviceName;
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1278,7 +1341,7 @@ class _CekTiketContentState extends State<CekTiketContent> {
                     ),
                   ),
                 // ← TAMBAH: nama device
-                if (deviceName != null)
+                if (deviceLabel != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Row(
@@ -1289,11 +1352,14 @@ class _CekTiketContentState extends State<CekTiketContent> {
                           color: Colors.grey.shade400,
                         ),
                         const SizedBox(width: 3),
-                        Text(
-                          deviceName,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey.shade500,
+                        Expanded(
+                          child: Text(
+                            deviceLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey.shade500,
+                            ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
@@ -1324,6 +1390,218 @@ class _CekTiketContentState extends State<CekTiketContent> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAddOnsSection(_BookingData d) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.purple.shade50,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(16),
+              ),
+              border: Border(bottom: BorderSide(color: Colors.purple.shade100)),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.extension_rounded,
+                  color: Colors.purple.shade600,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Add-Ons',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: Colors.purple.shade800,
+                    ),
+                  ),
+                ),
+                Text(
+                  _formatCurrency(d.addOnTotal),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.purple.shade700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // List add-on cards
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(children: d.addOns.map(_buildAddOnCard).toList()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAddOnCard(_AddOn addon) {
+    final statusColor = _statusColor(addon.status);
+    final statusLabel = _statusLabel(addon.status);
+    final statusIcon = _statusIcon(addon.status);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: statusColor.withOpacity(0.04),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: statusColor.withOpacity(0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: Colors.purple.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.extension_rounded,
+                  color: Colors.purple.shade400,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      addon.name,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    Text(
+                      '${addon.qty}x  ${_formatCurrency(addon.priceAtTransaction)}  =  ${_formatCurrency(addon.total)}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                    if (addon.usedAt != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          'Digunakan: ${_formatDate(addon.usedAt!)}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      ),
+                    if (addon.usedDeviceName != null &&
+                        addon.usedDeviceName!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.devices_rounded,
+                              size: 11,
+                              color: Colors.grey.shade400,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              addon.usedDeviceName!,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey.shade500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: statusColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(statusIcon, size: 12, color: statusColor),
+                    const SizedBox(width: 4),
+                    Text(
+                      statusLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: statusColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          // QR code row — hanya tampil kalau print_qr: true
+          if (addon.printQr && addon.qrCode != null && addon.qrCode!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                children: [
+                  const SizedBox(width: 50), // align dengan teks di atas
+                  Icon(
+                    Icons.qr_code_rounded,
+                    size: 14,
+                    color: Colors.grey.shade400,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    addon.qrCode!,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

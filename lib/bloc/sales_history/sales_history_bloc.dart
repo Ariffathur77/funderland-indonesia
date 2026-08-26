@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/bloc/sales_history/sales_history_event.dart';
@@ -27,7 +28,7 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
 
   SalesHistoryBloc({required this.bookingRepository})
     : super(SalesHistoryInitial()) {
-    on<LoadSalesHistory>(_onLoadSalesHistory);
+    on<LoadSalesHistory>(_onLoadSalesHistory, transformer: sequential());
     on<LoadSalesDetail>(_onLoadSalesDetail);
     on<PrintTickets>(_onPrintTickets);
     on<ShareTicketsViaWhatsApp>(_onShareTicketsViaWhatsApp);
@@ -42,7 +43,6 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     LoadSalesHistory event,
     Emitter<SalesHistoryState> emit,
   ) async {
-    // kalau navigasi page biasa => jangan shimmer full
     if (state is SalesHistoryLoaded && !event.fetchAll) {
       emit((state as SalesHistoryLoaded).copyWith(isLoadingMore: true));
     } else {
@@ -52,7 +52,6 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     try {
       final mode = event.mode;
 
-      // ✅ fetch sekali per mode (atau forced)
       final bool needFetch =
           !_loadedOf(mode) ||
           event.forceRefresh ||
@@ -60,16 +59,8 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
           (event.searchQuery != null && event.searchQuery!.trim().isNotEmpty);
 
       if (needFetch) {
-        // ✅ batas aman supaya gak nabrak 100k
-        // (kalau butuh > 10k, solusi terbaik: server-side export atau server paging)
-        const int kMaxFetchLimit = 10000;
-
-        // kalau fetchAll (export) => ambil sebanyak pageSize (dibatasi max)
-        // kalau bukan => ambil "lebih banyak" biar paging client-side enak
-        final int requested = (event.pageSize <= 0 ? 20 : event.pageSize);
-        final int bigLimit = event.fetchAll
-            ? requested.clamp(1, kMaxFetchLimit)
-            : (requested * 20).clamp(100, kMaxFetchLimit);
+        const int kMaxFetchLimit = 50000;
+        final int bigLimit = kMaxFetchLimit;
 
         late final List<Transaction> raw;
 
@@ -80,10 +71,6 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
             limit: bigLimit,
           );
         } else if (mode == SalesHistoryMode.paid) {
-          // ✅ Use /reports/transactions endpoint for laporan penjualan
-          // This endpoint has ticket_quantity and companion_quantity fields
-          // Note: /reports/transactions requires start_date and end_date parameters
-          // If not provided, use a wide date range to get all transactions
           String? startDateStr;
           String? endDateStr;
 
@@ -91,35 +78,27 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
             startDateStr = event.startDate!.toIso8601String().split('T').first;
             endDateStr = event.endDate!.toIso8601String().split('T').first;
           } else {
-            // Default: last 30 days for Riwayat Penjualan
             final now = DateTime.now();
             final thirtyDaysAgo = now.subtract(const Duration(days: 30));
             startDateStr = thirtyDaysAgo.toIso8601String().split('T').first;
             endDateStr = now.toIso8601String().split('T').first;
           }
 
-          // ✅ Use pagination method if fetchAll (export) to get more than 500 records
-          if (event.fetchAll) {
-            // Note: Progress will be shown via UI progress message
-            // The bloc doesn't have message parameter in SalesHistoryLoading
-
-            raw = await bookingRepository.getAllPaidTransactionsWithPagination(
-              searchQuery: null,
-              locationId: event.locationId,
-              maxTotal: bigLimit, // Use the calculated limit (up to 10000)
-              pageSize: 500, // Server limit per page
-              startDate: startDateStr,
-              endDate: endDateStr,
-            );
-          } else {
-            raw = await bookingRepository.getPaidTransactions(
-              searchQuery: event.searchQuery, // ← ubah ini
-              locationId: event.locationId,
-              limit: bigLimit,
-              startDate: startDateStr,
-              endDate: endDateStr,
-            );
-          }
+          // ✅ Semua kondisi pakai pagination kalau > 500
+          // (baik fetchAll maupun tampilan normal)
+          raw = await bookingRepository
+              .getAllPaidTransactionsWithPagination(
+                searchQuery: event.fetchAll ? null : event.searchQuery,
+                locationId: event.locationId,
+                maxTotal: bigLimit,
+                pageSize: 500, // batas server per page
+                startDate: startDateStr,
+                endDate: endDateStr,
+              )
+              .timeout(
+                const Duration(minutes: 2),
+                onTimeout: () => throw Exception('Request timeout, coba lagi'),
+              );
         } else {
           raw = await bookingRepository.getAllTransactions(
             searchQuery: null,
@@ -128,15 +107,14 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
           );
         }
 
-        // Kalau search mode, jangan simpan ke cache utama
-        // supaya saat user clear search, data lengkap di-fetch ulang
+        // ✅ Simpan ke cache hanya kalau bukan search mode
         if (event.searchQuery == null || event.searchQuery!.trim().isEmpty) {
           _setCache(mode, List.of(raw));
         }
-      }
+      } // ← tutup if (needFetch)
 
       // ✅ apply filters client-side
-      final filtered = _applyClientFilters(
+      final filteredForCounts = _applyClientFilters(
         _cacheOf(mode),
         mode: mode,
         searchQuery: event.searchQuery,
@@ -144,7 +122,14 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
         end: event.endDate,
         currentUserName: event.currentUserName,
         currentUserPhone: event.currentUserPhone,
+        paymentCategory: null,
       );
+
+      final filtered = event.paymentCategory == null
+          ? filteredForCounts
+          : filteredForCounts
+                .where((t) => _matchesPaymentCategory(t, event.paymentCategory))
+                .toList();
 
       // ✅ sort
       filtered.sort((a, b) {
@@ -159,7 +144,7 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
 
       final totalCount = filtered.length;
 
-      // ✅ NEW: kalau fetchAll (export) => return semua data filtered, tanpa paging
+      // ✅ fetchAll => return semua tanpa paging
       if (event.fetchAll) {
         emit(
           SalesHistoryLoaded(
@@ -170,6 +155,7 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
             pageSize: totalCount <= 0 ? 1 : totalCount,
             hasMore: false,
             isLoadingMore: false,
+            categoryCounts: _computeCategoryCounts(filteredForCounts),
           ),
         );
         return;
@@ -196,6 +182,7 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
           pageSize: pageSize,
           hasMore: currentPage < totalPages,
           isLoadingMore: false,
+          categoryCounts: _computeCategoryCounts(filteredForCounts),
         ),
       );
     } catch (e) {
@@ -211,6 +198,7 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     DateTime? end,
     String? currentUserName,
     String? currentUserPhone,
+    String? paymentCategory,
   }) {
     final q = (searchQuery ?? '').trim().toLowerCase();
 
@@ -220,23 +208,21 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
     }
 
     bool matchDate(Transaction t) {
-      if (start == null && end == null) return true;
+      if (mode == SalesHistoryMode.paid) return true;
 
+      if (start == null && end == null) return true;
       final base = (mode == SalesHistoryMode.checkin)
           ? (t.checkinAt ?? t.transactionDate)
           : t.transactionDate;
       final dt = toWib(base);
-
       if (start != null) {
         final s = DateTime(start.year, start.month, start.day);
         if (dt.isBefore(s)) return false;
       }
-
       if (end != null) {
         final e = DateTime(end.year, end.month, end.day, 23, 59, 59, 999);
         if (dt.isAfter(e)) return false;
       }
-
       return true;
     }
 
@@ -265,7 +251,163 @@ class SalesHistoryBloc extends Bloc<SalesHistoryEvent, SalesHistoryState> {
           locationName.contains(q);
     }
 
-    return txs.where((t) => matchDate(t) && matchSearch(t)).toList();
+    // ✅ NEW: filter kategori pembayaran, logika sama persis dengan _computeCategoryCounts
+    bool matchCategory(Transaction t) {
+      if (paymentCategory == null || paymentCategory.isEmpty) return true;
+
+      final pm = (t.paymentMethod ?? '').toString().trim().toUpperCase();
+
+      bool isTunai() => pm == 'TUNAI' || pm == 'CASH' || pm == 'KAS';
+
+      bool isNonTunai() =>
+          pm == 'NON-TUNAI' ||
+          pm == 'NON TUNAI' ||
+          pm == 'DEBIT' ||
+          pm == 'KARTU' ||
+          pm.contains('EDC');
+
+      bool isMidtrans() {
+        final oid = (t.orderId ?? '').toString().trim().toUpperCase();
+        final pid = t.id.toString().trim().toLowerCase();
+        final isBookingId =
+            oid.startsWith('FN-ORDER-') || pid.startsWith('booking-');
+        if (!isBookingId) return false;
+        if (isTunai() || isNonTunai()) return false;
+        return pm.contains('QRIS') ||
+            pm.contains('GOPAY') ||
+            pm.contains('GO-PAY') ||
+            pm.contains('CREDIT') ||
+            pm.contains('CARD') ||
+            pm.contains('VA') ||
+            pm.contains('VIRTUAL') ||
+            pm.contains('BANK') ||
+            pm.contains('TRANSFER') ||
+            pm.contains('SHOPEE') ||
+            pm.contains('DANA') ||
+            pm.contains('OVO') ||
+            pm.contains('LINKAJA') ||
+            pm.contains('ALFAMART') ||
+            pm.contains('INDOMARET') ||
+            pm.contains('MIDTRANS') ||
+            pm.contains('SNAP');
+      }
+
+      switch (paymentCategory) {
+        case 'tunai':
+          return isTunai();
+        case 'non_tunai':
+          return isNonTunai();
+        case 'midtrans':
+          return isMidtrans();
+        default:
+          return true;
+      }
+    }
+
+    return txs
+        .where((t) => matchDate(t) && matchSearch(t) && matchCategory(t))
+        .toList();
+  }
+
+  bool _matchesPaymentCategory(Transaction t, String? category) {
+    if (category == null || category.isEmpty) return true;
+
+    final pm = (t.paymentMethod ?? '').toString().trim().toUpperCase();
+
+    bool isTunai() => pm == 'TUNAI' || pm == 'CASH' || pm == 'KAS';
+
+    bool isNonTunai() =>
+        pm == 'NON-TUNAI' ||
+        pm == 'NON TUNAI' ||
+        pm == 'DEBIT' ||
+        pm == 'KARTU' ||
+        pm.contains('EDC');
+
+    bool isMidtrans() {
+      final oid = (t.orderId ?? '').toString().trim().toUpperCase();
+      final pid = t.id.toString().trim().toLowerCase();
+      final isBookingId =
+          oid.startsWith('FN-ORDER-') || pid.startsWith('booking-');
+      if (!isBookingId) return false;
+      if (isTunai() || isNonTunai()) return false;
+      return pm.contains('QRIS') ||
+          pm.contains('GOPAY') ||
+          pm.contains('GO-PAY') ||
+          pm.contains('CREDIT') ||
+          pm.contains('CARD') ||
+          pm.contains('VA') ||
+          pm.contains('VIRTUAL') ||
+          pm.contains('BANK') ||
+          pm.contains('TRANSFER') ||
+          pm.contains('SHOPEE') ||
+          pm.contains('DANA') ||
+          pm.contains('OVO') ||
+          pm.contains('LINKAJA') ||
+          pm.contains('ALFAMART') ||
+          pm.contains('INDOMARET') ||
+          pm.contains('MIDTRANS') ||
+          pm.contains('SNAP');
+    }
+
+    switch (category) {
+      case 'tunai':
+        return isTunai();
+      case 'non_tunai':
+        return isNonTunai();
+      case 'midtrans':
+        return isMidtrans();
+      default:
+        return true;
+    }
+  }
+
+  Map<String, int> _computeCategoryCounts(List<Transaction> txs) {
+    bool isTunai(Transaction t) {
+      final pm = (t.paymentMethod ?? '').toString().trim().toUpperCase();
+      return pm == 'TUNAI' || pm == 'CASH' || pm == 'KAS';
+    }
+
+    bool isNonTunai(Transaction t) {
+      final pm = (t.paymentMethod ?? '').toString().trim().toUpperCase();
+      return pm == 'NON-TUNAI' ||
+          pm == 'NON TUNAI' ||
+          pm == 'DEBIT' ||
+          pm == 'KARTU' ||
+          pm.contains('EDC');
+    }
+
+    bool isMidtrans(Transaction t) {
+      final oid = (t.orderId ?? '').toString().trim().toUpperCase();
+      final pid = t.id.toString().trim().toLowerCase();
+      final pm = (t.paymentMethod ?? '').toString().trim().toUpperCase();
+      final isBookingId =
+          oid.startsWith('FN-ORDER-') || pid.startsWith('booking-');
+      if (!isBookingId) return false;
+      if (isTunai(t) || isNonTunai(t)) return false;
+      return pm.contains('QRIS') ||
+          pm.contains('GOPAY') ||
+          pm.contains('GO-PAY') ||
+          pm.contains('CREDIT') ||
+          pm.contains('CARD') ||
+          pm.contains('VA') ||
+          pm.contains('VIRTUAL') ||
+          pm.contains('BANK') ||
+          pm.contains('TRANSFER') ||
+          pm.contains('SHOPEE') ||
+          pm.contains('DANA') ||
+          pm.contains('OVO') ||
+          pm.contains('LINKAJA') ||
+          pm.contains('ALFAMART') ||
+          pm.contains('INDOMARET') ||
+          pm.contains('MIDTRANS') ||
+          pm.contains('SNAP');
+    }
+
+    return {
+      'tunai': txs.where(isTunai).length,
+      'non_tunai': txs.where(isNonTunai).length,
+      'midtrans': txs.where(isMidtrans).length,
+    };
   }
 
   Future<void> _onClearCache(

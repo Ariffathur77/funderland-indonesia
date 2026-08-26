@@ -1,21 +1,14 @@
 // lib/screens/content/transaksi/riwayat_penjualan_content.dart
 // ignore_for_file: file_names
-
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
-
-import 'package:file_saver/file_saver.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:funderland_indonesia/api/api_client.dart';
+import 'package:funderland_indonesia/utils/pdf_downloader.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:funderland_indonesia/models/transaction.dart';
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:share_plus/share_plus.dart';
 
 import 'package:funderland_indonesia/bloc/auth/auth_bloc.dart';
 import 'package:funderland_indonesia/bloc/auth/auth_state.dart';
@@ -37,9 +30,16 @@ DateTime toWib(DateTime dt) {
 
 final DateFormat _fmtDateTimeWib = DateFormat('d MMM yyyy, HH:mm', 'id_ID');
 final DateFormat _fmtDateOnlyWib = DateFormat('dd MMM yyyy', 'id_ID');
-final DateFormat _fmtExportNowWib = DateFormat('dd MMMM yyyy, HH:mm', 'id_ID');
-final DateFormat _fmtExportFileNameWib = DateFormat('yyyyMMdd_HHmm', 'id_ID');
-final DateFormat _fmtDateTimeShortWib = DateFormat('dd/MM/yyyy HH:mm', 'id_ID');
+
+String displayTransactionId(dynamic id) {
+  final raw = (id ?? '').toString().trim();
+  if (raw.isEmpty) return '-';
+  final lower = raw.toLowerCase();
+  if (lower.startsWith('booking-')) {
+    return raw.substring('booking-'.length);
+  }
+  return raw;
+}
 
 // ==========================
 // SEARCH FIELD (RESPONSIVE)
@@ -187,8 +187,23 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
   int _totalPages = 1;
   int _totalCount = 0;
   int _pageSize = 20;
+  Map<String, int> _categoryCounts = {
+    'tunai': 0,
+    'non_tunai': 0,
+    'midtrans': 0,
+  };
+
+  // ✅ [FIX] Total keseluruhan semua kategori (Tunai + Non Tunai + Midtrans),
+  // dipakai untuk badge header supaya tidak ikut angka tab yang lagi aktif.
+  int get _overallTotalCount =>
+      (_categoryCounts['tunai'] ?? 0) +
+      (_categoryCounts['non_tunai'] ?? 0) +
+      (_categoryCounts['midtrans'] ?? 0);
 
   bool _isLoadingMore = false;
+  bool _isRefreshing = false;
+  final ApiClient _apiClient = ApiClient();
+  bool _isExportingScanPdf = false;
 
   late TextEditingController _searchController;
   bool _didInitialLoad = false;
@@ -220,9 +235,22 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
     super.dispose();
   }
 
+  // ✅ [FIX] Set loading state SEGERA saat tab berganti, sebelum request baru
+  // selesai. Ini mencegah UI menampilkan empty state palsu karena
+  // _pageTransactions masih berisi data dari tab sebelumnya yang setelah
+  // difilter ulang jadi kosong.
   void _onTabChanged() {
     if (_tabController.indexIsChanging) return;
-    setState(() => _selectedTabIndex = _tabController.index);
+    setState(() {
+      _selectedTabIndex = _tabController.index;
+      _isLoadingMore = true;
+    });
+    _loadTransactionsWithFilters(
+      searchQuery: searchQuery.trim().isEmpty ? null : searchQuery.trim(),
+      dateRange: selectedDateRange,
+      page: 1,
+      forceRefresh: true,
+    );
   }
 
   bool _isTunaiTx(Transaction t) {
@@ -261,13 +289,26 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
   int _getTabCount(int tabIndex) {
     switch (tabIndex) {
       case 0:
-        return _pageTransactions.where((t) => _isTunaiTx(t)).length;
+        return _categoryCounts['tunai'] ?? 0;
       case 1:
-        return _pageTransactions.where((t) => _isNonTunaiTx(t)).length;
+        return _categoryCounts['non_tunai'] ?? 0;
       case 2:
-        return _pageTransactions.where((t) => _isMidtransCategory(t)).length;
+        return _categoryCounts['midtrans'] ?? 0;
       default:
-        return _pageTransactions.length;
+        return _totalCount;
+    }
+  }
+
+  String? _tabToCategory(int tabIndex) {
+    switch (tabIndex) {
+      case 0:
+        return 'tunai';
+      case 1:
+        return 'non_tunai';
+      case 2:
+        return 'midtrans';
+      default:
+        return null;
     }
   }
 
@@ -288,6 +329,16 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
   String _safeStr(dynamic v, {String fallback = '-'}) {
     final s = (v ?? '').toString().trim();
     return s.isEmpty ? fallback : s;
+  }
+
+  String _displayTransactionId(dynamic id) {
+    final raw = (id ?? '').toString().trim();
+    if (raw.isEmpty) return '-';
+    final lower = raw.toLowerCase();
+    if (lower.startsWith('booking-')) {
+      return raw.substring('booking-'.length);
+    }
+    return raw;
   }
 
   int _safeInt(dynamic v, {int fallback = 0}) {
@@ -493,11 +544,21 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
       }
     }
 
-    if (page != _currentPage) setState(() => _isLoadingMore = true);
+    // ✅ [FIX] Tampilkan loading juga saat forceRefresh (misal ganti tab,
+    // ganti periode, atau search), bukan cuma saat pindah halaman.
+    // Sebelumnya kondisi ini hanya `page != _currentPage`, sehingga ganti
+    // tab pada halaman yang sama tidak memicu loading indicator.
+    if (forceRefresh || page != _currentPage) {
+      setState(() {
+        _isLoadingMore = true;
+        if (forceRefresh) _isRefreshing = true;
+      });
+    }
 
     context.read<SalesHistoryBloc>().add(
       LoadSalesHistory(
         mode: SalesHistoryMode.paid,
+        paymentCategory: _tabToCategory(_selectedTabIndex),
         currentUserName: currentUserName,
         currentUserPhone: currentUserPhone,
         searchQuery: searchQuery,
@@ -533,6 +594,56 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
     }
   }
 
+  Future<void> _openExportScanDialog() async {
+    final range = await showDialog<DateTimeRange>(
+      context: context,
+      builder: (dialogContext) => const _ExportScanDateDialog(),
+    );
+    if (range == null) return;
+    if (!mounted) return;
+    _exportScanHistoryPdf(range);
+  }
+
+  Future<void> _exportScanHistoryPdf(DateTimeRange range) async {
+    if (_isExportingScanPdf) return;
+    setState(() => _isExportingScanPdf = true);
+
+    try {
+      final queryParameters = <String, dynamic>{
+        'date_from': DateFormat('yyyy-MM-dd').format(range.start),
+        'date_to': DateFormat('yyyy-MM-dd').format(range.end),
+      };
+
+      final bytes = await _apiClient.downloadWithProgress(
+        '/gate/scan-history/export-pdf',
+        queryParameters: queryParameters,
+        useCustomerToken: false,
+      );
+
+      final filename =
+          'riwayat-scan-${DateFormat('yyyyMMdd-HHmmss').format(DateTime.now())}.pdf';
+      await savePdfBytes(bytes, filename);
+
+      if (!mounted) return;
+      _showSnackSafe(
+        'PDF riwayat scan berhasil diunduh.',
+        backgroundColor: Colors.green.shade700,
+      );
+    } on ApiException catch (e) {
+      _showSnackSafe(
+        'Gagal export PDF: ${e.message}',
+        backgroundColor: Colors.red.shade700,
+      );
+    } catch (e) {
+      _showSnackSafe(
+        'Gagal export PDF riwayat scan: $e',
+        backgroundColor: Colors.red.shade700,
+      );
+    } finally {
+      if (mounted) setState(() => _isExportingScanPdf = false);
+    }
+  }
+
   void _goToPage(int page) {
     if (page >= 1 &&
         page <= _totalPages &&
@@ -544,50 +655,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
         page: page,
         forceRefresh: false,
       );
-    }
-  }
-
-  Future<void> _saveOrShareBytes({
-    required Uint8List bytes,
-    required String fileName,
-    required String mimeType,
-    required String shareText,
-  }) async {
-    if (kIsWeb) {
-      final dot = fileName.lastIndexOf('.');
-      final nameOnly = dot > 0 ? fileName.substring(0, dot) : fileName;
-      final ext = dot > 0 ? fileName.substring(dot + 1) : '';
-      await FileSaver.instance.saveFile(
-        name: nameOnly,
-        bytes: bytes,
-        ext: ext,
-        mimeType: MimeType.custom,
-        customMimeType: mimeType,
-      );
-      return;
-    }
-    await Share.shareXFiles([
-      XFile.fromData(bytes, name: fileName, mimeType: mimeType),
-    ], text: shareText);
-  }
-
-  // =========================================================
-  // [NEW] Helper: ambil label paketan dari Transaction
-  // =========================================================
-  /// Coba ambil nama paket dari field transaction (kalau ada di model).
-  /// Kalau model belum punya field packages, return '' agar kolom tetap ada
-  /// tapi kosong — tidak error.
-  String _getPackageLabel(Transaction t) {
-    try {
-      for (final addOn in t.addOns) {
-        final packageName = addOn['package_name'];
-        if (packageName != null && packageName.isNotEmpty) {
-          return packageName.toString().trim();
-        }
-      }
-      return '';
-    } catch (_) {
-      return '';
     }
   }
 
@@ -620,6 +687,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
           setState(() {
             _isSearchLoading = false;
             _isLoadingMore = false;
+            _isRefreshing = false; // ✅ NEW
           });
           _showSnackSafe(
             'Error: ${state.message}',
@@ -631,11 +699,16 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
           setState(() {
             _isSearchLoading = false;
             _isLoadingMore = state.isLoadingMore;
+            _isRefreshing = false; // ✅ NEW — refresh selesai
             _currentPage = state.currentPage;
             _totalPages = state.totalPages;
             _totalCount = state.totalCount;
             _pageSize = state.pageSize;
-            _pageTransactions = List.of(state.transactions);
+            _categoryCounts = state.categoryCounts;
+            final seen = <String>{};
+            _pageTransactions = state.transactions
+                .where((t) => seen.add(t.id.toString()))
+                .toList();
             _pageTransactions.sort(
               (a, b) => toWib(
                 _safeDate(b.transactionDate),
@@ -742,7 +815,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
               ),
               const SizedBox(height: 6),
               Text(
-                'Pantau transaksi, filter periode, cari data, dan export laporan.',
+                'Pantau transaksi, filter periode, dan cari data.',
                 style: GoogleFonts.poppins(
                   fontSize: subtitleSize,
                   color: Colors.grey.shade600,
@@ -751,8 +824,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
             ],
           ),
         ),
-        const SizedBox(width: 12),
-        _ExportButton(onTap: () => _showExportDialog(context)),
         const SizedBox(width: 10),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -769,15 +840,31 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
             ],
           ),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.receipt_long_outlined,
-                size: 18,
-                color: theme.colorScheme.primary,
-              ),
+              // ✅ [NEW] Tampilkan spinner kecil saat sedang refresh
+              // (reset/search/ganti tab/periode), ganti dari icon statis.
+              if (_isRefreshing)
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: theme.colorScheme.primary,
+                  ),
+                )
+              else
+                Icon(
+                  Icons.receipt_long_outlined,
+                  size: 18,
+                  color: theme.colorScheme.primary,
+                ),
               const SizedBox(width: 8),
+              // ✅ [FIX] Pakai _overallTotalCount (Tunai + Non Tunai + Midtrans)
+              // supaya badge ini benar-benar menampilkan TOTAL keseluruhan,
+              // bukan cuma jumlah tab yang sedang aktif (_totalCount).
               Text(
-                '$_totalCount transaksi',
+                _isRefreshing ? 'Memuat...' : '$_overallTotalCount transaksi',
                 style: GoogleFonts.poppins(
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
@@ -791,7 +878,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
   }
 
   Widget _buildHeaderMobile(BuildContext context) {
-    final theme = Theme.of(context);
+    Theme.of(context);
     final device = ResponsiveHelper.deviceSize(context);
     final titleSize = switch (device) {
       DeviceSize.mobileSmall => 18.0,
@@ -809,14 +896,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
               letterSpacing: -0.2,
             ),
           ),
-        ),
-        IconButton(
-          onPressed: () => _showExportDialog(context),
-          icon: Icon(
-            Icons.download_for_offline_outlined,
-            color: theme.colorScheme.primary,
-          ),
-          tooltip: 'Export',
         ),
       ],
     );
@@ -899,13 +978,18 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
                       const SizedBox(height: 12),
                       search,
                       const SizedBox(height: 10),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: _MiniActionButton(
-                          icon: Icons.refresh,
-                          label: 'Reset',
-                          onTap: doReset,
-                        ),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _buildExportScanPdfButton(),
+                          _MiniActionButton(
+                            icon: Icons.refresh,
+                            label: 'Reset',
+                            onTap: doReset,
+                          ),
+                        ],
                       ),
                     ],
                   );
@@ -915,6 +999,8 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
                     Expanded(child: _buildRangePickerTile(rangeText)),
                     const SizedBox(width: 12),
                     search,
+                    const SizedBox(width: 12),
+                    _buildExportScanPdfButton(),
                     const SizedBox(width: 12),
                     _MiniActionButton(
                       icon: Icons.refresh,
@@ -936,16 +1022,49 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
                   hintText: searchHint,
                 ),
                 const SizedBox(height: 10),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: _MiniActionButton(
-                    icon: Icons.refresh,
-                    label: 'Reset',
-                    onTap: doReset,
-                  ),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _buildExportScanPdfButton(),
+                    _MiniActionButton(
+                      icon: Icons.refresh,
+                      label: 'Reset',
+                      onTap: doReset,
+                    ),
+                  ],
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _buildExportScanPdfButton() {
+    final theme = Theme.of(context);
+    return ElevatedButton.icon(
+      onPressed: _isExportingScanPdf ? null : _openExportScanDialog,
+      icon: _isExportingScanPdf
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            )
+          : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+      label: Text(
+        _isExportingScanPdf ? 'Mengekspor...' : 'Export PDF Riwayat Scan',
+        style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 12.5),
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        elevation: 0,
+      ),
     );
   }
 
@@ -1088,6 +1207,12 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
       _ => 12.0,
     };
 
+    final filtered = _getFilteredTransactions();
+    final bool isTabLoading =
+        _isRefreshing || (_isLoadingMore && filtered.isEmpty);
+    final bool isTrulyEmpty =
+        !_isLoadingMore && !_isRefreshing && filtered.isEmpty;
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -1211,20 +1336,119 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
             ),
           ),
 
-          if (_getFilteredTransactions().isEmpty)
+          // ✅ [FIX] Tiga cabang: loading -> shimmer, kosong -> empty state,
+          // ada data -> tabel/list.
+          if (isTabLoading)
+            isDesktop
+                ? _buildInlineLoadingRows(rowCount: 5)
+                : _buildInlineLoadingCards(rowCount: 4)
+          else if (isTrulyEmpty)
             _buildEmptyElegant()
           else
             Column(
               children: [
                 isDesktop
-                    ? _buildDesktopTableLikeScreenshot(
-                        _getFilteredTransactions(),
-                      )
-                    : _buildMobileList(_getFilteredTransactions()),
+                    ? _buildDesktopTableLikeScreenshot(filtered)
+                    : _buildMobileList(filtered),
                 _buildPaginationControls(),
               ],
             ),
         ],
+      ),
+    );
+  }
+
+  // ✅ [NEW] Shimmer inline (di dalam card, bukan full-page) untuk desktop,
+  // dipakai saat ganti tab / filter sedang loading tapi belum ada data.
+  Widget _buildInlineLoadingRows({int rowCount = 5}) {
+    return Shimmer.fromColors(
+      baseColor: ShimmerWidgets.baseColor,
+      highlightColor: ShimmerWidgets.highlightColor,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: Column(
+          children: List.generate(
+            rowCount,
+            (i) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Container(
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: Container(
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: Container(
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 1,
+                    child: Container(
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ✅ [NEW] Shimmer inline versi mobile (card list), dipakai saat ganti tab
+  // sedang loading tapi belum ada data untuk ditampilkan.
+  Widget _buildInlineLoadingCards({int rowCount = 4}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+      child: Column(
+        children: List.generate(
+          rowCount,
+          (i) => Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Shimmer.fromColors(
+              baseColor: ShimmerWidgets.baseColor,
+              highlightColor: ShimmerWidgets.highlightColor,
+              child: Container(
+                height: 86,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1556,11 +1780,10 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
       _ => 12.5,
     };
 
-    // ✅ [NEW] tambah kolom Paket
+    const wId = 0.9;
     const wDate = 1.4;
     const wPayment = 1.1;
     const wCashier = 1.0;
-    const wPackage = 1.2; // [NEW]
     const wTotal = 1.0;
     const wStatus = 1.4;
     const wAction = 0.5;
@@ -1606,6 +1829,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
               children: [
                 Row(
                   children: [
+                    headerCell('ID Transaksi', flex: (wId * 10).toInt()),
                     headerCell('Tanggal Transaksi', flex: (wDate * 10).toInt()),
                     headerCell(
                       'Metode Pembayaran',
@@ -1616,8 +1840,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
                       flex: (wCashier * 10).toInt(),
                       highlight: true,
                     ),
-                    // ✅ [NEW] kolom Paket
-                    headerCell('Paket', flex: (wPackage * 10).toInt()),
                     headerCell(
                       'Grand Total',
                       flex: (wTotal * 10).toInt(),
@@ -1641,7 +1863,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
             final paid = _isPaid(_safeStr(t.paymentStatus));
             final total = _safeInt(t.grandTotal);
             final wibDate = toWib(_safeDate(t.transactionDate));
-            final packageLabel = _getPackageLabel(t); // ✅ [NEW]
 
             return _HoverRow(
               index: i,
@@ -1652,6 +1873,13 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
                   children: [
                     Row(
                       children: [
+                        _cell(
+                          _displayTransactionId(t.id),
+                          flex: (wId * 10).toInt(),
+                          hPad: cellHPad,
+                          vPad: cellVPad,
+                          fontSize: cellSize,
+                        ),
                         _cell(
                           _fmtDateTimeWib.format(wibDate),
                           flex: (wDate * 10).toInt(),
@@ -1674,47 +1902,7 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
                           vPad: cellVPad,
                           fontSize: cellSize,
                         ),
-                        // ✅ [NEW] sel Paket — badge ungu kalau ada, dash kalau tidak
-                        Expanded(
-                          flex: (wPackage * 10).toInt(),
-                          child: Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: cellHPad,
-                              vertical: cellVPad - 2,
-                            ),
-                            child: packageLabel.isNotEmpty
-                                ? Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.purple.shade50,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: Colors.purple.shade200,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      packageLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.poppins(
-                                        fontSize: cellSize - 1,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.purple.shade700,
-                                      ),
-                                    ),
-                                  )
-                                : Text(
-                                    '-',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: cellSize,
-                                      color: Colors.grey.shade400,
-                                    ),
-                                  ),
-                          ),
-                        ),
+
                         _cell(
                           currency.format(total),
                           flex: (wTotal * 10).toInt(),
@@ -1799,267 +1987,6 @@ class _RiwayatPenjualanContentState extends State<RiwayatPenjualanContent>
         ),
       ),
     );
-  }
-
-  // ==========================
-  // EXPORT
-  // ==========================
-  void _showExportDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          "Export Data Penjualan",
-          style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
-        ),
-        content: Text(
-          "Pilih format file yang ingin di-export:",
-          style: GoogleFonts.poppins(),
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        actions: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ElevatedButton.icon(
-                icon: const Icon(Icons.picture_as_pdf, color: Colors.white),
-                label: Text(
-                  "PDF",
-                  style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _exportToPDF();
-                },
-              ),
-              const SizedBox(width: 10),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.table_chart, color: Colors.white),
-                label: Text(
-                  "Excel",
-                  style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _exportToExcel();
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Center(
-            child: TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text("Batal", style: GoogleFonts.poppins()),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _exportToPDF() async {
-    try {
-      final pdf = pw.Document();
-      final currency = NumberFormat.currency(
-        locale: 'id_ID',
-        symbol: 'Rp ',
-        decimalDigits: 0,
-      );
-      final nowWib = toWib(DateTime.now());
-      final fileName =
-          'laporan_penjualan_${_fmtExportFileNameWib.format(nowWib)}.pdf';
-
-      pdf.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          build: (pw.Context context) {
-            return pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  'Laporan Penjualan Tiket',
-                  style: pw.TextStyle(
-                    fontSize: 24,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.SizedBox(height: 12),
-                pw.Text(
-                  'Tanggal Export (WIB): ${_fmtExportNowWib.format(nowWib)}',
-                  style: const pw.TextStyle(fontSize: 12),
-                ),
-                pw.Text(
-                  'Total Transaksi: $_totalCount',
-                  style: const pw.TextStyle(fontSize: 12),
-                ),
-                pw.Text(
-                  'Page aktif: $_currentPage/$_totalPages',
-                  style: const pw.TextStyle(fontSize: 12),
-                ),
-                if (selectedDateRange != null)
-                  pw.Text(
-                    'Periode: ${DateFormat('dd/MM/yyyy').format(toWib(selectedDateRange!.start))} - '
-                    '${DateFormat('dd/MM/yyyy').format(toWib(selectedDateRange!.end))}',
-                    style: const pw.TextStyle(fontSize: 12),
-                  ),
-                pw.SizedBox(height: 18),
-              ],
-            );
-          },
-        ),
-      );
-
-      // ✅ [NEW] tambah kolom Paket di header PDF
-      final headers = [
-        'No',
-        'Tanggal (WIB)',
-        'Metode',
-        'Kasir',
-        'Paket', // [NEW]
-        'Total',
-        'Status',
-        'Order ID',
-      ];
-
-      final data = _pageTransactions.asMap().entries.map((entry) {
-        final index = entry.key + 1;
-        final t = entry.value;
-        final wibDate = toWib(_safeDate(t.transactionDate));
-        return [
-          index.toString(),
-          _fmtDateTimeShortWib.format(wibDate),
-          _safeStr(t.paymentMethod, fallback: '-'),
-          _displayCashierName(t),
-          _getPackageLabel(t).isNotEmpty ? _getPackageLabel(t) : '-', // [NEW]
-          currency.format(_safeInt(t.grandTotal)),
-          _safeStr(t.paymentStatus, fallback: '-'),
-          (t.orderId ?? t.id).toString(),
-        ];
-      }).toList();
-
-      pdf.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4.landscape,
-          build: (pw.Context context) {
-            return pw.Table.fromTextArray(
-              headers: headers,
-              data: data,
-              border: pw.TableBorder.all(),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-              cellStyle: const pw.TextStyle(fontSize: 9),
-              headerDecoration: const pw.BoxDecoration(
-                color: PdfColors.grey300,
-              ),
-              cellHeight: 24,
-            );
-          },
-        ),
-      );
-
-      final bytes = await pdf.save();
-      await _saveOrShareBytes(
-        bytes: bytes,
-        fileName: fileName,
-        mimeType: 'application/pdf',
-        shareText: 'Laporan Penjualan Tiket (WIB)',
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            kIsWeb
-                ? '✅ PDF berhasil di-download (Web)'
-                : '✅ PDF berhasil di-export',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('❌ Gagal export PDF: $e')));
-    }
-  }
-
-  Future<void> _exportToExcel() async {
-    try {
-      final csvData = StringBuffer();
-      // ✅ [NEW] tambah kolom Paket di CSV header
-      csvData.writeln(
-        'No,Tanggal Transaksi (WIB),Metode Pembayaran,Kasir,Paket,Total Pembayaran,Status Pembayaran,Order ID',
-      );
-
-      for (var i = 0; i < _pageTransactions.length; i++) {
-        final t = _pageTransactions[i];
-        final total = _safeInt(t.grandTotal);
-        final wibDate = toWib(_safeDate(t.transactionDate));
-        final row = [
-          (i + 1).toString(),
-          _fmtDateTimeShortWib.format(wibDate),
-          _safeStr(t.paymentMethod, fallback: '-'),
-          _displayCashierName(t),
-          _getPackageLabel(t).isNotEmpty ? _getPackageLabel(t) : '-', // [NEW]
-          total.toString(),
-          _safeStr(t.paymentStatus, fallback: '-'),
-          (t.orderId ?? t.id).toString(),
-        ];
-        csvData.writeln(
-          row
-              .map((cell) => '"${cell.toString().replaceAll('"', '""')}"')
-              .join(','),
-        );
-      }
-
-      final nowWib = toWib(DateTime.now());
-      final fileName =
-          'laporan_penjualan_${_fmtExportFileNameWib.format(nowWib)}.csv';
-      final bytes = Uint8List.fromList(utf8.encode(csvData.toString()));
-      await _saveOrShareBytes(
-        bytes: bytes,
-        fileName: fileName,
-        mimeType: 'text/csv',
-        shareText: 'Laporan Penjualan Tiket (WIB)',
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            kIsWeb
-                ? '✅ CSV berhasil di-download (Web)'
-                : '✅ CSV berhasil di-export',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('❌ Gagal export Excel: $e')));
-    }
   }
 
   // ==========================
@@ -2221,49 +2148,6 @@ class _HoverRowState extends State<_HoverRow> {
   }
 }
 
-// ==========================
-// Small UI components
-// ==========================
-class _ExportButton extends StatelessWidget {
-  final VoidCallback onTap;
-  const _ExportButton({required this.onTap});
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final device = ResponsiveHelper.deviceSize(context);
-    final padH = switch (device) {
-      DeviceSize.tablet => 12.0,
-      _ => 14.0,
-    };
-    final padV = switch (device) {
-      DeviceSize.tablet => 11.0,
-      _ => 12.0,
-    };
-    final textSize = switch (device) {
-      DeviceSize.tablet => 12.5,
-      _ => 13.0,
-    };
-    return ElevatedButton.icon(
-      onPressed: onTap,
-      icon: const Icon(Icons.download_for_offline_outlined, size: 18),
-      label: Text(
-        'Export',
-        style: GoogleFonts.poppins(
-          fontWeight: FontWeight.w700,
-          fontSize: textSize,
-        ),
-      ),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: theme.colorScheme.primary,
-        foregroundColor: Colors.white,
-        padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        elevation: 0,
-      ),
-    );
-  }
-}
-
 class _MiniActionButton extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -2373,21 +2257,6 @@ class _TransactionCard extends StatelessWidget {
     return '-';
   }
 
-  /// ✅ [NEW] ambil nama paket dari transaction (defensive)
-  String _packageLabel(Transaction t) {
-    try {
-      for (final addOn in t.addOns) {
-        final packageName = addOn['package_name'];
-        if (packageName != null && packageName.isNotEmpty) {
-          return packageName.toString().trim();
-        }
-      }
-      return '';
-    } catch (_) {
-      return '';
-    }
-  }
-
   DateTime _safeDate(dynamic dt) {
     if (dt is DateTime) return dt;
     return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
@@ -2420,7 +2289,6 @@ class _TransactionCard extends StatelessWidget {
     );
     final paid = _isPaid(_safeStatus(transaction));
     final wibDate = toWib(_safeDate(transaction.transactionDate));
-    final pkgLabel = _packageLabel(transaction); // ✅ [NEW]
 
     final cardPad = switch (device) {
       DeviceSize.mobileSmall => const EdgeInsets.fromLTRB(12, 10, 10, 10),
@@ -2472,7 +2340,18 @@ class _TransactionCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
+                Text(
+                  'ID: ${displayTransactionId(transaction.id)}',
+                  style: GoogleFonts.poppins(
+                    fontSize: dateSize - 0.5,
+                    color: Colors.grey.shade500,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
                 Text(
                   _safeStr(transaction.paymentMethod, fallback: '-'),
                   style: GoogleFonts.poppins(
@@ -2572,43 +2451,6 @@ class _TransactionCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    // ✅ [NEW] badge paket di mobile card
-                    if (pkgLabel.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.purple.shade50,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.purple.shade200),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.local_offer,
-                              size: 11,
-                              color: Colors.purple.shade600,
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                pkgLabel,
-                                style: GoogleFonts.poppins(
-                                  fontSize: dateSize - 1,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.purple.shade700,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                     SizedBox(height: isMobileSmall ? 8 : 10),
                     Row(
                       children: [
@@ -2756,6 +2598,175 @@ class _StatusBadge extends StatelessWidget {
                 ),
               ],
             ),
+    );
+  }
+}
+
+// ==========================
+// Export Scan History Date Dialog
+// ==========================
+class _ExportScanDateDialog extends StatefulWidget {
+  const _ExportScanDateDialog();
+
+  @override
+  State<_ExportScanDateDialog> createState() => _ExportScanDateDialogState();
+}
+
+class _ExportScanDateDialogState extends State<_ExportScanDateDialog> {
+  bool _isHarian = true; // true = Harian, false = Periode
+  DateTime _singleDate = DateTime.now();
+  DateTimeRange _range = DateTimeRange(
+    start: DateTime.now().subtract(const Duration(days: 7)),
+    end: DateTime.now(),
+  );
+
+  final DateFormat _fmt = DateFormat('dd MMM yyyy', 'id_ID');
+
+  Future<void> _pickSingleDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 30)),
+      initialDate: _singleDate,
+    );
+    if (picked != null) setState(() => _singleDate = picked);
+  }
+
+  Future<void> _pickRange() async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 30)),
+      initialDateRange: _range,
+    );
+    if (picked != null) setState(() => _range = picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    Widget modeChip(String label, bool value) {
+      final selected = _isHarian == value;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() => _isHarian = value),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected
+                  ? theme.colorScheme.primary
+                  : Colors.grey.shade100,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              label,
+              style: GoogleFonts.poppins(
+                fontWeight: FontWeight.w600,
+                fontSize: 12.5,
+                color: selected ? Colors.white : Colors.grey.shade700,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: Text(
+        'Export PDF Riwayat Scan',
+        style: GoogleFonts.poppins(fontWeight: FontWeight.w700, fontSize: 16),
+      ),
+      content: SizedBox(
+        width: 340,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                modeChip('Harian', true),
+                const SizedBox(width: 8),
+                modeChip('Periode', false),
+              ],
+            ),
+            const SizedBox(height: 16),
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: _isHarian ? _pickSingleDate : _pickRange,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withOpacity(0.06),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withOpacity(0.12),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.calendar_today,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _isHarian
+                            ? _fmt.format(_singleDate)
+                            : '${_fmt.format(_range.start)}  —  ${_fmt.format(_range.end)}',
+                        style: GoogleFonts.poppins(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, color: Colors.grey.shade700),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(
+            'Batal',
+            style: GoogleFonts.poppins(
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade700,
+            ),
+          ),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final range = _isHarian
+                ? DateTimeRange(start: _singleDate, end: _singleDate)
+                : _range;
+            Navigator.pop(context, range);
+          },
+          style: ElevatedButton.styleFrom(
+            backgroundColor: theme.colorScheme.primary,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          child: Text(
+            'Export',
+            style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
     );
   }
 }

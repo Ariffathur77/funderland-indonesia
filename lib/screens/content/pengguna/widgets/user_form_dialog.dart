@@ -46,7 +46,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
 
   int? _selectedRoleId;
 
-  // Lokasi (untuk kasir saja)
+  // Lokasi (hanya untuk cashier)
   _LocationMode _locationMode = _LocationMode.all;
   final List<int> _selectedLocationIds = <int>[];
 
@@ -56,7 +56,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
   bool _obscureConfirmPassword = true;
   late final bool _isEditing;
 
-  // ✅ Deteksi role login user (untuk filter dropdown role)
   bool _loginUserIsSuperAdmin = false;
   bool _loginUserIsAdmin = false;
 
@@ -64,7 +63,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
   // Helpers
   // ------------------------------------------------------------
 
-  /// Cek apakah role name termasuk SuperAdmin
   bool _isSuperAdminRole(String roleName) {
     final name = roleName.toLowerCase().trim();
     return name == 'super admin' ||
@@ -72,50 +70,57 @@ class _UserFormDialogState extends State<UserFormDialog> {
         name == 'super-admin';
   }
 
-  /// Cek apakah role name termasuk Admin (bukan SuperAdmin)
   bool _isAdminRole(String roleName) {
     final name = roleName.toLowerCase().trim();
     return (name == 'admin' || name == 'administrator') &&
         !name.contains('super');
   }
 
-  /// Role yang TIDAK boleh dipilih oleh Admin saat tambah/edit user:
-  /// Admin hanya boleh buat user dengan role kasir atau customer.
   bool _isRoleAllowedForAdmin(String roleName) {
     final name = roleName.toLowerCase().trim();
     return name == 'kasir' ||
-        name == 'cashier' ||
         name.contains('kasir') ||
+        name == 'cashier' ||
         name.contains('cashier') ||
         name == 'customer' ||
         name.contains('customer') ||
         name == 'finance' ||
         name.contains('finance') ||
+        name == 'gate_keeper' ||
+        name.contains('gate_keeper') ||
+        name.contains('gate keeper') || // ✅ tambah ini
+        name.contains('gatekeepers') || // ✅ tambah ini
         _isSuperAdminRole(name);
   }
 
   dynamic _findRoleById(RoleManagementLoaded roleState, int? roleId) {
     if (roleId == null) return null;
     for (final r in roleState.roles) {
-      final rid = (r as dynamic).id;
-      if (rid == roleId) return r;
+      if ((r as dynamic).id == roleId) return r;
     }
     return null;
   }
 
-  bool _isKasirByRoleName(String? roleName) {
+  /// Role yang butuh pilih lokasi: hanya cashier (gate_keeper tidak lagi memakai akses lokasi)
+  bool _isRoleWithLocationByName(String? roleName) {
     final name = (roleName ?? '').toString().trim().toLowerCase();
     return name == 'kasir' ||
-        name == 'cashier' ||
         name.contains('kasir') ||
+        name == 'cashier' ||
         name.contains('cashier');
   }
 
-  bool _isKasir(RoleManagementLoaded roleState, int? roleId) {
+  bool _isRoleWithLocation(RoleManagementLoaded roleState, int? roleId) {
     final role = _findRoleById(roleState, roleId);
     if (role == null) return false;
-    final roleName = (role as dynamic).name?.toString();
-    return _isKasirByRoleName(roleName);
+    return _isRoleWithLocationByName((role as dynamic).name?.toString());
+  }
+
+  /// Label singkat untuk role (untuk pesan UI) — saat ini hanya dipanggil untuk cashier
+  String _roleLabel(RoleManagementLoaded roleState, int? roleId) {
+    final role = _findRoleById(roleState, roleId);
+    if (role == null) return 'role ini';
+    return 'Kasir';
   }
 
   InputDecoration _dec(String label, {String? hint}) {
@@ -162,7 +167,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
     super.initState();
     _isEditing = widget.user != null;
 
-    // ✅ Deteksi role login user dari AuthBloc
     final authState = context.read<AuthBloc>().state;
     if (authState is AuthAuthenticated) {
       final loginRoleName = authState.user.role.name;
@@ -170,7 +174,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
       _loginUserIsAdmin = _isAdminRole(loginRoleName);
     }
 
-    // Ambil cache lokasi dari bloc
     final locationState = context.read<EventLocationBloc>().state;
     if (locationState is LocationLoaded) {
       _cachedLocations = locationState.locations;
@@ -180,17 +183,14 @@ class _UserFormDialogState extends State<UserFormDialog> {
 
     if (_isEditing && widget.user != null) {
       final u = widget.user!;
-
       _nameController.text = u.name;
       _usernameController.text = u.username;
-      _emailController.text = (u.email).toString();
-      _phoneController.text = (u.phone).toString();
-
+      _emailController.text = u.email.toString();
+      _phoneController.text = u.phone.toString();
       _selectedRoleId = u.role.id;
 
       _selectedLocationIds.clear();
       final accessibleLocs = u.accessibleLocations;
-
       if (accessibleLocs != null && accessibleLocs.isNotEmpty) {
         _selectedLocationIds.addAll(accessibleLocs.map((e) => e.id));
         _locationMode = _LocationMode.specific;
@@ -217,11 +217,12 @@ class _UserFormDialogState extends State<UserFormDialog> {
   // Submit
   // ------------------------------------------------------------
 
-  void _submitForm({required bool isKasirRole}) {
+  void _submitForm({required bool isLocationRole}) {
     debugPrint('=== SUBMIT ===');
     debugPrint('locationMode: $_locationMode');
     debugPrint('selectedLocationIds: $_selectedLocationIds');
     debugPrint('cachedLocations count: ${_cachedLocations.length}');
+
     if (!_formKey.currentState!.validate()) return;
 
     if (!_isEditing && _passwordController.text.isEmpty) {
@@ -234,7 +235,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
       return;
     }
 
-    if (isKasirRole) {
+    if (isLocationRole) {
       if (_locationMode == _LocationMode.specific &&
           _selectedLocationIds.isEmpty) {
         _showFailure(
@@ -246,7 +247,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
 
     List<int>? locationIds;
 
-    if (!isKasirRole) {
+    if (!isLocationRole) {
       locationIds = null;
     } else {
       switch (_locationMode) {
@@ -377,7 +378,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
                         : 'Isi data user baru. Password wajib untuk user baru.',
                     style: subtitleStyle,
                   ),
-                  // ✅ Info pembatasan role untuk Admin
                   if (_loginUserIsAdmin && !_loginUserIsSuperAdmin) ...[
                     const SizedBox(height: 6),
                     Container(
@@ -400,7 +400,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Sebagai Admin, Anda dapat membuat user dengan role Kasir, Customer, Finance, atau SuperAdmin.',
+                              'Sebagai Admin, Anda dapat membuat user dengan role Kasir, Gate Keeper, Customer, Finance, atau SuperAdmin.',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: Colors.orange.shade800,
@@ -538,7 +538,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
 
                             SizedBox(height: isMobileSmall ? 12 : 16),
 
-                            // ROLE + LOCATION tergantung role state
                             BlocBuilder<
                               RoleManagementBloc,
                               RoleManagementState
@@ -553,29 +552,18 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                   );
                                 }
 
-                                // ✅ Filter role berdasarkan siapa yang login:
-                                // - SuperAdmin → semua role tampil
-                                // - Admin      → hanya Kasir & Customer
-                                // - Lainnya    → semua (fallback aman)
                                 final filteredRoles = roleState.roles.where((
                                   role,
                                 ) {
                                   final roleName =
                                       (role as dynamic).name?.toString() ?? '';
-                                  if (_loginUserIsSuperAdmin) {
-                                    // SuperAdmin: tampilkan semua role
-                                    return true;
-                                  } else if (_loginUserIsAdmin) {
-                                    // Admin: hanya Kasir & Customer
+                                  if (_loginUserIsSuperAdmin) return true;
+                                  if (_loginUserIsAdmin) {
                                     return _isRoleAllowedForAdmin(roleName);
                                   }
-                                  // Role lain: tampilkan semua (fallback)
                                   return true;
                                 }).toList();
 
-                                // Jika role yang sedang dipilih tidak ada di
-                                // filteredRoles (misal edit user superadmin oleh admin),
-                                // jangan paksa ganti — biarkan null supaya user pilih ulang.
                                 final selectedRoleInFiltered = filteredRoles
                                     .any(
                                       (r) =>
@@ -583,7 +571,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                     );
                                 if (!selectedRoleInFiltered &&
                                     _selectedRoleId != null) {
-                                  // Reset agar tidak ada nilai yang tidak tampil di dropdown
                                   WidgetsBinding.instance.addPostFrameCallback((
                                     _,
                                   ) {
@@ -593,7 +580,8 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                   });
                                 }
 
-                                final isKasirRole = _isKasir(
+                                // ✅ Pakai helper baru (hanya cashier)
+                                final isLocationRole = _isRoleWithLocation(
                                   roleState,
                                   _selectedRoleId,
                                 );
@@ -614,7 +602,8 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                             onInvoke: (intent) {
                                               if (!isLoading) {
                                                 _submitForm(
-                                                  isKasirRole: isKasirRole,
+                                                  isLocationRole:
+                                                      isLocationRole,
                                                 );
                                               }
                                               return null;
@@ -623,7 +612,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                     },
                                     child: Column(
                                       children: [
-                                        // ── ROLE DROPDOWN ───────────────
+                                        // ── ROLE DROPDOWN ──────────────
                                         DropdownButtonFormField<int>(
                                           value: _selectedRoleId,
                                           isExpanded: true,
@@ -645,13 +634,13 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                   if (value == null) return;
                                                   setState(() {
                                                     _selectedRoleId = value;
-
-                                                    final nowKasir = _isKasir(
-                                                      roleState,
-                                                      value,
-                                                    );
-
-                                                    if (!nowKasir) {
+                                                    // Reset lokasi jika role ganti ke non-location role
+                                                    final nowLocationRole =
+                                                        _isRoleWithLocation(
+                                                          roleState,
+                                                          value,
+                                                        );
+                                                    if (!nowLocationRole) {
                                                       _selectedLocationIds
                                                           .clear();
                                                       _locationMode =
@@ -668,8 +657,8 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                           height: isMobileSmall ? 12 : 16,
                                         ),
 
-                                        // ── LOKASI — hanya untuk kasir ──
-                                        if (isKasirRole)
+                                        // ── LOKASI — hanya cashier
+                                        if (isLocationRole)
                                           BlocBuilder<
                                             EventLocationBloc,
                                             EventLocationState
@@ -708,20 +697,56 @@ class _UserFormDialogState extends State<UserFormDialog> {
 
                                               final locations =
                                                   locationState.locations;
+                                              final roleLabel = _roleLabel(
+                                                roleState,
+                                                _selectedRoleId,
+                                              );
 
                                               return Column(
                                                 crossAxisAlignment:
                                                     CrossAxisAlignment.stretch,
                                                 children: [
+                                                  // Info label role
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                          bottom: 8,
+                                                        ),
+                                                    child: Row(
+                                                      children: [
+                                                        Icon(
+                                                          Icons.place_outlined,
+                                                          size: 14,
+                                                          color: Theme.of(
+                                                            context,
+                                                          ).colorScheme.primary,
+                                                        ),
+                                                        const SizedBox(
+                                                          width: 4,
+                                                        ),
+                                                        Text(
+                                                          'Akses Lokasi ($roleLabel)',
+                                                          style: Theme.of(context)
+                                                              .textTheme
+                                                              .bodySmall
+                                                              ?.copyWith(
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                              ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+
                                                   DropdownButtonFormField<
                                                     _LocationMode
                                                   >(
                                                     value: _locationMode,
                                                     isExpanded: true,
                                                     decoration: _dec(
-                                                      'Lokasi',
-                                                      hint:
-                                                          'Atur akses lokasi kasir',
+                                                      'Mode Lokasi',
+                                                      hint: 'Atur akses lokasi',
                                                     ),
                                                     items: const [
                                                       DropdownMenuItem(
@@ -780,7 +805,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                               (loc as dynamic)
                                                                       .id
                                                                   as int;
-                                                          // ✅ Ambil name sekali saja dari objek yang sama
                                                           final name =
                                                               (loc as dynamic)
                                                                   .name
@@ -791,9 +815,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                                   .contains(id);
 
                                                           return FilterChip(
-                                                            key: ValueKey(
-                                                              id,
-                                                            ), // ✅ Tambahkan ini!
+                                                            key: ValueKey(id),
                                                             label: Text(
                                                               name,
                                                               maxLines: 1,
@@ -820,9 +842,6 @@ class _UserFormDialogState extends State<UserFormDialog> {
                                                                             .remove(
                                                                               id,
                                                                             );
-                                                                        debugPrint(
-                                                                          'selectedLocationIds after: $_selectedLocationIds',
-                                                                        );
                                                                       }
                                                                     });
                                                                   },
@@ -908,8 +927,8 @@ class _UserFormDialogState extends State<UserFormDialog> {
               Builder(
                 builder: (context) {
                   final roleState = context.watch<RoleManagementBloc>().state;
-                  final bool isKasirRole = roleState is RoleManagementLoaded
-                      ? _isKasir(roleState, _selectedRoleId)
+                  final bool isLocationRole = roleState is RoleManagementLoaded
+                      ? _isRoleWithLocation(roleState, _selectedRoleId)
                       : false;
 
                   if (isMobile) {
@@ -926,7 +945,8 @@ class _UserFormDialogState extends State<UserFormDialog> {
                         FilledButton(
                           onPressed: isLoading
                               ? null
-                              : () => _submitForm(isKasirRole: isKasirRole),
+                              : () =>
+                                    _submitForm(isLocationRole: isLocationRole),
                           child: isLoading
                               ? const SizedBox(
                                   width: 20,
@@ -955,7 +975,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
                       FilledButton(
                         onPressed: isLoading
                             ? null
-                            : () => _submitForm(isKasirRole: isKasirRole),
+                            : () => _submitForm(isLocationRole: isLocationRole),
                         child: isLoading
                             ? const SizedBox(
                                 width: 20,

@@ -20,6 +20,8 @@ class LoadSalesHistory extends SalesHistoryEvent {
   final DateTime? endDate;
   final int? locationId;
 
+  final String? paymentCategory;
+
   /// pagination (dipakai UI list normal)
   final int page;
   final int pageSize;
@@ -39,6 +41,7 @@ class LoadSalesHistory extends SalesHistoryEvent {
     this.startDate,
     this.endDate,
     this.locationId,
+    this.paymentCategory,
     this.page = 1,
     this.pageSize = 20,
     this.forceRefresh = false,
@@ -54,6 +57,7 @@ class LoadSalesHistory extends SalesHistoryEvent {
     startDate,
     endDate,
     locationId,
+    paymentCategory,
     page,
     pageSize,
     forceRefresh,

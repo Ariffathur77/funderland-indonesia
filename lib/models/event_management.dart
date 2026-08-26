@@ -38,6 +38,9 @@ class EventManagement extends Equatable {
   @JsonKey(name: 'midtrans_enabled')
   final bool midtransEnabled;
 
+  @JsonKey(name: 'non_tunai_enabled')
+  final bool nonTunaiEnabled;
+
   @JsonKey(name: 'promo_b2g1_enabled')
   final bool promoB2g1Enabled;
 
@@ -46,6 +49,8 @@ class EventManagement extends Equatable {
 
   @JsonKey(name: 'promo_b2g1_get_qty')
   final int promoB2g1GetQty;
+
+  final double? percent;
 
   @JsonKey(name: 'promo_enabled')
   final bool promoEnabled;
@@ -110,10 +115,13 @@ class EventManagement extends Equatable {
     // ✅ NEW (default aman)
     this.cashEnabled = true,
     this.midtransEnabled = true,
+    this.nonTunaiEnabled = true,
 
     this.promoB2g1Enabled = false,
     this.promoB2g1MinQty = 2,
     this.promoB2g1GetQty = 1,
+
+    this.percent,
 
     required this.promoEnabled,
     this.promoPrice,
@@ -153,12 +161,15 @@ class EventManagement extends Equatable {
         _parseBool(json['cash_enabled'] ?? json['cashEnabled']) ?? true;
     final midtransEnabled =
         _parseBool(json['midtrans_enabled'] ?? json['midtransEnabled']) ?? true;
+    final nonTunaiEnabled =
+        _parseBool(json['non_tunai_enabled'] ?? json['nonTunaiEnabled']) ??
+        true;
 
     // ✅ safety: minimal 1 harus true
-    final fixedCash = (!cashEnabled && !midtransEnabled) ? true : cashEnabled;
-    final fixedMidtrans = (!cashEnabled && !midtransEnabled)
-        ? true
-        : midtransEnabled;
+    final anyTrue = cashEnabled || midtransEnabled || nonTunaiEnabled;
+    final fixedCash = !anyTrue ? true : cashEnabled;
+    final fixedMidtrans = !anyTrue ? true : midtransEnabled;
+    final fixedNonTunai = !anyTrue ? true : nonTunaiEnabled;
 
     return EventManagement(
       id: json['id'] is int
@@ -190,6 +201,7 @@ class EventManagement extends Equatable {
       // ✅ NEW
       cashEnabled: fixedCash,
       midtransEnabled: fixedMidtrans,
+      nonTunaiEnabled: fixedNonTunai,
 
       promoB2g1Enabled:
           _parseBool(json['promo_b2g1_enabled'] ?? json['promoB2g1Enabled']) ??
@@ -200,6 +212,8 @@ class EventManagement extends Equatable {
       promoB2g1GetQty: json['promo_b2g1_get_qty'] is int
           ? json['promo_b2g1_get_qty'] as int
           : int.tryParse('${json['promo_b2g1_get_qty'] ?? ''}') ?? 1,
+
+      percent: (json['percent'] as num?)?.toDouble(),
 
       promoEnabled:
           _parseBool(json['promo_enabled'] ?? json['promoEnabled']) ?? false,
@@ -281,10 +295,13 @@ class EventManagement extends Equatable {
     // ✅ NEW
     'cash_enabled': cashEnabled,
     'midtrans_enabled': midtransEnabled,
+    'non_tunai_enabled': nonTunaiEnabled,
 
     'promo_b2g1_enabled': promoB2g1Enabled,
     'promo_b2g1_min_qty': promoB2g1MinQty,
     'promo_b2g1_get_qty': promoB2g1GetQty,
+
+    'percent': percent,
 
     'promo_enabled': promoEnabled,
     'promo_price': promoPrice,
@@ -335,10 +352,13 @@ class EventManagement extends Equatable {
     // ✅ NEW
     bool? cashEnabled,
     bool? midtransEnabled,
+    bool? nonTunaiEnabled,
 
     bool? promoB2g1Enabled,
     int? promoB2g1MinQty,
     int? promoB2g1GetQty,
+
+    double? percent,
 
     bool? promoEnabled,
     int? promoPrice,
@@ -362,8 +382,11 @@ class EventManagement extends Equatable {
     // ✅ safety: minimal 1 metode pembayaran true
     final nextCash = cashEnabled ?? this.cashEnabled;
     final nextMid = midtransEnabled ?? this.midtransEnabled;
-    final fixedCash = (!nextCash && !nextMid) ? true : nextCash;
-    final fixedMid = (!nextCash && !nextMid) ? true : nextMid;
+    final nextNonTunai = nonTunaiEnabled ?? this.nonTunaiEnabled;
+    final anyTrue = nextCash || nextMid || nextNonTunai;
+    final fixedCash = !anyTrue ? true : nextCash;
+    final fixedMid = !anyTrue ? true : nextMid;
+    final fixedNonTunai2 = !anyTrue ? true : nextNonTunai;
 
     return EventManagement(
       id: id ?? this.id,
@@ -379,10 +402,13 @@ class EventManagement extends Equatable {
       // ✅ NEW
       cashEnabled: fixedCash,
       midtransEnabled: fixedMid,
+      nonTunaiEnabled: fixedNonTunai2,
 
       promoB2g1Enabled: promoB2g1Enabled ?? this.promoB2g1Enabled,
       promoB2g1MinQty: promoB2g1MinQty ?? this.promoB2g1MinQty,
       promoB2g1GetQty: promoB2g1GetQty ?? this.promoB2g1GetQty,
+
+      percent: percent ?? this.percent,
 
       promoEnabled: promoEnabled ?? this.promoEnabled,
       promoPrice: promoPrice ?? this.promoPrice,
@@ -418,10 +444,13 @@ class EventManagement extends Equatable {
     // ✅ NEW
     cashEnabled,
     midtransEnabled,
+    nonTunaiEnabled,
 
     promoB2g1Enabled,
     promoB2g1MinQty,
     promoB2g1GetQty,
+
+    percent,
 
     promoEnabled,
     promoPrice,

@@ -149,6 +149,139 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
     return '';
   }
 
+  /// Role yang WAJIB verifikasi PIN sebelum download (backend menuntut PIN
+  /// untuk semua role selain admin/superadmin)
+  bool _requiresFinancePin() {
+    try {
+      final s = context.read<AuthBloc>().state;
+      if (s is! AuthAuthenticated) return false;
+      final roleLower = s.user.role.name.toLowerCase().trim();
+      const kasirRoles = {'kasir', 'cashier', 'karyawan kasir', 'staff kasir'};
+      return kasirRoles.contains(roleLower);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _ensureFinancePinVerified() async {
+    if (!_requiresFinancePin()) return true;
+
+    final controller = TextEditingController();
+    final api = context.read<ApiClient>();
+    bool submitting = false;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: Row(
+                children: [
+                  Icon(Icons.lock_outline, color: Colors.blue.shade700),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Verifikasi PIN Kasir',
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Masukkan PIN otorisasi yang diberikan admin untuk mengunduh laporan ini.',
+                    style: GoogleFonts.poppins(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    obscureText: true,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.robotoMono(
+                      fontSize: 22,
+                      letterSpacing: 6,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    decoration: const InputDecoration(
+                      counterText: '',
+                      hintText: '••••••',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: submitting
+                      ? null
+                      : () => Navigator.pop(dialogContext, false),
+                  child: const Text('Batal'),
+                ),
+                ElevatedButton(
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          final pin = controller.text.trim();
+                          if (pin.length != 6) {
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              const SnackBar(
+                                content: Text('PIN harus 6 digit'),
+                              ),
+                            );
+                            return;
+                          }
+                          setDialogState(() => submitting = true);
+                          try {
+                            final res = await api.verifyFinancePin(pin);
+                            if (res['valid'] == true) {
+                              Navigator.pop(dialogContext, true);
+                            } else {
+                              setDialogState(() => submitting = false);
+                              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                const SnackBar(content: Text('PIN salah')),
+                              );
+                            }
+                          } catch (e) {
+                            setDialogState(() => submitting = false);
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              SnackBar(content: Text('Gagal verifikasi: $e')),
+                            );
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blue.shade700,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: submitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Verifikasi'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    return ok ?? false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -265,6 +398,9 @@ class _LaporanPerShiftContentState extends State<LaporanPerShiftContent> {
       );
       return;
     }
+
+    final pinOk = await _ensureFinancePinVerified();
+    if (!pinOk) return;
 
     setState(() {
       _isLoading = true;

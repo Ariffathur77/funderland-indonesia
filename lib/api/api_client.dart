@@ -45,6 +45,38 @@ class ApiClient {
   bool _isRefreshing = false;
   Completer<bool>? _refreshCompleter;
 
+  // ===========================
+  // FINANCE PIN TOKEN (in-memory only, TIDAK disimpan ke storage)
+  // ===========================
+  String? _financePinToken;
+
+  void setFinancePinToken(String? token) {
+    _financePinToken = token;
+  }
+
+  void clearFinancePinToken() {
+    _financePinToken = null;
+  }
+
+  Future<Map<String, dynamic>> verifyFinancePin(String pin) async {
+    final res = await post(
+      '/finance-pin/verify',
+      body: {'pin': pin},
+      useCustomerToken: false,
+    );
+    dynamic data = res;
+    if (res is Map && res['data'] != null) data = res['data'];
+
+    if (data is Map) {
+      final map = Map<String, dynamic>.from(data);
+      if (map['valid'] == true && map['pin_token'] != null) {
+        _financePinToken = map['pin_token'].toString();
+      }
+      return map;
+    }
+    return {'valid': false};
+  }
+
   // ======================================================
   // ✅ PUBLIC HELPER: multipart bytes (dipakai repository)
   // ======================================================
@@ -1479,6 +1511,9 @@ class ApiClient {
         // Override accept header for binary response
         headers['Accept'] =
             'application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, */*';
+        if (_financePinToken != null && _financePinToken!.isNotEmpty) {
+          headers['X-Finance-Pin-Token'] = _financePinToken!;
+        }
 
         final response = await http.get(url, headers: headers).timeout(timeout);
 
@@ -1528,15 +1563,17 @@ class ApiClient {
     );
     headers['Accept'] =
         'application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, */*';
+    if (_financePinToken != null && _financePinToken!.isNotEmpty) {
+      headers['X-Finance-Pin-Token'] = _financePinToken!;
+    }
 
     // Use Dio for progress tracking
     final dioClient = dio.Dio(
       dio.BaseOptions(
         headers: headers,
-        connectTimeout: timeout,
-        receiveTimeout: const Duration(
-          minutes: 10,
-        ), // Longer timeout for large files
+        connectTimeout: const Duration(minutes: 10),
+        receiveTimeout: const Duration(minutes: 10),
+        sendTimeout: const Duration(minutes: 10),
       ),
     );
 

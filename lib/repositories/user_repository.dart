@@ -149,4 +149,27 @@ class UserRepository {
   Future<void> deleteUser({required int userId}) async {
     await _apiClient.delete('/users/$userId');
   }
+
+  /// Assign device ke user Gate Keeper
+  Future<void> assignDevice({required int userId, int? deviceId}) async {
+    await _apiClient.post(
+      '/users/$userId/device',
+      body: {'device_id': deviceId},
+    );
+  }
+
+  /// Ambil list semua device
+  Future<List<Map<String, dynamic>>> getDevices() async {
+    try {
+      final data = await _apiClient.get('/devices');
+      if (data == null || data is! Map<String, dynamic>) return [];
+      final list = data['data'] as List? ?? [];
+      return list
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
 }

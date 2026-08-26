@@ -30,7 +30,6 @@ import 'package:funderland_indonesia/models/event_management.dart';
 import 'package:funderland_indonesia/models/event_package.dart';
 import 'package:funderland_indonesia/models/event_price_schedule.dart';
 import 'package:funderland_indonesia/repositories/booking_repository.dart';
-import 'package:funderland_indonesia/repositories/event_management_repository.dart';
 import 'package:funderland_indonesia/repositories/event_package_repository.dart';
 import 'package:funderland_indonesia/repositories/event_price_schedule_repository.dart';
 import 'package:funderland_indonesia/widgets/app_responsive.dart';
@@ -39,15 +38,15 @@ class BookingForm extends StatefulWidget {
   final EventManagement event;
   final Transaction? transaction;
   final String paymentMethod;
-  final DateTime? initialDate; // ✅ TAMBAH
-  final Set<String> holidayDates; // ✅ TAMBAH
+  final DateTime? initialDate;
+  final Set<String> holidayDates;
 
   const BookingForm({
     super.key,
     required this.event,
     required this.paymentMethod,
     this.transaction,
-    this.initialDate, // ✅
+    this.initialDate,
     this.holidayDates = const {},
   });
 
@@ -60,12 +59,24 @@ class _BookingFormState extends State<BookingForm> {
   late final TextEditingController _phoneController;
 
   String? _customerName;
-  bool _isPrinting = false;
+  final bool _isPrinting = false;
+  bool _isSubmitting = false;
+  bool _submitLocked = false;
+
+  bool _sendEmailReceipt = false;
+  late final TextEditingController _emailController;
+
+  // ✅ [BARU] WA override
+  bool _sendWaReceipt = false;
+  late final TextEditingController _waController;
+
+  // ✅ [BARU] Override PIN untuk booking di luar jam operasional (22:00-08:00)
+  bool _needsOverridePin = false;
+  final TextEditingController _overridePinController = TextEditingController();
 
   int _ticketQuantity = 0;
   int _companionQuantity = 0;
   late DateTime _selectedDate;
-  Set<String> _holidayDates = {};
 
   int _totalPrice = 0;
   bool _payTriggered = false;
@@ -90,7 +101,6 @@ class _BookingFormState extends State<BookingForm> {
   // ─── [NEW] Price Schedules ──────────────────────────────
   late final EventPriceScheduleRepository _scheduleRepo;
   List<EventPriceSchedule> _schedules = [];
-  bool _loadingSchedules = false;
 
   // Anti double handle success
   String? _handledSuccessOrderId;
@@ -130,11 +140,9 @@ class _BookingFormState extends State<BookingForm> {
   // =========================================================
 
   String _getOrderId(dynamic booking) {
-    // ✅ Type check langsung ke BookingResponse
     if (booking is BookingResponse) {
       return booking.orderId;
     }
-    // Fallback untuk tipe lain
     try {
       final map = booking as Map<String, dynamic>;
       return (map['order_id'] ?? map['orderId'] ?? '').toString().trim();
@@ -183,11 +191,6 @@ class _BookingFormState extends State<BookingForm> {
     return int.tryParse(v.toString()) ?? 0;
   }
 
-  int _parseCurrency(String s) {
-    final digits = s.replaceAll(RegExp(r'[^0-9]'), '');
-    return int.tryParse(digits) ?? 0;
-  }
-
   Future<String> _getPrintApiKey() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -227,15 +230,25 @@ class _BookingFormState extends State<BookingForm> {
 
   bool get _shouldAutoPrintNow => _isTunaiOrNonTunai;
 
-  /// Cek apakah ada add-ons yang dipilih (untuk validasi submit)
   bool get _hasSelectedAddOns {
-    if (_selectedPackage != null) return true; // Pakai paket = ada add-ons
-    return _addonQty.values.any((qty) => qty > 0); // Ada individual add-ons
+    if (_selectedPackage != null) return true;
+    return _addonQty.values.any((qty) => qty > 0);
   }
 
-  /// Validasi apakah form bisa di-submit
-  bool get _canSubmit => _ticketQuantity > 0 || _hasSelectedAddOns;
+  bool get _canSubmit =>
+      _ticketQuantity > 0 || _companionQuantity > 0 || _hasSelectedAddOns;
 
+  DateTime _dateOnly(DateTime d) {
+    final local = d.toLocal();
+    return DateTime(local.year, local.month, local.day);
+  }
+
+  bool _isWithinEventRange(DateTime date) {
+    final d = _dateOnly(date);
+    final start = _dateOnly(widget.event.startDate);
+    final end = _dateOnly(widget.event.endDate);
+    return !d.isBefore(start) && !d.isAfter(end);
+  }
   // =========================================================
   // INIT / DISPOSE
   // =========================================================
@@ -245,12 +258,14 @@ class _BookingFormState extends State<BookingForm> {
     super.initState();
 
     String initialPhone = '';
+    String initialEmail = '';
 
     try {
       final st = context.read<CustomerAuthBloc>().state;
       if (st is CustomerAuthAuthenticated) {
         _isCustomerLogin = true;
         initialPhone = st.user.phone ?? '';
+        initialEmail = st.user.email ?? '';
         _customerName = st.user.name;
       }
     } catch (_) {}
@@ -261,13 +276,16 @@ class _BookingFormState extends State<BookingForm> {
     } catch (_) {}
 
     _phoneController = TextEditingController(text: initialPhone);
+    _emailController = TextEditingController(text: initialEmail);
+    // ✅ [BARU] WA controller mulai kosong (nomor override, bukan nomor utama)
+    _waController = TextEditingController();
 
     final api = context.read<ApiClient>();
     _scheduleRepo = EventPriceScheduleRepository(api);
 
     final now = DateTime.now();
     if (widget.initialDate != null) {
-      _selectedDate = widget.initialDate!; // ✅ pakai dari card
+      _selectedDate = widget.initialDate!;
     } else if (now.isBefore(widget.event.startDate)) {
       _selectedDate = widget.event.startDate;
     } else if (now.isAfter(widget.event.endDate)) {
@@ -275,13 +293,6 @@ class _BookingFormState extends State<BookingForm> {
     } else {
       _selectedDate = now;
     }
-
-    _holidayDates = Set<String>.from(widget.holidayDates);
-
-    // ✅ Cek hari libur nasional untuk tanggal awal
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkHoliday(_selectedDate);
-    });
 
     if (_effectivePaymentMethod == 'TUNAI' &&
         widget.event.cashEnabled != true) {
@@ -323,6 +334,9 @@ class _BookingFormState extends State<BookingForm> {
   @override
   void dispose() {
     _phoneController.dispose();
+    _emailController.dispose();
+    _waController.dispose();
+    _overridePinController.dispose(); // ✅ [BARU]
     super.dispose();
   }
 
@@ -364,7 +378,6 @@ class _BookingFormState extends State<BookingForm> {
       final repo = EventPackageRepository(api);
       final list = await repo.listPackages(widget.event.id);
       if (!mounted) return;
-      // Hanya tampilkan paket yang aktif
       setState(() {
         _packages = list.where((p) => p.isActive).toList();
         _loadingPackages = false;
@@ -378,7 +391,6 @@ class _BookingFormState extends State<BookingForm> {
     final eventId = widget.event.id;
     if (eventId <= 0) return;
     setState(() {
-      _loadingSchedules = true;
       _schedules = [];
     });
     try {
@@ -391,7 +403,7 @@ class _BookingFormState extends State<BookingForm> {
         context,
       ).showSnackBar(SnackBar(content: Text('Gagal load schedules: $e')));
     } finally {
-      if (mounted) setState(() => _loadingSchedules = false);
+      if (mounted) {}
     }
   }
 
@@ -399,11 +411,9 @@ class _BookingFormState extends State<BookingForm> {
   // PACKAGE LOGIC
   // =========================================================
 
-  /// Pilih / batal paket
   void _selectPackage(int? packageId) {
     setState(() {
       if (_selectedPackageId == packageId) {
-        // tap lagi = batal
         _selectedPackageId = null;
       } else {
         _selectedPackageId = packageId;
@@ -412,18 +422,14 @@ class _BookingFormState extends State<BookingForm> {
     _recalculateTotal();
   }
 
-  /// Harga add-ons dari paket yang dipilih (bukan individual)
   int _calcPackageAddOnsPrice() {
     final pkg = _selectedPackage;
     if (pkg == null) return 0;
     return pkg.computeFinalAddOnsPrice(_addOnPriceMap);
   }
 
-  /// Harga add-ons yang dipilih secara individual
-  /// (items yang sudah ada di paket tidak dihitung ulang)
   int _calcIndividualAddOnTotal() {
     if (_selectedPackage != null) {
-      // kalau pakai paket: add-ons individual tidak berlaku
       return 0;
     }
     int total = 0;
@@ -437,11 +443,9 @@ class _BookingFormState extends State<BookingForm> {
     return total;
   }
 
-  /// Payload add-ons untuk BookingData
   List<Map<String, dynamic>> _getAddOnSelections() {
     final pkg = _selectedPackage;
     if (pkg != null) {
-      // Kirim add-ons sesuai paket (qty dari item paket)
       return pkg.items
           .map(
             (it) => {
@@ -453,7 +457,6 @@ class _BookingFormState extends State<BookingForm> {
           )
           .toList();
     }
-    // Add-ons individual
     final out = <Map<String, dynamic>>[];
     _addonQty.forEach((id, qty) {
       if (qty > 0) out.add({'add_on_id': id, 'qty': qty});
@@ -465,17 +468,11 @@ class _BookingFormState extends State<BookingForm> {
   // PRICE LOGIC
   // =========================================================
 
-  bool _isPremiumDay(DateTime dt) {
-    final isWeekend =
-        dt.weekday == DateTime.saturday || dt.weekday == DateTime.sunday;
-    final dateStr = DateFormat('yyyy-MM-dd').format(dt);
-    final isHoliday = _holidayDates.contains(dateStr);
-    return isWeekend || isHoliday;
+  bool _isPremiumDay(DateTime date) {
+    return date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
   }
 
-  /// Cari schedule yang berlaku untuk tanggal ini
   EventPriceSchedule? _activeScheduleFor(DateTime date) {
-    // Prioritaskan _schedules (dari server), fallback ke event.priceSchedules
     final schedules = _schedules.isNotEmpty
         ? _schedules
         : widget.event.priceSchedules;
@@ -486,51 +483,25 @@ class _BookingFormState extends State<BookingForm> {
     return null;
   }
 
-  Future<void> _checkHoliday(DateTime date) async {
-    final dateStr = DateFormat('yyyy-MM-dd').format(date);
-    try {
-      final repo = context.read<EventManagementRepository>();
-
-      // ✅ TAMBAH INI — sama seperti di _EventSaleCardState
-      final useCustomerToken = !_isStaffLogin;
-
-      final result = await repo.checkHolidays(
-        startDate: dateStr,
-        endDate: dateStr,
-        useCustomerToken: useCustomerToken, // ✅ FIX
-      );
-      if (!mounted) return;
-      setState(() {
-        final premiumDates = List<String>.from(
-          result['all_premium_dates'] ?? [],
-        );
-        if (premiumDates.contains(dateStr)) {
-          _holidayDates.add(dateStr);
-        } else {
-          _holidayDates.remove(dateStr);
-        }
-      });
-      _recalculateTotal();
-    } catch (e) {
-      debugPrint('checkHoliday error: $e');
-    }
-  }
-
   bool _promoActive(EventManagement e, DateTime date) {
     if (!e.promoEnabled) return false;
     if (e.promoStartDate == null || e.promoEndDate == null) return false;
-    return !date.isBefore(e.promoStartDate!) && !date.isAfter(e.promoEndDate!);
+
+    final d = DateTime(date.year, date.month, date.day);
+    final start = e.promoStartDate!.toLocal();
+    final end = e.promoEndDate!.toLocal();
+    final startDay = DateTime(start.year, start.month, start.day);
+    final endDay = DateTime(end.year, end.month, end.day);
+
+    return !d.isBefore(startDay) && !d.isAfter(endDay);
   }
 
   int _regularBasePrice(EventManagement e, DateTime date) {
-    // ✅ Cek schedule khusus dulu
     final schedule = _activeScheduleFor(date);
     if (schedule != null) {
-      // ✅ Semua hari dalam schedule = premium, pakai weekendPrice
       return schedule.weekendPrice ?? schedule.ticketPrice ?? 0;
     }
 
-    // fallback ke logika normal (tidak ada perubahan)
     final isPremium = _isPremiumDay(date);
     final dayType = isPremium ? 'weekend' : 'weekday';
     if (e.saleEvents.isNotEmpty) {
@@ -551,7 +522,6 @@ class _BookingFormState extends State<BookingForm> {
 
   int _regularPrice(DateTime date) {
     final e = widget.event;
-    final base = _regularBasePrice(e, date);
     if (_promoActive(e, date)) {
       final pNormal = e.promoPrice ?? 0;
       final pWeekend = e.promoWeekendPrice ?? 0;
@@ -560,13 +530,12 @@ class _BookingFormState extends State<BookingForm> {
           : pNormal;
       if (promoFinal > 0) return promoFinal;
     }
-    return base;
+
+    return _regularBasePrice(e, date);
   }
 
   int _companionUnitPrice(DateTime date) {
     final e = widget.event;
-    // ❌ HAPUS ini — jangan return 0 di sini
-    // if (e.freeCompanion == true) return 0;
 
     final schedule = _activeScheduleFor(date);
     if (schedule != null) {
@@ -586,14 +555,12 @@ class _BookingFormState extends State<BookingForm> {
   int _calcCompanionTotal(DateTime date, int companionQty, int ticketQty) {
     if (companionQty <= 0) return 0;
 
-    final unitPrice = _companionUnitPrice(
-      date,
-    ); // sekarang selalu dapat harga benar
+    final unitPrice = _companionUnitPrice(date);
 
     if (widget.event.freeCompanion == true) {
       final freeCount = ticketQty.clamp(0, companionQty);
       final paidCount = (companionQty - freeCount).clamp(0, companionQty);
-      return paidCount * unitPrice; // ✅ 2 × Rp 20.000 = Rp 40.000
+      return paidCount * unitPrice;
     } else {
       return companionQty * unitPrice;
     }
@@ -624,7 +591,7 @@ class _BookingFormState extends State<BookingForm> {
   // =========================================================
 
   void _submitByEnter() {
-    if (!mounted || _isPrinting) return;
+    if (!mounted || _isPrinting || _isSubmitting) return;
     final st = context.read<BookingBloc>().state;
     if (st is BookingLoading || st is BookingPayLoading) return;
     _submitBooking();
@@ -635,8 +602,7 @@ class _BookingFormState extends State<BookingForm> {
     FocusScope.of(context).unfocus();
     if (_formKey.currentState?.validate() != true) return;
 
-    if (_selectedDate.isBefore(widget.event.startDate) ||
-        _selectedDate.isAfter(widget.event.endDate)) {
+    if (!_isWithinEventRange(_selectedDate)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Tanggal booking tidak valid"),
@@ -653,72 +619,327 @@ class _BookingFormState extends State<BookingForm> {
       phoneNumber: phone,
       customerName: (_customerName ?? '').trim().isEmpty ? null : _customerName,
       ticketQuantity: _ticketQuantity,
-      companionQuantity: _ticketQuantity > 0
-          ? _companionQuantity
-          : 0, // Companion hanya jika ada tiket
+      companionQuantity: _companionQuantity,
       paymentMethod: _effectivePaymentMethod,
       addOns: _getAddOnSelections(),
       sendWhatsapp: phone.isNotEmpty,
+      overridePin: _needsOverridePin
+          ? _overridePinController.text.trim()
+          : null,
     );
 
     _payTriggered = false;
     context.read<BookingBloc>().add(SubmitBooking(bookingData));
   }
 
+  // =========================================================
+  // SUCCESS POPUP
+  // =========================================================
+
+  Map<String, String> _extractSuccessInfo(
+    dynamic booking, {
+    required String fallbackEventName,
+    required DateTime fallbackDate,
+    required int fallbackTotal,
+    required String? fallbackKasir,
+  }) {
+    String id = '-';
+    String orderId = '-';
+    String eventName = fallbackEventName;
+    DateTime? tanggal = fallbackDate;
+    int total = fallbackTotal;
+    String kasir = fallbackKasir ?? '-';
+
+    try {
+      if (booking is Map<String, dynamic>) {
+        id = (booking['id'] ?? id).toString();
+        orderId = (booking['order_id'] ?? orderId).toString();
+
+        final em = booking['event_management'];
+        if (em is Map && em['name'] != null) {
+          eventName = em['name'].toString();
+        }
+
+        final bd = booking['booking_date'];
+        if (bd != null) {
+          try {
+            tanggal = DateTime.parse(bd.toString());
+          } catch (_) {}
+        }
+
+        final ta = booking['total_amount'];
+        if (ta != null) total = _asInt(ta);
+
+        final cn = booking['cashier_name'];
+        if (cn != null && cn.toString().isNotEmpty) kasir = cn.toString();
+      } else {
+        // fallback untuk objek model (BookingResponse dll) via dynamic
+        try {
+          final dyn = booking as dynamic;
+          id = (dyn.id ?? id).toString();
+        } catch (_) {}
+        try {
+          final dyn = booking as dynamic;
+          orderId = (dyn.orderId ?? orderId).toString();
+        } catch (_) {}
+        try {
+          final dyn = booking as dynamic;
+          final em = dyn.eventManagement;
+          if (em != null) eventName = (em.name ?? eventName).toString();
+        } catch (_) {}
+        try {
+          final dyn = booking as dynamic;
+          final bd = dyn.bookingDate;
+          if (bd is DateTime) tanggal = bd;
+        } catch (_) {}
+        try {
+          final dyn = booking as dynamic;
+          final ta = dyn.totalAmount;
+          if (ta != null) total = _asInt(ta);
+        } catch (_) {}
+        try {
+          final dyn = booking as dynamic;
+          final cn = dyn.cashierName;
+          if (cn != null && cn.toString().isNotEmpty) kasir = cn.toString();
+        } catch (_) {}
+      }
+    } catch (_) {}
+
+    return {
+      'id': id,
+      'order_id': orderId,
+      'event_name': eventName,
+      'tanggal': tanggal != null
+          ? DateFormat('d MMMM yyyy', 'id_ID').format(tanggal)
+          : '-',
+      'total': _formatCurrency(total),
+      'kasir': kasir,
+    };
+  }
+
+  Widget _successRow(
+    String label,
+    String value, {
+    bool isLast = false,
+    Color? valueColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        border: isLast
+            ? null
+            : const Border(
+                bottom: BorderSide(color: Color(0xFFEFE5D0), width: 0.5),
+              ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 13, color: Color(0xFF8A7A5C)),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: valueColor ?? const Color(0xFF2C2416),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showBookingSuccessDialog({
+    required BuildContext context,
+    required NavigatorState formNavigator,
+    required dynamic booking,
+    required String capturedEventName,
+    required DateTime capturedDate,
+    required int capturedTotal,
+    required String? capturedKasirName,
+  }) async {
+    if (!mounted) return;
+
+    final info = _extractSuccessInfo(
+      booking,
+      fallbackEventName: capturedEventName,
+      fallbackDate: capturedDate,
+      fallbackTotal: capturedTotal,
+      fallbackKasir: capturedKasirName,
+    );
+
+    await showDialog(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: false,
+      builder: (dialogCtx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Container(
+          width: 340,
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+          decoration: const BoxDecoration(
+            color: Color(0xFFFBF3E7),
+            borderRadius: BorderRadius.all(Radius.circular(16)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: Colors.green.shade100,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.check,
+                  color: Colors.green.shade700,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Booking berhasil dibuat',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF2C2416),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Order ID ${info['order_id']}',
+                style: TextStyle(fontSize: 13, color: Colors.brown.shade400),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE8DCC5)),
+                ),
+                child: Column(
+                  children: [
+                    _successRow('ID transaksi', info['id']!),
+                    _successRow('Event', info['event_name']!),
+                    _successRow('Tanggal', info['tanggal']!),
+                    _successRow(
+                      'Total harga',
+                      info['total']!,
+                      valueColor: Colors.orange.shade800,
+                    ),
+                    _successRow('Kasir', info['kasir']!, isLast: true),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(dialogCtx).pop();
+                    formNavigator.pop();
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange.shade700,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    'Tutup',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _submitBooking() async {
     if (!mounted) return;
-    FocusScope.of(context).unfocus();
-    if (_formKey.currentState?.validate() != true) return;
+    if (_isSubmitting) return;
+    if (_submitLocked) return;
+    _submitLocked = true;
 
-    // Validasi: minimal harus ada tiket atau add-ons
-    if (!_canSubmit) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Pilih minimal 1 tiket atau add-ons untuk melanjutkan'),
-          backgroundColor: Colors.orange,
-        ),
-      );
-      return;
-    }
+    setState(() => _isSubmitting = true);
 
-    if (_selectedDate.isBefore(widget.event.startDate) ||
-        _selectedDate.isAfter(widget.event.endDate)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Tanggal booking tidak valid"),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
+    try {
+      FocusScope.of(context).unfocus();
+      if (_formKey.currentState?.validate() != true) {
+        setState(() => _isSubmitting = false);
+        return;
+      }
 
-    if (_isTunaiOrNonTunai) {
+      if (!_canSubmit) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Pilih minimal 1 tiket atau add-ons untuk melanjutkan',
+            ),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        setState(() => _isSubmitting = false);
+        return;
+      }
+
+      if (!_isWithinEventRange(_selectedDate)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Tanggal booking tidak valid"),
+            backgroundColor: Colors.red,
+          ),
+        );
+        setState(() => _isSubmitting = false);
+        return;
+      }
+
+      if (_isTunaiOrNonTunai) {
+        await _submitTunaiOrNonTunai();
+        return;
+      }
+
+      if (_isMidtransPayment) {
+        final bookingData = BookingData(
+          eventId: widget.event.id,
+          bookingDate: _selectedDate,
+          phoneNumber: _phoneController.text.trim(),
+          customerName: (_customerName ?? '').trim().isNotEmpty
+              ? _customerName
+              : null,
+          ticketQuantity: _ticketQuantity,
+          companionQuantity: _companionQuantity,
+          paymentMethod: 'MIDTRANS',
+          cashierName: 'Biantika',
+          sendWhatsapp: true,
+        );
+        _payTriggered = false;
+        context.read<BookingBloc>().add(SubmitBooking(bookingData));
+        return;
+      }
+
       await _submitTunaiOrNonTunai();
-      return;
+    } catch (e) {
+      if (mounted) setState(() => _isSubmitting = false);
+      rethrow;
     }
-
-    if (_isMidtransPayment) {
-      final bookingData = BookingData(
-        eventId: widget.event.id,
-        bookingDate: _selectedDate,
-        phoneNumber: _phoneController.text.trim(),
-        customerName: (_customerName ?? '').trim().isNotEmpty
-            ? _customerName
-            : null,
-        ticketQuantity: _ticketQuantity,
-        companionQuantity: _ticketQuantity > 0
-            ? _companionQuantity
-            : 0, // Companion hanya jika ada tiket
-        paymentMethod: 'MIDTRANS',
-        cashierName: 'Biantika',
-        sendWhatsapp: true,
-      );
-      _payTriggered = false;
-      context.read<BookingBloc>().add(SubmitBooking(bookingData));
-      return;
-    }
-
-    await _submitTunaiOrNonTunai();
   }
 
   // =========================================================
@@ -750,291 +971,7 @@ class _BookingFormState extends State<BookingForm> {
     if (!mounted || picked == null || picked == _selectedDate) return;
     final normalized = DateTime(picked.year, picked.month, picked.day);
     setState(() => _selectedDate = normalized);
-    await _checkHoliday(
-      normalized,
-    ); // ✅ cek holiday dulu, _recalculateTotal() sudah dipanggil di dalam
-  }
-
-  // =========================================================
-  // PRINT (tidak berubah)
-  // =========================================================
-
-  Future<void> _printWithPrintNodeDirect({
-    required List<String> qrCodes,
-    required String eventName,
-    required String orderId,
-    required String customerName,
-    required DateTime bookingDate,
-    int companionQty = 0,
-  }) async {
-    if (qrCodes.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tidak ada QR code untuk dicetak'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    setState(() => _isPrinting = true);
-
-    try {
-      String? instanceId;
-      try {
-        final instanceRes = await http
-            .get(Uri.parse('$_localAgentBase/api/instance'))
-            .timeout(const Duration(seconds: 5));
-        if (instanceRes.statusCode == 200) {
-          final data = jsonDecode(instanceRes.body) as Map<String, dynamic>;
-          instanceId = data['instance_id'] as String?;
-        }
-      } catch (_) {}
-
-      if (instanceId == null || instanceId.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Printer agent tidak terdeteksi. Pastikan PrintBridgeAgent sudah terinstall dan berjalan.',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      final apiKey = await _getPrintApiKey();
-      final token = _getBearerToken();
-      final agentHeaders = <String, String>{
-        'Accept': 'application/json',
-        'X-Instance-Id': instanceId,
-        'X-API-Key': apiKey,
-      };
-      if (token != null && token.isNotEmpty) {
-        agentHeaders['Authorization'] = 'Bearer $token';
-      }
-
-      final agentRes = await http
-          .get(
-            Uri.parse('$_printApiBase/api/v1/printbridge/agents/my-device'),
-            headers: agentHeaders,
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (agentRes.statusCode != 200) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Printer agent tidak ditemukan (${agentRes.statusCode}).',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      final body = jsonDecode(agentRes.body) as Map<String, dynamic>;
-      final ok = body['ok'] as bool? ?? false;
-      if (!ok) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              body['message'] as String? ?? 'Agent tidak terdeteksi',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      final agent = body['agent'] as Map<String, dynamic>;
-      final agentName = agent['name'] as String? ?? '';
-      final isOnline = agent['online'] == true;
-
-      final rawPrinters = agent['printers'] as List? ?? [];
-      final printerNames = rawPrinters
-          .map((p) {
-            if (p is String) return p;
-            if (p is Map) return (p['name'] ?? '').toString();
-            return p.toString();
-          })
-          .where((n) => n.isNotEmpty)
-          .toList();
-
-      final rawDefault = agent['default_printer'] as String?;
-      final defaultPrinter =
-          (rawDefault != null &&
-              rawDefault.isNotEmpty &&
-              printerNames.contains(rawDefault))
-          ? rawDefault
-          : (printerNames.isNotEmpty ? printerNames.first : null);
-
-      if (agentName.isEmpty || !isOnline) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              agentName.isEmpty
-                  ? 'Nama agent tidak ditemukan'
-                  : 'Printer agent offline.',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      if (defaultPrinter == null || defaultPrinter.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Printer belum terhubung.'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-        return;
-      }
-
-      final int totalTickets = qrCodes.length;
-      final int mainCount = totalTickets - companionQty;
-      final List<Map<String, dynamic>> items = [];
-      for (int i = 0; i < qrCodes.length; i++) {
-        final cleanQrCode = qrCodes[i]
-            .replaceAll('(', '')
-            .replaceAll(')', '')
-            .trim();
-        final isCompanion = i >= mainCount;
-        items.add({
-          'qr_code': '($cleanQrCode)',
-          'ticket_type': isCompanion ? 'P' : 'U',
-          'ticket_number': '${i + 1}/$totalTickets',
-        });
-      }
-
-      final printHeaders = <String, String>{
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-        'X-API-Key': apiKey,
-      };
-      if (token != null && token.isNotEmpty) {
-        printHeaders['Authorization'] = 'Bearer $token';
-      }
-
-      final response = await http
-          .post(
-            Uri.parse('$_printApiBase/api/v1/printbridge/print/multi'),
-            headers: printHeaders,
-            body: jsonEncode({
-              'agent_name': agentName,
-              'printer': defaultPrinter,
-              'paper': 'qr_5x5cm_centered',
-              'copies': 1,
-              'event_name': orderId.isNotEmpty
-                  ? '$orderId | $eventName'
-                  : eventName,
-              'booking_date': DateFormat('yyyy-MM-dd').format(bookingDate),
-              'items': items,
-              'options': {
-                'page_break_between_items': true,
-                'continuous_print': false,
-              },
-            }),
-          )
-          .timeout(const Duration(seconds: 30));
-
-      if (!mounted) return;
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Print ${qrCodes.length} QR dikirim ke $defaultPrinter',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
-      } else {
-        final respBody = jsonDecode(response.body);
-        final errorMsg =
-            respBody['error'] ??
-            respBody['message'] ??
-            'Status ${response.statusCode}';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal print QR: $errorMsg'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-      );
-    } finally {
-      if (mounted) setState(() => _isPrinting = false);
-    }
-  }
-
-  Future<void> _printBookingWithPrintNode(dynamic booking) async {
-    if (!mounted || _isPrinting) return;
-    final String orderId = _getOrderId(booking);
-    debugPrint('[PRINT] orderId: $orderId');
-
-    if (orderId.isEmpty) return;
-    setState(() => _isPrinting = true);
-    try {
-      final repo = RepositoryProvider.of<BookingRepository>(context);
-      final tx = await repo.getTransactionByOrderId(orderId);
-      final List<String> qrCodes = [];
-
-      // Ekstrak QR codes dari tiket utama
-      for (final detail in tx.details) {
-        for (final ticket in detail.tickets) {
-          final qrCode = ticket.qrCodeSafe.trim();
-          if (qrCode.isNotEmpty) qrCodes.add(qrCode);
-        }
-      }
-
-      // Ekstrak QR codes dari add-ons
-      for (final addOn in tx.addOns) {
-        final qrCode = (addOn['qr_code'] ?? '').toString().trim();
-        if (qrCode.isNotEmpty) qrCodes.add(qrCode);
-      }
-
-      if (qrCodes.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('QR code tidak ditemukan'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-      await _printWithPrintNodeDirect(
-        qrCodes: qrCodes,
-        eventName: widget.event.name,
-        orderId: orderId,
-        customerName: _customerName ?? '',
-        bookingDate: _selectedDate,
-        companionQty: _companionQuantity,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal mengambil QR code: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _isPrinting = false);
-    }
+    _recalculateTotal();
   }
 
   // =========================================================
@@ -1043,7 +980,6 @@ class _BookingFormState extends State<BookingForm> {
 
   Future<bool> _openExternalSafariSafe(String url) async {
     if (kIsWeb) {
-      // ✅ Safari-safe: langsung assign location tanpa popup baru
       try {
         html.window.location.href = url;
         return true;
@@ -1095,6 +1031,30 @@ class _BookingFormState extends State<BookingForm> {
     return null;
   }
 
+  String? _validateEmail(String? v) {
+    if (!_sendEmailReceipt) return null;
+    final raw = (v ?? '').trim();
+    if (raw.isEmpty) return 'Email wajib diisi jika ingin kirim struk';
+    final emailRegex = RegExp(r'^[\w\.\-+]+@[\w\-]+\.[\w\-\.]+$');
+    if (!emailRegex.hasMatch(raw)) return 'Format email tidak valid';
+    return null;
+  }
+
+  // ✅ [BARU] Validasi nomor WA override
+  String? _validateWaOverride(String? v) {
+    if (!_sendWaReceipt) return null;
+    final raw = (v ?? '').trim();
+    if (raw.isEmpty) return 'No. WhatsApp wajib diisi';
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 9) return 'No. WhatsApp terlalu pendek';
+    final ok =
+        digits.startsWith('08') ||
+        digits.startsWith('8') ||
+        digits.startsWith('62');
+    if (!ok) return 'Format tidak valid (contoh: 08xxxx / 628xxxx)';
+    return null;
+  }
+
   void _showUnregisteredDialog(String message) {
     showDialog(
       context: context,
@@ -1119,6 +1079,264 @@ class _BookingFormState extends State<BookingForm> {
         ],
       ),
     );
+  }
+
+  String? _getKasirName() {
+    try {
+      final st = context.read<AuthBloc>().state;
+      if (st is AuthAuthenticated) return st.user.name;
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _printWithPrintNodeDirectNoState({
+    required List<String> mainTicketQrs,
+    required List<String> companionQrs,
+    required List<Map<String, dynamic>> addOnQrItems,
+    required String eventName,
+    required String orderId,
+    required String customerName,
+    required DateTime bookingDate,
+    required ScaffoldMessengerState scaffoldMsg,
+    String? kasirName,
+    String? paymentMethod,
+    int? paymentTotal,
+    List<Map<String, dynamic>> strucDetails = const [],
+  }) async {
+    final bool hasAnyQr =
+        mainTicketQrs.isNotEmpty ||
+        companionQrs.isNotEmpty ||
+        addOnQrItems.isNotEmpty;
+    if (!hasAnyQr) return;
+
+    try {
+      String? instanceId;
+      try {
+        final instanceRes = await http
+            .get(Uri.parse('$_localAgentBase/api/instance'))
+            .timeout(const Duration(seconds: 5));
+        if (instanceRes.statusCode == 200) {
+          final data = jsonDecode(instanceRes.body) as Map<String, dynamic>;
+          instanceId = data['instance_id'] as String?;
+        }
+      } catch (_) {}
+
+      if (instanceId == null || instanceId.isEmpty) {
+        scaffoldMsg.showSnackBar(
+          const SnackBar(
+            content: Text('Printer agent tidak terdeteksi.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final apiKey = await _getPrintApiKey();
+      final token = _getBearerToken();
+      final agentHeaders = <String, String>{
+        'Accept': 'application/json',
+        'X-Instance-Id': instanceId,
+        'X-API-Key': apiKey,
+      };
+      if (token != null && token.isNotEmpty) {
+        agentHeaders['Authorization'] = 'Bearer $token';
+      }
+
+      final agentRes = await http
+          .get(
+            Uri.parse('$_printApiBase/api/v1/printbridge/agents/my-device'),
+            headers: agentHeaders,
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (agentRes.statusCode != 200) {
+        scaffoldMsg.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Printer agent tidak ditemukan (${agentRes.statusCode}).',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final body = jsonDecode(agentRes.body) as Map<String, dynamic>;
+      final ok = body['ok'] as bool? ?? false;
+      if (!ok) {
+        scaffoldMsg.showSnackBar(
+          SnackBar(
+            content: Text(
+              body['message'] as String? ?? 'Agent tidak terdeteksi',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final agent = body['agent'] as Map<String, dynamic>;
+      final agentName = agent['name'] as String? ?? '';
+      final isOnline = agent['online'] == true;
+
+      final rawPrinters = agent['printers'] as List? ?? [];
+      final printerNames = rawPrinters
+          .map((p) {
+            if (p is String) return p;
+            if (p is Map) return (p['name'] ?? '').toString();
+            return p.toString();
+          })
+          .where((n) => n.isNotEmpty)
+          .toList();
+
+      final rawDefault = agent['default_printer'] as String?;
+      final defaultPrinter =
+          (rawDefault != null &&
+              rawDefault.isNotEmpty &&
+              printerNames.contains(rawDefault))
+          ? rawDefault
+          : (printerNames.isNotEmpty ? printerNames.first : null);
+
+      if (agentName.isEmpty || !isOnline) {
+        scaffoldMsg.showSnackBar(
+          SnackBar(
+            content: Text(
+              agentName.isEmpty
+                  ? 'Nama agent tidak ditemukan'
+                  : 'Printer agent offline.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      if (defaultPrinter == null || defaultPrinter.isEmpty) {
+        scaffoldMsg.showSnackBar(
+          const SnackBar(
+            content: Text('Printer belum terhubung.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        return;
+      }
+
+      final int totalItems =
+          mainTicketQrs.length + companionQrs.length + addOnQrItems.length;
+      final List<Map<String, dynamic>> items = [];
+      int counter = 0;
+
+      String cleanQr(String raw) =>
+          raw.replaceAll('(', '').replaceAll(')', '').trim();
+
+      final bool isFree = widget.event.freeCompanion == true;
+      final int freeCount = isFree
+          ? mainTicketQrs.length.clamp(0, companionQrs.length)
+          : 0;
+      final int companionUnitPrice = _companionUnitPrice(_selectedDate);
+
+      for (final qr in mainTicketQrs) {
+        counter++;
+        items.add({
+          'qr_code': '(${cleanQr(qr)})',
+          'ticket_type': 'U',
+          'ticket_number': '$counter/$totalItems',
+          'price': _regularPrice(_selectedDate),
+          'qty': 1,
+        });
+      }
+
+      for (int i = 0; i < companionQrs.length; i++) {
+        counter++;
+        final isThisOneFree = i < freeCount;
+        items.add({
+          'qr_code': '(${cleanQr(companionQrs[i])})',
+          'ticket_type': 'P',
+          'ticket_number': '$counter/$totalItems',
+          'price': isThisOneFree ? 0 : companionUnitPrice,
+          'qty': 1,
+        });
+      }
+
+      for (final ao in addOnQrItems) {
+        counter++;
+        items.add({
+          'qr_code': '(${cleanQr(ao['qr_code'] as String)})',
+          'ticket_type': 'A',
+          'ticket_number': '$counter/$totalItems',
+          'price': _asInt(ao['price']),
+          'qty': 1,
+          // ✅ FIX: tambah name agar nama add-on tampil di struk
+          'name':
+              (ao['name']?.toString().isNotEmpty == true
+                      ? ao['name']
+                      : ao['add_on_name'] ?? 'Add-On')
+                  .toString(),
+        });
+      }
+
+      final printHeaders = <String, String>{
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'X-API-Key': apiKey,
+      };
+      if (token != null && token.isNotEmpty) {
+        printHeaders['Authorization'] = 'Bearer $token';
+      }
+
+      final response = await http
+          .post(
+            Uri.parse('$_printApiBase/api/v1/printbridge/print/multi'),
+            headers: printHeaders,
+            body: jsonEncode({
+              'agent_name': agentName,
+              'printer': defaultPrinter,
+              'paper': 'qr_5x5cm_centered',
+              'copies': 1,
+              'event_name': orderId.isNotEmpty
+                  ? '$orderId | $eventName'
+                  : eventName,
+              'booking_date': DateFormat('yyyy-MM-dd').format(bookingDate),
+              'items': items,
+              'options': {
+                'page_break_between_items': true,
+                'continuous_print': false,
+              },
+              if (kasirName != null && kasirName.isNotEmpty)
+                'kasir_name': kasirName,
+              if (paymentMethod != null && paymentMethod.isNotEmpty)
+                'payment_method': paymentMethod,
+              if (paymentTotal != null) 'payment': {'total': paymentTotal},
+              if (strucDetails.isNotEmpty) 'struc_details': strucDetails,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        scaffoldMsg.showSnackBar(
+          SnackBar(
+            content: Text('Print $totalItems QR dikirim ke $defaultPrinter'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      } else {
+        final respBody = jsonDecode(response.body);
+        final errorMsg =
+            respBody['error'] ??
+            respBody['message'] ??
+            'Status ${response.statusCode}';
+        scaffoldMsg.showSnackBar(
+          SnackBar(
+            content: Text('Gagal print QR: $errorMsg'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      scaffoldMsg.showSnackBar(
+        SnackBar(content: Text('Error print: $e'), backgroundColor: Colors.red),
+      );
+    }
   }
 
   String _getTicketPriceDisplay() {
@@ -1247,7 +1465,20 @@ class _BookingFormState extends State<BookingForm> {
         if (!mounted) return;
 
         if (state is BookingFailure) {
+          _submitLocked = false;
+          if (mounted) setState(() => _isSubmitting = false);
+
           final msg = state.message;
+
+          // ✅ [BARU] Kalau backend minta PIN otorisasi, munculkan field-nya
+          if (msg.toLowerCase().contains('pin otorisasi')) {
+            if (mounted) setState(() => _needsOverridePin = true);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(msg), backgroundColor: Colors.red),
+            );
+            return;
+          }
+
           if (_isMidtransPayment && _looksLikeUnregisteredCustomerError(msg)) {
             _showUnregisteredDialog(msg);
             return;
@@ -1259,60 +1490,259 @@ class _BookingFormState extends State<BookingForm> {
         }
 
         Future<void> handleStaffSuccess(dynamic booking) async {
-          debugPrint('[DEBUG] booking runtimeType: ${booking.runtimeType}');
-          debugPrint('[DEBUG] orderId result: ${_getOrderId(booking)}');
-
           final String orderId = _getOrderId(booking);
           if (orderId.isNotEmpty && _handledSuccessOrderId == orderId) return;
-          if (orderId.isNotEmpty) _handledSuccessOrderId = orderId;
+          _handledSuccessOrderId = orderId;
+          _submitLocked = false;
           _pendingOrderId = orderId.isNotEmpty ? orderId : null;
-          if (_shouldAutoPrintNow) await _printBookingWithPrintNode(booking);
 
-          // ✅ TAMBAHKAN: Otomatis kirim WhatsApp setelah booking berhasil
+          final bookingRepo = RepositoryProvider.of<BookingRepository>(context);
+          final salesBloc = context.read<SalesHistoryBloc>();
+          final scaffoldMsg = ScaffoldMessenger.of(context);
+          final navigator = Navigator.of(context, rootNavigator: true);
+          final bookingId = _getBookingId(booking);
+          final shouldPrint = _shouldAutoPrintNow;
+          final capturedEventName = widget.event.name;
+          final capturedDate = _selectedDate;
+          final capturedCustomerName = _customerName ?? '';
+          final capturedTotal = _totalPrice;
+          final capturedPaymentMethod = _effectivePaymentMethod;
+          final capturedKasirName = _getKasirName();
+
+          // capture email
+          final capturedSendEmail =
+              _sendEmailReceipt && _emailController.text.trim().isNotEmpty;
+          final capturedEmail = _emailController.text.trim();
+
+          // ✅ [BARU] capture WA override
+          final capturedSendWa =
+              _sendWaReceipt && _waController.text.trim().isNotEmpty;
+          final capturedWaPhone = _waController.text.trim();
+
+          List<dynamic> bookingAddOns = [];
           try {
-            final bookingId = _getBookingId(booking);
+            if (booking is BookingResponse) {
+              bookingAddOns = (booking as dynamic).addOns ?? [];
+            } else if (booking is Map<String, dynamic>) {
+              bookingAddOns = (booking['add_ons'] as List?) ?? [];
+            }
+          } catch (_) {}
+
+          // Refresh history
+          salesBloc
+            ..add(const ClearSalesHistoryCache())
+            ..add(
+              LoadSalesHistory(
+                mode: SalesHistoryMode.paid,
+                page: 1,
+                pageSize: 20,
+                forceRefresh: true,
+              ),
+            );
+
+          // Print DULU (sebelum pop)
+          if (shouldPrint) {
+            try {
+              final tx = await bookingRepo.getTransactionByOrderId(orderId);
+
+              final List<String> mainTicketQrs = [];
+              final List<String> companionQrs = [];
+              final List<Map<String, dynamic>> addOnQrItems = [];
+              final List<Map<String, dynamic>> strucDetails = [];
+
+              for (final detail in tx.details) {
+                // Skip detail yang tidak punya tiket utama sama sekali
+                // Backend kadang kirim companion berbayar sebagai detail terpisah
+                final hasMainTickets = detail.tickets.any(
+                  (t) => !t.isCompanion,
+                );
+                final hasAnyTickets = detail.tickets.isNotEmpty;
+
+                // Kalau detail ini punya tiket tapi semua companion → skip
+                if (hasAnyTickets && !hasMainTickets) continue;
+
+                // Kalau qty utama 0 dan ada companion → skip
+                if (detail.qty == 0 && (detail.companionQty ?? 0) > 0) continue;
+
+                final ticketsList = detail.tickets;
+                final mainQtyForDetail = detail.qty;
+
+                for (int i = 0; i < ticketsList.length; i++) {
+                  final qrCode = ticketsList[i].qrCodeSafe.trim();
+                  if (qrCode.isEmpty) continue;
+                  final isCompanionTicket = i >= mainQtyForDetail;
+                  if (isCompanionTicket) {
+                    companionQrs.add(qrCode);
+                  } else {
+                    mainTicketQrs.add(qrCode);
+                  }
+                }
+
+                strucDetails.add({
+                  'type': 'ticket',
+                  'name': detail.saleEvent.name,
+                  'qty': detail.qty,
+                  'companion_qty': detail.companionQty,
+                  'price': detail.priceAtTransaction,
+                  'companion_price': detail.companionPriceAtTransaction,
+                  'total': detail.total,
+                });
+              }
+
+              for (final addOn in tx.addOns) {
+                final qrCode = (addOn['qr_code'] ?? '').toString().trim();
+                // ✅ FIX: fallback ke add_on_name kalau name kosong
+                final name =
+                    (addOn['name']?.toString().isNotEmpty == true
+                            ? addOn['name']
+                            : addOn['add_on_name'] ?? '-')
+                        .toString();
+                final price = _asInt(addOn['price_at_transaction']);
+                final qty = _asInt(addOn['qty'] ?? 1);
+
+                if (qrCode.isNotEmpty) {
+                  addOnQrItems.add({
+                    'qr_code': qrCode,
+                    'name': name,
+                    'price': price,
+                  });
+                }
+
+                strucDetails.add({
+                  'type': 'addon',
+                  'name': name,
+                  'qty': qty,
+                  'price': price,
+                  'total': addOn['total'] ?? 0,
+                });
+              }
+
+              final bool hasAnyQr =
+                  mainTicketQrs.isNotEmpty ||
+                  companionQrs.isNotEmpty ||
+                  addOnQrItems.isNotEmpty;
+
+              if (hasAnyQr) {
+                // ✅ FIX: Group add-ons yang sama agar tidak muncul satu-satu di struk
+                final Map<String, Map<String, dynamic>> _groupedAddOns = {};
+                for (final d in strucDetails) {
+                  if (d['type'] != 'addon') continue;
+                  final key = d['name'].toString();
+                  if (_groupedAddOns.containsKey(key)) {
+                    _groupedAddOns[key]!['qty'] =
+                        _asInt(_groupedAddOns[key]!['qty']) + _asInt(d['qty']);
+                    _groupedAddOns[key]!['total'] =
+                        _asInt(_groupedAddOns[key]!['total']) +
+                        _asInt(d['total']);
+                  } else {
+                    _groupedAddOns[key] = Map<String, dynamic>.from(d);
+                  }
+                }
+                final finalStrucDetails = [
+                  ...strucDetails.where((d) => d['type'] != 'addon'),
+                  ..._groupedAddOns.values,
+                ];
+
+                await _printWithPrintNodeDirectNoState(
+                  mainTicketQrs: mainTicketQrs,
+                  companionQrs: companionQrs,
+                  addOnQrItems: addOnQrItems,
+                  eventName: capturedEventName,
+                  orderId: orderId,
+                  customerName: capturedCustomerName,
+                  bookingDate: capturedDate,
+                  scaffoldMsg: scaffoldMsg,
+                  kasirName: capturedKasirName,
+                  paymentMethod: capturedPaymentMethod,
+                  paymentTotal: tx.grandTotal ?? capturedTotal,
+                  strucDetails: finalStrucDetails, // ✅ pakai yang sudah digroup
+                );
+              }
+            } catch (e) {
+              debugPrint('[PRINT] Gagal: $e');
+              scaffoldMsg.showSnackBar(
+                SnackBar(
+                  content: Text('Gagal print QR: $e'),
+                  backgroundColor: Colors.red,
+                ),
+              );
+            }
+          }
+
+          // Langsung keluar setelah submit (popup dihapus)
+          if (navigator.canPop()) {
+            navigator.pop();
+          }
+          scaffoldMsg.showSnackBar(
+            const SnackBar(
+              content: Text('Booking berhasil dibuat'),
+              backgroundColor: Colors.green,
+            ),
+          );
+
+          // ✅ [DIUBAH] Kirim WA — pakai nomor override kalau dicentang,
+          // fallback ke nomor utama (_phoneController) kalau tidak
+          try {
             if (bookingId.isNotEmpty) {
-              final repo = RepositoryProvider.of<BookingRepository>(context);
-              await repo.sendWhatsappReceipt(bookingId);
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
+              if (capturedSendWa) {
+                // Kirim ke nomor WA override
+                await bookingRepo.sendWhatsappReceiptToPhone(
+                  bookingId,
+                  capturedWaPhone,
+                );
+                scaffoldMsg.showSnackBar(
+                  SnackBar(
                     content: Text(
-                      "Transaksi berhasil dibuat & WhatsApp terkirim",
+                      'Transaksi berhasil & WhatsApp terkirim ke $capturedWaPhone',
                     ),
+                    backgroundColor: Colors.green,
+                  ),
+                );
+              } else {
+                // Kirim ke nomor utama (perilaku lama)
+                await bookingRepo.sendWhatsappReceipt(bookingId);
+                scaffoldMsg.showSnackBar(
+                  const SnackBar(
+                    content: Text('Transaksi berhasil & WhatsApp terkirim'),
                     backgroundColor: Colors.green,
                   ),
                 );
               }
             }
           } catch (e) {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
+            scaffoldMsg.showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Transaksi berhasil, tapi gagal kirim WhatsApp: $e',
+                ),
+                backgroundColor: Colors.orange,
+              ),
+            );
+          }
+
+          // Kirim Email (opsional)
+          if (capturedSendEmail) {
+            try {
+              if (bookingId.isNotEmpty) {
+                await bookingRepo.sendEmailReceipt(bookingId, capturedEmail);
+                scaffoldMsg.showSnackBar(
+                  SnackBar(
+                    content: Text('Struk juga terkirim ke $capturedEmail'),
+                    backgroundColor: Colors.green,
+                  ),
+                );
+              }
+            } catch (e) {
+              scaffoldMsg.showSnackBar(
                 SnackBar(
                   content: Text(
-                    "Transaksi berhasil, tapi gagal kirim WhatsApp: $e",
+                    'Transaksi berhasil, tapi gagal kirim email: $e',
                   ),
                   backgroundColor: Colors.orange,
                 ),
               );
             }
           }
-
-          if (!mounted) return;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            Navigator.of(context, rootNavigator: true).pop();
-            context.read<SalesHistoryBloc>()
-              ..add(const ClearSalesHistoryCache())
-              ..add(
-                LoadSalesHistory(
-                  mode: SalesHistoryMode.paid,
-                  page: 1,
-                  pageSize: 20,
-                  forceRefresh: true,
-                ),
-              );
-          });
         }
 
         if (state is BookingCashSuccess) {
@@ -1483,7 +1913,6 @@ class _BookingFormState extends State<BookingForm> {
                                   sizes: sizes,
                                 ),
 
-                                // Info paket terpilih
                                 if (_selectedPackage != null) ...[
                                   const SizedBox(height: 4),
                                   _buildPackagePriceSummaryRow(
@@ -1502,7 +1931,7 @@ class _BookingFormState extends State<BookingForm> {
                                 ),
                                 SizedBox(height: fieldGap),
 
-                                // Phone field
+                                // ── Phone + Email + WA fields (tunai/non-tunai) ──
                                 if (_isTunaiOrNonTunai) ...[
                                   _buildPhoneFieldForStaff(
                                     context,
@@ -1523,6 +1952,121 @@ class _BookingFormState extends State<BookingForm> {
                                       ),
                                     ),
                                   ),
+                                  const SizedBox(height: 8),
+
+                                  // ✅ [BARU] Field PIN otorisasi
+                                  if (_needsOverridePin) ...[
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      margin: const EdgeInsets.only(bottom: 6),
+                                      decoration: BoxDecoration(
+                                        color: Colors.red.shade50,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: Colors.red.shade200,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.lock_clock,
+                                            size: 14,
+                                            color: Colors.red.shade700,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              'Booking di luar jam operasional. Masukkan PIN otorisasi.',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.red.shade700,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    TextFormField(
+                                      controller: _overridePinController,
+                                      decoration: const InputDecoration(
+                                        labelText: "PIN Otorisasi",
+                                        hintText:
+                                            "Dari admin/superadmin/finance",
+                                        border: OutlineInputBorder(),
+                                        prefixIcon: Icon(Icons.lock_outline),
+                                      ),
+                                      keyboardType: TextInputType.number,
+                                      obscureText: true,
+                                      textInputAction: TextInputAction.done,
+                                      onFieldSubmitted: (_) => _submitByEnter(),
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                      ],
+                                    ),
+                                    SizedBox(height: fieldGap),
+                                  ],
+
+                                  if (_sendWaReceipt) ...[
+                                    const SizedBox(height: 4),
+                                    TextFormField(
+                                      controller: _waController,
+                                      decoration: const InputDecoration(
+                                        labelText: "No. WhatsApp",
+                                        hintText: "Contoh: 08xxxx / 628xxxx",
+                                        border: OutlineInputBorder(),
+                                        prefixIcon: Icon(Icons.chat),
+                                      ),
+                                      keyboardType: TextInputType.phone,
+                                      textInputAction: TextInputAction.next,
+                                      validator: _validateWaOverride,
+                                      onFieldSubmitted: (_) => _submitByEnter(),
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.allow(
+                                          RegExp(r'[0-9+ ]'),
+                                        ),
+                                      ],
+                                    ),
+                                    SizedBox(height: fieldGap),
+                                  ],
+
+                                  // Checkbox kirim Email
+                                  CheckboxListTile(
+                                    value: _sendEmailReceipt,
+                                    onChanged: (v) {
+                                      setState(
+                                        () => _sendEmailReceipt = v ?? false,
+                                      );
+                                    },
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                    title: Text(
+                                      'Kirim via Email',
+                                      style: TextStyle(fontSize: bodyFontSize),
+                                    ),
+                                  ),
+                                  if (_sendEmailReceipt) ...[
+                                    const SizedBox(height: 4),
+                                    TextFormField(
+                                      controller: _emailController,
+                                      decoration: const InputDecoration(
+                                        labelText: "Email",
+                                        hintText: "contoh: nama@email.com",
+                                        border: OutlineInputBorder(),
+                                        prefixIcon: Icon(Icons.email_outlined),
+                                      ),
+                                      keyboardType: TextInputType.emailAddress,
+                                      textInputAction: TextInputAction.next,
+                                      validator: _validateEmail,
+                                      onFieldSubmitted: (_) => _submitByEnter(),
+                                    ),
+                                    SizedBox(height: fieldGap),
+                                  ],
+
                                   SizedBox(height: fieldGap),
                                 ],
 
@@ -1580,29 +2124,25 @@ class _BookingFormState extends State<BookingForm> {
                                     _recalculateTotal();
                                   },
                                 ),
-                                if (_ticketQuantity > 0) ...[
-                                  SizedBox(height: fieldGap),
-                                  _buildCounterField(
-                                    context,
-                                    label: "Jumlah Pendamping",
-                                    value: _companionQuantity,
-                                    min: 0,
-                                    sizes: sizes,
-                                    onChanged: (v) {
-                                      setState(() => _companionQuantity = v);
-                                      _recalculateTotal();
-                                    },
-                                  ),
-                                ],
+                                SizedBox(height: fieldGap),
+                                _buildCounterField(
+                                  context,
+                                  label: "Jumlah Pendamping",
+                                  value: _companionQuantity,
+                                  min: 0,
+                                  sizes: sizes,
+                                  onChanged: (v) {
+                                    setState(() => _companionQuantity = v);
+                                    _recalculateTotal();
+                                  },
+                                ),
 
-                                if (_ticketQuantity > 0 &&
-                                    _companionQuantity > 0 &&
+                                if (_companionQuantity > 0 &&
                                     widget.event.freeCompanion != true) ...[
                                   const SizedBox(height: 8),
                                   _buildCompanionBreakdown(bodyFontSize),
                                 ],
 
-                                // ── [NEW] Packages section ──────────────
                                 if (_isTunaiOrNonTunai) ...[
                                   SizedBox(height: fieldGap),
                                   _buildPackagesSection(
@@ -1612,7 +2152,6 @@ class _BookingFormState extends State<BookingForm> {
                                   ),
                                 ],
 
-                                // Add-ons individual (disembunyikan kalau pakai paket)
                                 if (_isTunaiOrNonTunai &&
                                     _selectedPackage == null) ...[
                                   SizedBox(height: fieldGap),
@@ -1669,7 +2208,8 @@ class _BookingFormState extends State<BookingForm> {
                                       final isLoading =
                                           (state is BookingLoading ||
                                               state is BookingPayLoading) ||
-                                          _isPrinting;
+                                          _isPrinting ||
+                                          _isSubmitting;
                                       return ElevatedButton(
                                         onPressed: (isLoading || !_canSubmit)
                                             ? null
@@ -1731,7 +2271,7 @@ class _BookingFormState extends State<BookingForm> {
   }
 
   // =========================================================
-  // [NEW] PACKAGES SECTION WIDGET
+  // PACKAGES SECTION WIDGET
   // =========================================================
 
   Widget _buildPackagesSection(
@@ -1860,7 +2400,6 @@ class _BookingFormState extends State<BookingForm> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Radio visual
                     Container(
                       margin: const EdgeInsets.only(top: 2),
                       width: 18,
@@ -1980,7 +2519,6 @@ class _BookingFormState extends State<BookingForm> {
             );
           }),
 
-          // Tombol batal pilih paket
           if (_selectedPackageId != null) ...[
             const SizedBox(height: 4),
             GestureDetector(
@@ -2007,7 +2545,6 @@ class _BookingFormState extends State<BookingForm> {
     );
   }
 
-  /// Baris ringkasan harga paket di summary atas
   Widget _buildPackagePriceSummaryRow(double bodyFontSize, NumberFormat fmt) {
     final pkg = _selectedPackage!;
     final priceMap = _addOnPriceMap;
@@ -2061,512 +2598,10 @@ class _BookingFormState extends State<BookingForm> {
     );
   }
 
-  // =========================================================
-  // [NEW] PRICE SCHEDULES SECTION
-  // =========================================================
-
-  Widget _buildPriceScheduleSection(AppSizes sizes) {
-    final canManage = _isStaffLogin && (widget.event.id > 0);
-
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(sizes.cardPadding),
-      decoration: BoxDecoration(
-        color: Colors.teal.shade50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.teal.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Jadwal Harga Khusus',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: sizes.body,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Set harga premium untuk periode hari besar/event khusus.',
-                      style: TextStyle(
-                        fontSize: sizes.caption,
-                        color: Colors.grey.shade700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: canManage ? () => _openScheduleDialog() : null,
-                icon: const Icon(Icons.add),
-                label: const Text('Tambah'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.teal.shade700,
-                  side: BorderSide(color: Colors.teal.shade300),
-                ),
-              ),
-            ],
-          ),
-          if (!canManage) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Jadwal harga bisa diatur setelah event disimpan.',
-              style: TextStyle(
-                fontSize: sizes.caption,
-                color: Colors.grey.shade500,
-                fontStyle: FontStyle.italic,
-              ),
-            ),
-          ],
-          if (canManage && _loadingSchedules)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-            )
-          else if (_schedules.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            ..._schedules.map((s) => _buildScheduleTile(sizes, s)),
-          ] else if (canManage) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Belum ada jadwal harga khusus.',
-              style: TextStyle(fontSize: sizes.caption),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildScheduleTile(AppSizes sizes, EventPriceSchedule s) {
-    final fmt = NumberFormat.decimalPattern('id_ID');
-    final now = DateTime.now();
-    final isActiveNow = s.isActiveOn(now);
-    final dateRange =
-        '${DateFormat('d MMM yyyy', 'id_ID').format(s.startDate)} – '
-        '${DateFormat('d MMM yyyy', 'id_ID').format(s.endDate)}';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isActiveNow ? Colors.teal.shade400 : Colors.grey.shade300,
-          width: isActiveNow ? 2 : 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          Switch(
-            value: s.isActive,
-            activeColor: Colors.teal,
-            onChanged: (v) => _toggleScheduleActive(s, v),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        s.name,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: sizes.body,
-                        ),
-                      ),
-                    ),
-                    if (isActiveNow)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.teal.shade100,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          'Aktif Sekarang',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: Colors.teal.shade700,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  dateRange,
-                  style: TextStyle(
-                    fontSize: sizes.caption,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    if (s.ticketPrice != null)
-                      _scheduleChip(
-                        'Weekday: Rp ${fmt.format(s.ticketPrice)}',
-                        Colors.blue,
-                      ),
-                    if (s.weekendPrice != null)
-                      _scheduleChip(
-                        'Weekend: Rp ${fmt.format(s.weekendPrice)}',
-                        Colors.orange,
-                      ),
-                    if (s.companionTicketPrice != null)
-                      _scheduleChip(
-                        'Pend: Rp ${fmt.format(s.companionTicketPrice)}',
-                        Colors.purple,
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.edit, size: 18),
-            onPressed: () => _openScheduleDialog(editing: s),
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-            onPressed: () => _deleteSchedule(s),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _scheduleChip(String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 10, color: color.withOpacity(0.8)),
-      ),
-    );
-  }
-
-  Future<void> _openScheduleDialog({EventPriceSchedule? editing}) async {
-    final eventId = widget.event.id;
-    final isEdit = editing != null;
-    final fmt = NumberFormat.decimalPattern('id_ID');
-
-    final nameCtrl = TextEditingController(text: editing?.name ?? '');
-    final ticketCtrl = TextEditingController(
-      text: editing?.ticketPrice != null
-          ? fmt.format(editing!.ticketPrice)
-          : '',
-    );
-    final weekendCtrl = TextEditingController(
-      text: editing?.weekendPrice != null
-          ? fmt.format(editing!.weekendPrice)
-          : '',
-    );
-    final companionCtrl = TextEditingController(
-      text: editing?.companionTicketPrice != null
-          ? fmt.format(editing!.companionTicketPrice)
-          : '',
-    );
-    final companionWeekendCtrl = TextEditingController(
-      text: editing?.companionWeekendPrice != null
-          ? fmt.format(editing!.companionWeekendPrice)
-          : '',
-    );
-
-    DateTime? startDate = editing?.startDate;
-    DateTime? endDate = editing?.endDate;
-    bool isActive = editing?.isActive ?? true;
-
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) {
-          Future<void> pickDate(bool isStart) async {
-            final picked = await showDatePicker(
-              context: ctx,
-              initialDate: (isStart ? startDate : endDate) ?? DateTime.now(),
-              firstDate: DateTime(2020),
-              lastDate: DateTime(2100),
-            );
-            if (picked == null) return;
-            setD(() {
-              if (isStart) {
-                startDate = picked;
-                if (endDate != null && endDate!.isBefore(picked)) {
-                  endDate = picked;
-                }
-              } else {
-                endDate = picked;
-              }
-            });
-          }
-
-          Future<void> onSave() async {
-            if (nameCtrl.text.trim().isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('❌ Nama jadwal wajib diisi')),
-              );
-              return;
-            }
-            if (startDate == null || endDate == null) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('❌ Tanggal mulai & selesai wajib diisi'),
-                ),
-              );
-              return;
-            }
-
-            final newSchedule = EventPriceSchedule(
-              id: editing?.id ?? 0,
-              name: nameCtrl.text.trim(),
-              startDate: startDate!,
-              endDate: endDate!,
-              // ✅ weekday auto-sama dengan weekend
-              ticketPrice: _parseCurrency(
-                weekendCtrl.text,
-              ).let((v) => v > 0 ? v : null),
-              weekendPrice: _parseCurrency(
-                weekendCtrl.text,
-              ).let((v) => v > 0 ? v : null),
-              companionTicketPrice: _parseCurrency(
-                companionWeekendCtrl.text,
-              ).let((v) => v > 0 ? v : null),
-              companionWeekendPrice: _parseCurrency(
-                companionWeekendCtrl.text,
-              ).let((v) => v > 0 ? v : null),
-              isActive: isActive,
-            );
-
-            try {
-              if (isEdit) {
-                final updated = await _scheduleRepo.update(
-                  eventId,
-                  editing!.id,
-                  newSchedule,
-                );
-                setState(() {
-                  final idx = _schedules.indexWhere((x) => x.id == updated.id);
-                  if (idx >= 0) {
-                    _schedules[idx] = updated;
-                  } else {
-                    _schedules.add(updated);
-                  }
-                });
-              } else {
-                final created = await _scheduleRepo.create(
-                  eventId,
-                  newSchedule,
-                );
-                setState(() => _schedules.add(created));
-              }
-              if (Navigator.of(ctx).canPop()) Navigator.of(ctx).pop();
-            } catch (e) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(SnackBar(content: Text('❌ Gagal simpan: $e')));
-            }
-          }
-
-          String fmtDate(DateTime? d) => d != null
-              ? DateFormat('d MMM yyyy', 'id_ID').format(d)
-              : 'Pilih tanggal';
-
-          return AlertDialog(
-            title: Text(isEdit ? 'Edit Jadwal Harga' : 'Tambah Jadwal Harga'),
-            content: SizedBox(
-              width: 480,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Nama Jadwal (misal: Lebaran 2026)',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Tanggal
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => pickDate(true),
-                            icon: const Icon(Icons.calendar_today, size: 16),
-                            label: Text('Mulai: ${fmtDate(startDate)}'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => pickDate(false),
-                            icon: const Icon(Icons.calendar_today, size: 16),
-                            label: Text('Selesai: ${fmtDate(endDate)}'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Harga
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Harga Khusus (kosongkan = pakai harga default event):',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    _scheduleTextField(ticketCtrl, 'Harga Weekday (Rp)'),
-                    const SizedBox(height: 8),
-                    _scheduleTextField(weekendCtrl, 'Harga Weekend/Libur (Rp)'),
-                    const SizedBox(height: 8),
-                    _scheduleTextField(
-                      companionCtrl,
-                      'Harga Pendamping Weekday (Rp)',
-                    ),
-                    const SizedBox(height: 8),
-                    _scheduleTextField(
-                      companionWeekendCtrl,
-                      'Harga Pendamping Weekend (Rp)',
-                    ),
-                    const SizedBox(height: 12),
-
-                    SwitchListTile(
-                      value: isActive,
-                      onChanged: (v) => setD(() => isActive = v),
-                      title: const Text('Aktif'),
-                      subtitle: const Text(
-                        'Nonaktif = harga default event dipakai',
-                      ),
-                      contentPadding: EdgeInsets.zero,
-                      activeColor: Colors.teal,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: onSave,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.teal,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Simpan'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _scheduleTextField(TextEditingController ctrl, String label) {
-    return TextField(
-      controller: ctrl,
-      keyboardType: TextInputType.number,
-      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-      decoration: InputDecoration(
-        labelText: label,
-        prefixText: 'Rp ',
-        border: const OutlineInputBorder(),
-      ),
-    );
-  }
-
-  Future<void> _toggleScheduleActive(EventPriceSchedule s, bool v) async {
-    final eventId = widget.event.id;
-    try {
-      final updated = await _scheduleRepo.update(
-        eventId,
-        s.id,
-        s.copyWith(isActive: v),
-      );
-      setState(() {
-        final idx = _schedules.indexWhere((x) => x.id == updated.id);
-        if (idx >= 0) _schedules[idx] = updated;
-      });
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('❌ $e')));
-    }
-  }
-
-  Future<void> _deleteSchedule(EventPriceSchedule s) async {
-    final eventId = widget.event.id;
-    final ok =
-        await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Hapus Jadwal'),
-            content: Text('Yakin hapus "${s.name}"?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Hapus'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-    if (!ok) return;
-    try {
-      await _scheduleRepo.delete(eventId, s.id);
-      setState(() => _schedules.removeWhere((x) => x.id == s.id));
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('❌ $e')));
-    }
-  }
-
   Widget _buildCompanionBreakdown(double bodyFontSize) {
     final unitPrice = _companionUnitPrice(_selectedDate);
 
     if (widget.event.freeCompanion == true) {
-      // Ada mekanisme gratis
       final freeCount = _ticketQuantity.clamp(0, _companionQuantity);
       final paidCount = (_companionQuantity - freeCount).clamp(
         0,
@@ -2622,7 +2657,6 @@ class _BookingFormState extends State<BookingForm> {
         ),
       );
     } else {
-      // Semua pendamping bayar
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
@@ -2754,7 +2788,9 @@ class _BookingFormState extends State<BookingForm> {
                     child: Text(
                       schedule != null
                           ? 'Harga Spesial'
-                          : (isWeekend ? 'Weekend' : 'Weekday'),
+                          : (_isPremiumDay(_selectedDate)
+                                ? 'Weekend/Libur'
+                                : 'Weekday'),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -2785,7 +2821,6 @@ class _BookingFormState extends State<BookingForm> {
           ),
         ),
 
-        // ✅ Tampilkan info schedule kalau aktif
         if (schedule != null)
           Container(
             margin: const EdgeInsets.only(top: 6),
@@ -3053,10 +3088,8 @@ class _BookingFormState extends State<BookingForm> {
                           ),
                         ],
                         const SizedBox(height: 2),
-                        // ✅ Badge untuk status QR/Invoice
                         Builder(
                           builder: (context) {
-                            // a is EventAddOn instance, accessing printQr property directly
                             final printQr = a.printQr;
                             return Container(
                               padding: const EdgeInsets.symmetric(
@@ -3173,7 +3206,4 @@ class _BookingFormState extends State<BookingForm> {
   }
 }
 
-// ✅ Extension untuk .let() pattern
-extension _Let<T> on T {
-  R let<R>(R Function(T it) block) => block(this);
-}
+extension _Let<T> on T {}

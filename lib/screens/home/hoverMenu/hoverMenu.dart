@@ -48,6 +48,11 @@ class HoverMenu extends StatelessWidget {
     return r == 'finance';
   }
 
+  bool _isTeknisi(BuildContext context) {
+    final r = _getRole(context);
+    return r.contains('teknisi') || r.contains('technician');
+  }
+
   AuthAuthenticated? _auth(BuildContext context) {
     final st = context.read<AuthBloc>().state;
     return st is AuthAuthenticated ? st : null;
@@ -67,6 +72,7 @@ class HoverMenu extends StatelessWidget {
     final isSuperAdmin = _isSuperAdmin(context);
     final isAdmin = _isAdmin(context);
     final isFinance = _isFinance(context);
+    final isTeknisi = _isTeknisi(context);
 
     // ── KASIR ─────────────────────────────────────────────
     if (isKasir) {
@@ -95,6 +101,24 @@ class HoverMenu extends StatelessWidget {
       );
     }
 
+    // ── TEKNISI (khusus event saja) ─────────────────────────
+    if (isTeknisi && !isAdmin && !isSuperAdmin) {
+      return _wrapContainer(
+        child: _buildRow([
+          _item(
+            'Event',
+            Icons.event_note,
+            sub: ['Kategori Event', 'Lokasi Event', 'Management Event'],
+          ),
+          _item(
+            'Pengaturan',
+            Icons.settings,
+            sub: ['Pengaturan', 'Ganti password', 'Term & Condition'],
+          ),
+        ], context),
+      );
+    }
+
     // ── Pengguna submenu sesuai role ───────────────────────
     List<String> penggunaSubmenu = [];
     if (isSuperAdmin) {
@@ -109,7 +133,7 @@ class HoverMenu extends StatelessWidget {
     // ── NON-KASIR ──────────────────────────────────────────
     final List<_MenuDef> menus = [
       // Utama
-      _MenuDef('Dashboard', Icons.home),
+      if (!isFinance) _MenuDef('Dashboard', Icons.home),
 
       // Event
       if (isSuperAdmin ||
@@ -155,8 +179,24 @@ class HoverMenu extends StatelessWidget {
       if (isSuperAdmin)
         _MenuDef('Device', Icons.devices_other, isSuperAdminOnly: true),
 
+      // Cek Event per Device — Super Admin only
+      if (isSuperAdmin)
+        _MenuDef(
+          'Cek Event per Device',
+          Icons.fact_check_outlined,
+          isSuperAdminOnly: true,
+        ),
+
       // WhatsApp Login — Super Admin + Admin
       if (isSuperAdmin || isAdmin) _MenuDef('WhatsApp Login', Icons.qr_code_2),
+
+      // PIN Kasir — Super Admin + Admin + Finance
+      if (isSuperAdmin || isAdmin || isFinance)
+        _MenuDef('PIN Kasir', Icons.password),
+
+      // PIN Booking — Super Admin + Admin + Finance
+      if (isSuperAdmin || isAdmin || isFinance)
+        _MenuDef('PIN Booking', Icons.lock_clock),
 
       // Akun
       if (!isFinance) _MenuDef('Pengaturan', Icons.settings),

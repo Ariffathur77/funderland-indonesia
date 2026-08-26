@@ -250,6 +250,7 @@ class EventManagementRepository {
           'promo_start_date': event.promoStartDate!.toIso8601String(),
         if (event.promoEnabled && event.promoEndDate != null)
           'promo_end_date': event.promoEndDate!.toIso8601String(),
+        if (event.percent != null) 'percent': event.percent.toString(),
         'start_date': event.startDate.toIso8601String(),
         'end_date': event.endDate.toIso8601String(),
         'category_id': event.category.id.toString(),
@@ -302,6 +303,7 @@ class EventManagementRepository {
       'promo_end_date': event.promoEnabled
           ? event.promoEndDate?.toIso8601String()
           : null,
+      'percent': event.percent,
       'start_date': event.startDate.toIso8601String(),
       'end_date': event.endDate.toIso8601String(),
       'banner_image': event.bannerImage,
@@ -350,6 +352,7 @@ class EventManagementRepository {
           'promo_start_date': event.promoStartDate!.toIso8601String(),
         if (event.promoEnabled && event.promoEndDate != null)
           'promo_end_date': event.promoEndDate!.toIso8601String(),
+        if (event.percent != null) 'percent': event.percent.toString(),
         'start_date': event.startDate.toIso8601String(),
         'end_date': event.endDate.toIso8601String(),
         'category_id': event.category.id.toString(),
@@ -403,6 +406,7 @@ class EventManagementRepository {
       'promo_end_date': event.promoEnabled
           ? event.promoEndDate?.toIso8601String()
           : null,
+      'percent': event.percent,
       'start_date': event.startDate.toIso8601String(),
       'end_date': event.endDate.toIso8601String(),
       'category_id': event.category.id,

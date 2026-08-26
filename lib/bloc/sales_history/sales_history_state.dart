@@ -23,6 +23,8 @@ class SalesHistoryLoaded extends SalesHistoryState {
   /// ✅ untuk pagination: biar UI bisa show spinner kecil saja
   final bool isLoadingMore;
 
+  final Map<String, int> categoryCounts;
+
   const SalesHistoryLoaded({
     required this.transactions,
     this.currentPage = 1,
@@ -31,6 +33,7 @@ class SalesHistoryLoaded extends SalesHistoryState {
     this.pageSize = 20,
     this.hasMore = false,
     this.isLoadingMore = false,
+    this.categoryCounts = const {'tunai': 0, 'non_tunai': 0, 'midtrans': 0},
   });
 
   SalesHistoryLoaded copyWith({
@@ -41,6 +44,7 @@ class SalesHistoryLoaded extends SalesHistoryState {
     int? pageSize,
     bool? hasMore,
     bool? isLoadingMore,
+    Map<String, int>? categoryCounts,
   }) {
     return SalesHistoryLoaded(
       transactions: transactions ?? this.transactions,
@@ -50,6 +54,7 @@ class SalesHistoryLoaded extends SalesHistoryState {
       pageSize: pageSize ?? this.pageSize,
       hasMore: hasMore ?? this.hasMore,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      categoryCounts: categoryCounts ?? this.categoryCounts,
     );
   }
 
@@ -62,6 +67,7 @@ class SalesHistoryLoaded extends SalesHistoryState {
     pageSize,
     hasMore,
     isLoadingMore,
+    categoryCounts,
   ];
 }
 

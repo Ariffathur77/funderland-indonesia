@@ -70,6 +70,8 @@ class Transaction {
   final int? companionQty;
   final int? usedQty;
 
+  final DateTime? bookingDateFromApi;
+
   Transaction({
     required this.id,
     required this.transactionDate,
@@ -104,6 +106,7 @@ class Transaction {
     this.qty,
     this.companionQty,
     this.usedQty,
+    this.bookingDateFromApi,
   });
 
   // =====================
@@ -154,7 +157,20 @@ class Transaction {
     if (v == null) return null;
     final s = v.toString().trim();
     if (s.isEmpty) return null;
-    return DateTime.tryParse(s);
+
+    // ✅ FIX: date-only string → parse sebagai local midnight, hindari TZ shift
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s)) {
+      return DateTime(
+        int.parse(s.substring(0, 4)),
+        int.parse(s.substring(5, 7)),
+        int.parse(s.substring(8, 10)),
+      );
+    }
+
+    // ✅ FIX: datetime dengan offset → toLocal() agar tidak kena UTC shift
+    final dt = DateTime.tryParse(s);
+    if (dt == null) return null;
+    return dt.toLocal();
   }
 
   /// ✅ grand_total fallback dari details kalau API tidak kirim
@@ -538,6 +554,7 @@ class Transaction {
             '';
         return v.isNotEmpty ? v : null;
       }(),
+      bookingDateFromApi: _parseDt(json['booking_date'] ?? json['bookingDate']),
     );
   }
 
@@ -549,7 +566,8 @@ class Transaction {
   CustomerSaleEvent? get saleEvent => firstDetail?.saleEvent;
 
   /// ✅ bookingDate - returns createdAt as fallback (for weekend/weekday pricing)
-  DateTime get bookingDate => createdAt ?? transactionDate;
+  DateTime get bookingDate =>
+      bookingDateFromApi ?? createdAt ?? transactionDate;
 
   String get paymentMethodLabel {
     final normalized = normalizePaymentMethod(paymentMethod);

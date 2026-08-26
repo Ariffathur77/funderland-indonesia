@@ -87,28 +87,17 @@ bool _isMidtransMethod(String? v) {
 class BookingData extends Equatable {
   final int eventId;
   final DateTime bookingDate;
-
-  /// boleh kosong untuk staff (TUNAI/NON-TUNAI)
   final String phoneNumber;
-
-  /// opsional (staff bisa isi manual; customer biasanya dari akun login, tapi boleh dikirim juga)
   final String? customerName;
-
   final int ticketQuantity;
   final int companionQuantity;
-
-  /// "TUNAI" / "NON-TUNAI" / "MIDTRANS"
   final String paymentMethod;
-
-  /// Format: [{"add_on_id": 1, "qty": 2}, ...]
   final List<Map<String, dynamic>> addOns;
-
-  /// OPTIONAL: jangan terlalu dipakai lagi,
-  /// karena backend sudah handle cashier rule sendiri.
   final String? cashierName;
-
-  /// ✅ Untuk trigger WhatsApp notification
   final bool? sendWhatsapp;
+
+  // ✅ [BARU] PIN otorisasi untuk booking di luar jam operasional (22:00-08:00)
+  final String? overridePin;
 
   const BookingData({
     required this.eventId,
@@ -121,6 +110,7 @@ class BookingData extends Equatable {
     List<Map<String, dynamic>>? addOns,
     this.cashierName,
     this.sendWhatsapp,
+    this.overridePin, // ✅ [BARU]
   }) : addOns = addOns ?? const [];
 
   Map<String, dynamic> toJson() {
@@ -133,12 +123,8 @@ class BookingData extends Equatable {
 
     final cn = (customerName ?? '').trim();
     final pn = phoneNumber.trim();
-
-    // NOTE:
-    // - cashier_name sebaiknya tidak perlu dikirim lagi kalau backend sudah menetapkan:
-    //   POS => user login, CUSTOMER+MIDTRANS => Biantika
-    // Tapi kalau kamu masih butuh, tetap aman dikirim hanya kalau tidak kosong.
     final cashier = (cashierName ?? '').trim();
+    final pin = (overridePin ?? '').trim(); // ✅ [BARU]
 
     return <String, dynamic>{
       'event_id': eventId,
@@ -149,12 +135,11 @@ class BookingData extends Equatable {
       'ticket_quantity': ticketQuantity,
       'companion_quantity': companionQuantity,
       'payment_method': pm,
-      // backend kamu support dua key ini, aman kirim dua-duanya
       'add_ons': selections,
       'add_on_selections': selections,
       if (cashier.isNotEmpty) 'cashier_name': cashier,
-      // ✅ Kirim WhatsApp kalau di-set
       if (sendWhatsapp != null) 'send_whatsapp': sendWhatsapp,
+      if (pin.isNotEmpty) 'override_pin': pin, // ✅ [BARU]
     };
   }
 
@@ -170,6 +155,7 @@ class BookingData extends Equatable {
     addOns,
     cashierName,
     sendWhatsapp,
+    overridePin, // ✅ [BARU]
   ];
 }
 

@@ -14,6 +14,7 @@ import 'package:funderland_indonesia/screens/content/cek_tiket_content.dart';
 
 import 'package:funderland_indonesia/screens/content/dashboard_content.dart';
 import 'package:funderland_indonesia/screens/content/device_content.dart';
+import 'package:funderland_indonesia/screens/content/device_event_usage_content.dart';
 import 'package:funderland_indonesia/screens/content/event/kategori_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/lokasi_event_content.dart';
 import 'package:funderland_indonesia/screens/content/event/management_event_content.dart';
@@ -25,6 +26,8 @@ import 'package:funderland_indonesia/screens/content/pengguna/hak_akses_content.
 import 'package:funderland_indonesia/screens/content/pengguna/level_akses_content.dart';
 import 'package:funderland_indonesia/screens/content/pengaturan_content.dart';
 import 'package:funderland_indonesia/screens/content/ganti_password_content.dart';
+import 'package:funderland_indonesia/screens/content/settings/booking_pin_page.dart';
+import 'package:funderland_indonesia/screens/content/settings/kasir_pin_page.dart';
 import 'package:funderland_indonesia/screens/content/term_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/penjualan_tiket_content.dart';
 import 'package:funderland_indonesia/screens/content/transaksi/riwayat_penjualan_content.dart';
@@ -80,6 +83,11 @@ class _HomePageState extends State<HomePage> {
     return r == 'finance';
   }
 
+  static bool _isTeknisi(User user) {
+    final r = user.role.name.toLowerCase().trim();
+    return r.contains('teknisi') || r.contains('technician');
+  }
+
   bool _isDesktopPlatform() {
     if (kIsWeb) return true;
     return defaultTargetPlatform == TargetPlatform.windows ||
@@ -97,14 +105,31 @@ class _HomePageState extends State<HomePage> {
       return switch (menu) {
         'Level Akses' => false,
         'Device' => false,
+        'Cek Event per Device' => false, // tambahkan ini
         'Cek Tiket' => true, // tambahkan ini
         _ => true,
+      };
+    }
+
+    if (_isTeknisi(user)) {
+      return switch (menu) {
+        'Kategori Event' => true,
+        'Lokasi Event' => true,
+        'Management Event' => true,
+        'Pengaturan' => true,
+        'Ganti password' => true,
+        'Term & Condition' => true,
+        _ => false,
       };
     }
 
     if (_isKasir(user)) {
       return switch (menu) {
         'Cek Tiket' => true,
+        'Laporan Penjualan' => true,
+        'Laporan Per Shift' => true,
+        'Laporan Rekap' => true,
+        'Laporan Per Kasir' => true,
         _ => true,
       };
     }
@@ -112,6 +137,7 @@ class _HomePageState extends State<HomePage> {
     if (_isFinance(user)) {
       return switch (menu) {
         'Pengaturan' => false,
+        'Dashboard' => false,
         _ => true,
       };
     }
@@ -119,9 +145,12 @@ class _HomePageState extends State<HomePage> {
     return switch (menu) {
       'Level Akses' => user.hasPermission('role:manage'),
       'Hak Akses' => user.hasPermission('user:manage'),
-      'Cek Tiket' => false, // role lain tidak bisa
+      'Cek Tiket' => false,
       'Device' => false,
+      'Cek Event per Device' => false, // tambahkan ini
       'WhatsApp Login' => false,
+      'PIN Kasir' => false,
+      'PIN Booking' => false,
       _ => true,
     };
   }
@@ -162,6 +191,9 @@ class _HomePageState extends State<HomePage> {
 
     // Finance → selalu Laporan Penjualan
     if (_isFinance(user)) return "Laporan Penjualan";
+
+    // Teknisi → selalu Management Event
+    if (_isTeknisi(user)) return "Management Event";
 
     // Super Admin & Admin → selalu Dashboard
     if (_isSuperAdmin(user) || _isAdmin(user)) return "Dashboard";
@@ -275,9 +307,21 @@ class _HomePageState extends State<HomePage> {
         return _isSuperAdmin(user)
             ? const DeviceContent()
             : const SizedBox.shrink();
+      case 'Cek Event per Device':
+        return _isSuperAdmin(user)
+            ? const DeviceEventUsageContent()
+            : const SizedBox.shrink();
       case 'Cek Tiket':
         return (_isSuperAdmin(user) || _isAdmin(user) || _isKasir(user))
             ? const CekTiketContent()
+            : const SizedBox.shrink();
+      case 'PIN Kasir':
+        return (_isSuperAdmin(user) || _isAdmin(user) || _isFinance(user))
+            ? const KasirPinPage()
+            : const SizedBox.shrink();
+      case 'PIN Booking':
+        return (_isSuperAdmin(user) || _isAdmin(user) || _isFinance(user))
+            ? const BookingPinPage()
             : const SizedBox.shrink();
       case 'Pengaturan':
         return const PengaturanContent();
@@ -300,6 +344,8 @@ class _HomePageState extends State<HomePage> {
     final bool isSuperAdmin = _isSuperAdmin(user);
     final bool isAdmin = _isAdmin(user);
     final bool isKasir = _isKasir(user);
+    final bool isTeknisi = _isTeknisi(user);
+    final bool isFinance = _isFinance(user);
 
     bool can(String perm) => isSuperAdmin || user.hasPermission(perm);
 
@@ -396,6 +442,12 @@ class _HomePageState extends State<HomePage> {
             children: [
               // ======= KASIR ONLY =================================
               if (isKasir && !isAdmin && !isSuperAdmin) ...[
+                sectionHeader('Transaksi'),
+                TransaksiTile(
+                  selectedMenu: selectedMenu,
+                  onSelect: _onMenuSelected,
+                ),
+                divider(),
                 menuTile(
                   title: 'Cek Tiket',
                   icon: Icons.qr_code_scanner_rounded,
@@ -422,14 +474,38 @@ class _HomePageState extends State<HomePage> {
                   onTap: () => _onMenuSelected('Term & Condition'),
                 ),
               ]
+              // ======= TEKNISI ONLY (hanya Event) ===================
+              else if (isTeknisi && !isAdmin && !isSuperAdmin) ...[
+                sectionHeader('Event'),
+                EventTile(
+                  selectedMenu: selectedMenu,
+                  onSelect: _onMenuSelected,
+                ),
+                // divider(),
+                // sectionHeader('Akun'),
+                // PengaturanTile(
+                //   selectedMenu: selectedMenu,
+                //   onSelect: _onMenuSelected,
+                // ),
+                menuTile(
+                  title: 'Ganti password',
+                  icon: Icons.lock_outline_rounded,
+                ),
+                TermTile(
+                  isSelected: selectedMenu == 'Term & Condition',
+                  onTap: () => _onMenuSelected('Term & Condition'),
+                ),
+              ]
               // ======= NON-KASIR (Admin, Super Admin, Finance, dll) =====
               else ...[
                 // ── Utama ──
-                sectionHeader('Utama'),
-                DashboardTile(
-                  isSelected: selectedMenu == 'Dashboard',
-                  onTap: () => _onMenuSelected('Dashboard'),
-                ),
+                if (!isFinance) ...[
+                  sectionHeader('Utama'),
+                  DashboardTile(
+                    isSelected: selectedMenu == 'Dashboard',
+                    onTap: () => _onMenuSelected('Dashboard'),
+                  ),
+                ],
 
                 // ── Event ──
                 if (isSuperAdmin ||
@@ -495,8 +571,17 @@ class _HomePageState extends State<HomePage> {
                     onTap: () => _onMenuSelected('Device'),
                   ),
                   menuTile(
+                    title: 'Cek Event per Device',
+                    icon: Icons.fact_check_outlined,
+                  ),
+                  menuTile(
                     title: 'WhatsApp Login',
                     icon: Icons.qr_code_2_rounded,
+                  ),
+                  menuTile(title: 'PIN Kasir', icon: Icons.password_rounded),
+                  menuTile(
+                    title: 'PIN Booking',
+                    icon: Icons.lock_clock_rounded,
                   ),
                 ] else if (isAdmin) ...[
                   divider(),
@@ -504,6 +589,19 @@ class _HomePageState extends State<HomePage> {
                   menuTile(
                     title: 'WhatsApp Login',
                     icon: Icons.qr_code_2_rounded,
+                  ),
+                  menuTile(title: 'PIN Kasir', icon: Icons.password_rounded),
+                  menuTile(
+                    title: 'PIN Booking',
+                    icon: Icons.lock_clock_rounded,
+                  ),
+                ] else if (isFinance) ...[
+                  divider(),
+                  sectionHeader('Sistem'),
+                  menuTile(title: 'PIN Kasir', icon: Icons.password_rounded),
+                  menuTile(
+                    title: 'PIN Booking',
+                    icon: Icons.lock_clock_rounded,
                   ),
                 ],
 
@@ -741,6 +839,7 @@ class _DrawerHeader extends StatelessWidget {
     }
     if (r == 'kasir' || r.contains('kasir') || r == 'cashier') return 'Kasir';
     if (r == 'finance') return 'Finance';
+    if (r.contains('teknisi') || r.contains('technician')) return 'Teknisi';
     return user.role.name;
   }
 
@@ -749,6 +848,9 @@ class _DrawerHeader extends StatelessWidget {
     if (r.contains('super')) return Colors.deepPurple.shade300;
     if (r.contains('admin')) return Colors.blue.shade300;
     if (r == 'finance') return Colors.amber.shade300;
+    if (r.contains('teknisi') || r.contains('technician')) {
+      return Colors.teal.shade300;
+    }
     return Colors.white70;
   }
 

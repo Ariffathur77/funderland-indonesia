@@ -80,7 +80,8 @@ class HolidayCheckResult {
 
 class EventForm extends StatefulWidget {
   final EventManagement? event;
-  const EventForm({super.key, this.event});
+  final Future<bool> Function(EventFormResult result)? onSubmit;
+  const EventForm({super.key, this.event, this.onSubmit});
 
   @override
   State<EventForm> createState() => _EventFormState();
@@ -100,6 +101,7 @@ class _EventFormState extends State<EventForm> {
   late TextEditingController _companionWeekendPriceController;
   late TextEditingController _promoPriceController;
   late TextEditingController _promoWeekendPriceController;
+  late TextEditingController _percentController;
 
   // =========================
   // Focus nodes (ENTER fix)
@@ -128,6 +130,7 @@ class _EventFormState extends State<EventForm> {
 
   bool _payCash = true;
   bool _payMidtrans = true;
+  bool _payNonTunai = true;
 
   Uint8List? _bannerBytes;
   String? _bannerFileName;
@@ -156,6 +159,12 @@ class _EventFormState extends State<EventForm> {
   bool _priceTouched = false;
   HolidayCheckResult? _holidayResult;
   bool _checkingHolidays = false;
+
+  bool? _lastSubmitSuccess;
+  String? _lastSubmitMessage;
+  // ✅ Cegah double-submit: begitu CREATE sukses, kunci form supaya
+  // klik "Simpan" lagi tidak bikin event duplikat.
+  bool _createLocked = false;
 
   List<FocusNode> get _focusOrder {
     if (_promoEnabled) {
@@ -226,6 +235,13 @@ class _EventFormState extends State<EventForm> {
     _promoWeekendPriceController = TextEditingController(
       text: _fmtIntToId(_toInt(event?.promoWeekendPrice)),
     );
+    _percentController = TextEditingController(
+      text: (event?.percent != null && event!.percent! > 0)
+          ? event.percent!.toStringAsFixed(
+              event.percent! == event.percent!.truncateToDouble() ? 0 : 1,
+            )
+          : '',
+    );
 
     _promoStartDate = event?.promoStartDate;
     _promoEndDate = event?.promoEndDate;
@@ -251,17 +267,9 @@ class _EventFormState extends State<EventForm> {
     _selectedLocationId = event?.location.id;
     _selectedDeviceIds = event?.devices.map((d) => d.id).toList() ?? [];
 
-    try {
-      _payCash = (event as dynamic)?.cashEnabled ?? true;
-      _payMidtrans = (event as dynamic)?.midtransEnabled ?? true;
-    } catch (_) {
-      _payCash = true;
-      _payMidtrans = true;
-    }
-    if (!_payCash && !_payMidtrans) {
-      _payCash = true;
-      _payMidtrans = true;
-    }
+    _payCash = event?.cashEnabled ?? true;
+    _payMidtrans = event?.midtransEnabled ?? true;
+    _payNonTunai = event?.nonTunaiEnabled ?? true;
 
     _existingBannerUrl = _normalizeBannerUrl(event?.bannerImage);
 
@@ -287,6 +295,7 @@ class _EventFormState extends State<EventForm> {
     _companionWeekendPriceController.dispose();
     _promoPriceController.dispose();
     _promoWeekendPriceController.dispose();
+    _percentController.dispose();
 
     _fnName.dispose();
     _fnDesc.dispose();
@@ -541,7 +550,7 @@ class _EventFormState extends State<EventForm> {
 
       // Sesuaikan path dengan base URL ApiClient-mu
       final response = await api.get(
-        '/api/v1/events/check-holidays',
+        '/events/check-holidays',
         queryParameters: {'start_date': startStr, 'end_date': endStr},
       );
 
@@ -645,13 +654,15 @@ class _EventFormState extends State<EventForm> {
   // Submit
   // =========================
   void _submitForm() async {
-    if (_submitting) return;
+    // ✅ Kalau sudah create sukses sekali (mode tambah, bukan edit),
+    // jangan izinkan submit lagi — mencegah event duplikat.
+    if (_submitting || (_createLocked && !_isEditMode)) return;
     setState(() => _submitting = true);
     try {
       final ok = _formKey.currentState?.validate() ?? false;
       if (!ok) return;
 
-      if (!_payCash && !_payMidtrans) {
+      if (!_payCash && !_payMidtrans && !_payNonTunai) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -729,6 +740,7 @@ class _EventFormState extends State<EventForm> {
       final promoWeekendValue = _parseCurrency(
         _promoWeekendPriceController.text,
       );
+      final percentValue = double.tryParse(_percentController.text.trim());
 
       final eventToSubmit = EventManagement(
         id: widget.event?.id ?? 0,
@@ -743,6 +755,7 @@ class _EventFormState extends State<EventForm> {
         freeCompanion: _freeCompanion,
         cashEnabled: _payCash,
         midtransEnabled: _payMidtrans,
+        nonTunaiEnabled: _payNonTunai,
         promoEnabled: _promoEnabled,
         promoPrice: (_promoEnabled && promoPriceValue > 0)
             ? promoPriceValue
@@ -752,6 +765,9 @@ class _EventFormState extends State<EventForm> {
             : null,
         promoStartDate: _promoEnabled ? _promoStartDate : null,
         promoEndDate: _promoEnabled ? _promoEndDate : null,
+        percent: (percentValue != null && percentValue > 0)
+            ? percentValue
+            : null,
         startDate: _startDate ?? DateTime.now(),
         endDate: _endDate ?? DateTime.now().add(const Duration(days: 1)),
         bannerImage: bannerImageToKeep,
@@ -774,10 +790,36 @@ class _EventFormState extends State<EventForm> {
         priceSchedules: _isEditMode ? _schedules : _draftSchedules,
       );
 
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+
+      if (widget.onSubmit != null) {
+        // ⬅️ Tunggu konfirmasi sukses/gagal dari pemanggil, JANGAN pop otomatis
+        final success = await widget.onSubmit!(result);
         if (!mounted) return;
-        Navigator.of(context).pop(result);
-      });
+        setState(() {
+          _lastSubmitSuccess = success;
+          _lastSubmitMessage = success
+              ? (_isEditMode
+                    ? '✅ Event berhasil diupdate.'
+                    : '✅ Event berhasil disimpan.')
+              : '❌ Gagal menyimpan event. Coba lagi.';
+          // ✅ Kunci form kalau create (bukan edit) berhasil,
+          // supaya tidak bisa submit ulang jadi duplikat.
+          if (success && !_isEditMode) {
+            _createLocked = true;
+          }
+        });
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(_lastSubmitMessage!)));
+        // Tetap di form. User keluar manual via tombol Batal/Tutup.
+      } else {
+        // Fallback lama: kalau tidak ada onSubmit, langsung pop seperti sebelumnya.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          Navigator.of(context).pop(result);
+        });
+      }
     } catch (e, st) {
       debugPrint("❌ SUBMIT ERROR: $e");
       debugPrintStack(stackTrace: st);
@@ -942,6 +984,47 @@ class _EventFormState extends State<EventForm> {
                         textInputAction: _promoEnabled
                             ? TextInputAction.next
                             : TextInputAction.done,
+                      ),
+
+                      Padding(
+                        padding: EdgeInsets.symmetric(vertical: sizes.gapSm),
+                        child: TextFormField(
+                          controller: _percentController,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*\.?\d*'),
+                            ),
+                          ],
+                          decoration: InputDecoration(
+                            labelText: "Persen (%) — opsional",
+                            prefixIcon: Icon(
+                              Icons.percent,
+                              color: Colors.grey.shade600,
+                            ),
+                            suffixText: "%",
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            filled: true,
+                            fillColor: Colors.grey.shade100,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 16.0,
+                              horizontal: 12.0,
+                            ),
+                          ),
+                          style: TextStyle(fontSize: sizes.body),
+                          // ✅ Tidak wajib diisi — validator hanya cek format kalau diisi
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) return null;
+                            final val = double.tryParse(v);
+                            if (val == null) return 'Harus angka';
+                            if (val < 0 || val > 100) return 'Harus 0–100';
+                            return null;
+                          },
+                        ),
                       ),
 
                       Padding(
@@ -1336,7 +1419,9 @@ class _EventFormState extends State<EventForm> {
                   child: const Text("Batal"),
                 ),
                 ElevatedButton(
-                  onPressed: _submitting ? null : _submitForm,
+                  onPressed: (_submitting || (_createLocked && !_isEditMode))
+                      ? null
+                      : _submitForm,
                   style: ElevatedButton.styleFrom(
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -1345,7 +1430,11 @@ class _EventFormState extends State<EventForm> {
                     backgroundColor: Theme.of(context).primaryColor,
                     foregroundColor: Colors.white,
                   ),
-                  child: Text(_isEditMode ? "Update" : "Simpan"),
+                  child: Text(
+                    _createLocked && !_isEditMode
+                        ? "Tersimpan ✓"
+                        : (_isEditMode ? "Update" : "Simpan"),
+                  ),
                 ),
               ],
             ),
@@ -1389,7 +1478,9 @@ class _EventFormState extends State<EventForm> {
             onChanged: (v) {
               setState(() {
                 _payCash = v ?? false;
-                if (!_payCash && !_payMidtrans) _payMidtrans = true;
+                if (!_payCash && !_payMidtrans && !_payNonTunai) {
+                  _payCash = true;
+                }
               });
             },
             contentPadding: EdgeInsets.zero,
@@ -1406,7 +1497,9 @@ class _EventFormState extends State<EventForm> {
             onChanged: (v) {
               setState(() {
                 _payMidtrans = v ?? false;
-                if (!_payCash && !_payMidtrans) _payCash = true;
+                if (!_payCash && !_payMidtrans && !_payNonTunai) {
+                  _payMidtrans = true;
+                }
               });
             },
             contentPadding: EdgeInsets.zero,
@@ -1414,7 +1507,26 @@ class _EventFormState extends State<EventForm> {
             controlAffinity: ListTileControlAffinity.leading,
             title: Text('Midtrans', style: TextStyle(fontSize: sizes.body)),
             subtitle: Text(
-              'Pembayaran non-tunai via Midtrans.',
+              'Pembayaran online via Midtrans.',
+              style: TextStyle(fontSize: sizes.caption),
+            ),
+          ),
+          CheckboxListTile(
+            value: _payNonTunai,
+            onChanged: (v) {
+              setState(() {
+                _payNonTunai = v ?? false;
+                if (!_payCash && !_payMidtrans && !_payNonTunai) {
+                  _payNonTunai = true;
+                }
+              });
+            },
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text('Non Tunai', style: TextStyle(fontSize: sizes.body)),
+            subtitle: Text(
+              'Pembayaran non-tunai (QRIS, transfer, EDC, dll).',
               style: TextStyle(fontSize: sizes.caption),
             ),
           ),
@@ -3940,7 +4052,7 @@ class _EventFormState extends State<EventForm> {
     try {
       final api = context.read<ApiClient>();
       final response = await api.put(
-        '/api/v1/events/$eventId/add-ons/${a.id}',
+        '/events/$eventId/add-ons/${a.id}',
         body: {'is_active': v}, // ← kirim langsung snake_case
       );
 

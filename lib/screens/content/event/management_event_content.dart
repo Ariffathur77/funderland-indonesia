@@ -141,6 +141,8 @@ class _ManagementEventContentState extends State<ManagementEventContent>
     BuildContext context, {
     EventManagement? event,
   }) async {
+    final bloc = context.read<EventManagementBloc>();
+
     final res = await showDialog<EventFormResult?>(
       context: context,
       builder: (ctx) => MultiBlocProvider(
@@ -149,23 +151,45 @@ class _ManagementEventContentState extends State<ManagementEventContent>
           BlocProvider.value(value: context.read<EventLocationBloc>()),
           BlocProvider.value(value: context.read<DeviceBloc>()),
         ],
-        child: EventForm(event: event),
+        child: EventForm(
+          event: event,
+          onSubmit: (formResult) async {
+            final eventToSubmit = formResult.event;
+
+            // Dengarkan state berikutnya dari bloc SEBELUM dispatch,
+            // supaya tidak ada race condition.
+            final futureState = bloc.stream.firstWhere(
+              (s) => s is EventManagementLoaded || s is EventManagementError,
+            );
+
+            if (event != null) {
+              bloc.add(UpdateEvent(id: event.id, event: eventToSubmit));
+            } else {
+              bloc.add(CreateEvent(event: eventToSubmit));
+            }
+
+            final nextState = await futureState.timeout(
+              const Duration(seconds: 20),
+              onTimeout: () => EventManagementError(message: 'Waktu tunggu habis'),
+            );
+
+            if (nextState is EventManagementError) {
+              return false;
+            }
+            return true;
+          },
+        ),
       ),
     );
 
     if (!mounted || res == null) return;
 
-    final eventToSubmit = res.event;
-
+    // Form sudah pop sendiri lewat tombol Batal setelah sukses.
+    // Snackbar sukses sudah ditampilkan oleh EventForm; tapi kalau
+    // kamu tetap mau snackbar khas awesome_snackbar_content di sini, bisa panggil:
     if (event != null) {
-      context.read<EventManagementBloc>().add(
-        UpdateEvent(id: event.id, event: eventToSubmit),
-      );
       _showSuccessSnackbar('Berhasil!', 'Event telah berhasil diperbarui.');
     } else {
-      context.read<EventManagementBloc>().add(
-        CreateEvent(event: eventToSubmit),
-      );
       _showSuccessSnackbar(
         'Luar Biasa!',
         'Event baru telah berhasil ditambahkan.',
@@ -1111,8 +1135,14 @@ class _EventCard extends StatelessWidget {
         event.promoEnabled &&
         event.promoStartDate != null &&
         event.promoEndDate != null &&
-        !now.isBefore(event.promoStartDate!) &&
-        !now.isAfter(event.promoEndDate!);
+        () {
+          final d = DateTime(now.year, now.month, now.day);
+          final start = event.promoStartDate!.toLocal();
+          final end = event.promoEndDate!.toLocal();
+          final startDay = DateTime(start.year, start.month, start.day);
+          final endDay = DateTime(end.year, end.month, end.day);
+          return !d.isBefore(startDay) && !d.isAfter(endDay);
+        }();
 
     if (isPromoActive) {
       final promoFinal = (isWeekend && (event.promoWeekendPrice ?? 0) > 0)
@@ -1226,12 +1256,17 @@ class _EventCard extends StatelessWidget {
     debugPrint('EVENT_CARD id=${event.id} banner=$imageUrl');
 
     final now = DateTime.now();
-    final inPromo =
-        event.promoEnabled &&
-        event.promoStartDate != null &&
-        event.promoEndDate != null &&
-        !now.isBefore(event.promoStartDate!) &&
-        !now.isAfter(event.promoEndDate!);
+    final inPromo = () {
+      if (!event.promoEnabled) return false;
+      if (event.promoStartDate == null || event.promoEndDate == null)
+        return false;
+      final d = DateTime(now.year, now.month, now.day);
+      final start = event.promoStartDate!.toLocal();
+      final end = event.promoEndDate!.toLocal();
+      final startDay = DateTime(start.year, start.month, start.day);
+      final endDay = DateTime(end.year, end.month, end.day);
+      return !d.isBefore(startDay) && !d.isAfter(endDay);
+    }();
 
     final status = _getEventStatus(event);
     final expired = status == _EventStatus.expired;

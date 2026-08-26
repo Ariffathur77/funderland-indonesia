@@ -894,87 +894,304 @@ class _CustomerSalesDetailScreenState extends State<CustomerSalesDetailScreen> {
     );
   }
 
-  Widget _qrCardTicket(CustomerTicket t, String title) {
+  void _showQrFullscreen(CustomerTicket t, String title) {
     final statusLabel = normalizeTicketStatus(t.statusSafe);
     final bool isUsed = statusLabel == 'Used';
-
-    // ✅ FIX UTAMA ERROR: semua nullable dibuat non-null sebelum dipakai
     final String scanBy = _s(t.scannerName).isNotEmpty
         ? _s(t.scannerName)
         : _s(t.cashierName);
-
     final String checkinAt = t.usedAt != null ? _fmtJakarta(t.usedAt!) : '';
 
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.blue.shade200),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        children: [
-          Row(
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withOpacity(0.85),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: EdgeInsets.zero,
+        child: SizedBox(
+          width: double.infinity,
+          height: double.infinity,
+          child: Stack(
             children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontWeight: FontWeight.w600,
-                    color: Colors.blue.shade700,
-                  ),
-                ),
+              // ── Tap area luar untuk tutup ──
+              GestureDetector(
+                onTap: () => Navigator.of(ctx).pop(),
+                behavior: HitTestBehavior.opaque,
+                child: const SizedBox.expand(),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: ticketStatusBg(t.statusSafe),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  statusLabel,
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: ticketStatusText(t.statusSafe),
+
+              // ── Konten tengah ──
+              Center(
+                child: GestureDetector(
+                  onTap: () {}, // cegah tap konten langsung tutup
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 24),
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // ── Title + status ──
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                title,
+                                style: GoogleFonts.poppins(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 18,
+                                  color: Colors.blue.shade700,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ticketStatusBg(t.statusSafe),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                statusLabel,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: ticketStatusText(t.statusSafe),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+
+                        // ── QR besar ──
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: isUsed ? Colors.grey.shade100 : Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isUsed
+                                  ? Colors.grey.shade300
+                                  : Colors.blue.shade200,
+                              width: 2,
+                            ),
+                          ),
+                          child: isUsed
+                              ? ColorFiltered(
+                                  colorFilter: const ColorFilter.matrix([
+                                    0.2126,
+                                    0.7152,
+                                    0.0722,
+                                    0,
+                                    0,
+                                    0.2126,
+                                    0.7152,
+                                    0.0722,
+                                    0,
+                                    0,
+                                    0.2126,
+                                    0.7152,
+                                    0.0722,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    1,
+                                    0,
+                                  ]),
+                                  child: QrImageView(
+                                    data: t.qrCodeSafe,
+                                    version: QrVersions.auto,
+                                    size: 260,
+                                  ),
+                                )
+                              : QrImageView(
+                                  data: t.qrCodeSafe,
+                                  version: QrVersions.auto,
+                                  size: 260,
+                                ),
+                        ),
+
+                        // ── Info used ──
+                        if (isUsed) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Column(
+                              children: [
+                                if (scanBy.isNotEmpty)
+                                  Text(
+                                    'Di-scan oleh: $scanBy',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                if (checkinAt.isNotEmpty)
+                                  Text(
+                                    'Check-in: $checkinAt WIB',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13,
+                                      color: Colors.grey.shade700,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        const SizedBox(height: 20),
+
+                        // ── Tombol tutup ──
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: const Icon(Icons.close),
+                            label: Text(
+                              'Tutup',
+                              style: GoogleFonts.poppins(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.blue.shade600,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          QrImageView(data: t.qrCodeSafe, version: QrVersions.auto, size: 140),
+        ),
+      ),
+    );
+  }
 
-          if (isUsed) ...[
-            if (scanBy.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Di-scan oleh: $scanBy',
-                style: GoogleFonts.poppins(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+  Widget _qrCardTicket(CustomerTicket t, String title) {
+    final statusLabel = normalizeTicketStatus(t.statusSafe);
+    final bool isUsed = statusLabel == 'Used';
+
+    final String scanBy = _s(t.scannerName).isNotEmpty
+        ? _s(t.scannerName)
+        : _s(t.cashierName);
+    final String checkinAt = t.usedAt != null ? _fmtJakarta(t.usedAt!) : '';
+
+    return GestureDetector(
+      onTap: () => _showQrFullscreen(t, title),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.blue.shade200),
+        ),
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w600,
+                      color: Colors.blue.shade700,
+                    ),
+                  ),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-            if (checkinAt.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Check-in: $checkinAt WIB',
-                style: GoogleFonts.poppins(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey.shade800,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ticketStatusBg(t.statusSafe),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    statusLabel,
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: ticketStatusText(t.statusSafe),
+                    ),
+                  ),
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            // ── Hint tap ──
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.touch_app, size: 12, color: Colors.blue.shade300),
+                const SizedBox(width: 4),
+                Text(
+                  'Tap untuk perbesar',
+                  style: GoogleFonts.poppins(
+                    fontSize: 10,
+                    color: Colors.blue.shade300,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            QrImageView(
+              data: t.qrCodeSafe,
+              version: QrVersions.auto,
+              size: 140,
+            ),
+
+            if (isUsed) ...[
+              if (scanBy.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Di-scan oleh: $scanBy',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              if (checkinAt.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Check-in: $checkinAt WIB',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade800,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ],
           ],
-        ],
+        ),
       ),
     );
   }

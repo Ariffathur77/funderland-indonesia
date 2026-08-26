@@ -28,6 +28,8 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
   String? _selectedPrinter;
   bool _driverInstalled = false;
   bool _printing = false;
+  bool _pollRunning = false;
+  DateTime? _lastPrintTime;
   bool _popupShown = false;
 
   // --- Config ---
@@ -36,7 +38,7 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
   // static const String _defaultApiKey =
   // 'pbapi_620b90ea8d01b40d4275a093b87d08f7d8f23a240a6e9607fb4236d0';
   static const String _agentDownloadUrl =
-      'https://drive.google.com/file/d/1qLfyAgkOdGdnUweC6wmrOw_D2afNk2iq/view?usp=sharing';
+      'https://drive.google.com/file/d/1DyKY6bh3xOqrkPLRFm7aa4qWIEm6PKJC/view?usp=sharing';
 
   @override
   void initState() {
@@ -137,7 +139,6 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
         });
         if (mounted && !_popupShown) {
           _popupShown = true;
-          _showApiKeyExpiredDialog();
         }
         return;
       }
@@ -244,117 +245,6 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
     }
   }
 
-  void _showApiKeyExpiredDialog() {
-    final TextEditingController _apiKeyController = TextEditingController();
-    String? _errorText;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.key_off, color: Colors.red, size: 28),
-              SizedBox(width: 8),
-              Text('API Key PrintBridge Expired'),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'API key untuk PrintBridge sudah expired atau tidak valid.',
-                style: TextStyle(fontSize: 14),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _apiKeyController,
-                decoration: InputDecoration(
-                  labelText: 'Masukkan API Key Baru',
-                  hintText: 'pbapi_...',
-                  border: const OutlineInputBorder(),
-                  errorText: _errorText,
-                  helperText: 'Dapatkan dari tim IT/Backend',
-                  prefixIcon: const Icon(Icons.key),
-                ),
-                obscureText: true, // Hide API key for security
-                onChanged: (value) {
-                  setState(() => _errorText = null);
-                },
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue.shade200),
-                ),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Langkah memperbaiki:',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      '1. Hubungi tim IT/Backend\n2. Minta API key PrintBridge yang baru\n3. Masukkan API key di atas\n4. Klik "Simpan & Test"',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Untuk sementara, fitur print tidak akan berfungsi sampai API key diperbarui.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Tutup'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final newKey = _apiKeyController.text.trim();
-                if (newKey.isEmpty) {
-                  setState(() => _errorText = 'API key tidak boleh kosong');
-                  return;
-                }
-                if (!newKey.startsWith('pbapi_')) {
-                  setState(
-                    () => _errorText =
-                        'Format API key tidak valid (harus dimulai dengan pbapi_)',
-                  );
-                  return;
-                }
-
-                // Save to SharedPreferences
-                final prefs = await SharedPreferences.getInstance();
-                await prefs.setString('print_api_key', newKey);
-
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop();
-                  // Test with new key
-                  _fetchAgentInfo();
-                }
-              },
-              child: const Text('Simpan & Test'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void _showDownloadAgentDialog({String? message}) {
     showDialog(
       context: context,
@@ -409,8 +299,16 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
   }
 
   Future<void> _testPrint() async {
-    if (_agentInfo == null) return;
+    // Guard: tolak jika sudah printing atau baru saja print
+    if (_printing) return;
+    final now = DateTime.now();
+    if (_lastPrintTime != null &&
+        now.difference(_lastPrintTime!) < const Duration(seconds: 5)) {
+      return;
+    }
+    _lastPrintTime = now;
 
+    if (_agentInfo == null) return;
     final agentName = _agentInfo!['name'] as String?;
     if (agentName == null || agentName.isEmpty) return;
 
@@ -429,12 +327,10 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
     setState(() => _printing = true);
 
     try {
-      // final apiKey = await _getApiKey();
       final token = _getBearerToken();
       final headers = <String, String>{
         'Accept': 'application/json',
         'Content-Type': 'application/json',
-        // 'X-API-Key': apiKey,
       };
       if (token != null && token.isNotEmpty) {
         headers['Authorization'] = 'Bearer $token';
@@ -453,7 +349,7 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
               'booking_date': DateTime.now().toIso8601String().substring(0, 10),
               'items': [
                 {
-                  'qr_code': 'TEST-001',
+                  'qr_code': '(TEST-QR-001)',
                   'ticket_type': 'U',
                   'ticket_number': '1/1',
                 },
@@ -477,7 +373,6 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
             backgroundColor: Colors.green,
           ),
         );
-        if (jobId != null) _pollJobStatus(jobId);
       } else {
         final body = jsonDecode(response.body);
         final errorMsg = body['error'] ?? 'Status ${response.statusCode}';
@@ -500,63 +395,69 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
   }
 
   Future<void> _pollJobStatus(String jobId) async {
-    for (int i = 0; i < 15; i++) {
-      await Future.delayed(const Duration(seconds: 2));
-      if (!mounted) return;
-      try {
-        // final apiKey = await _getApiKey();
-        final token = _getBearerToken();
-        final headers = <String, String>{
-          'Accept': 'application/json',
-          // 'X-API-Key': apiKey,
-        };
-        if (token != null && token.isNotEmpty) {
-          headers['Authorization'] =
-              'Bearer $token'; // Gunakan Authorization header untuk jobs endpoint
-        }
+    if (_pollRunning) return;
+    _pollRunning = true;
 
-        final response = await http
-            .get(
-              Uri.parse('$_printApiBase/api/v1/printbridge/jobs/$jobId'),
-              headers: headers,
-            )
-            .timeout(const Duration(seconds: 10));
+    try {
+      for (int i = 0; i < 8; i++) {
+        await Future.delayed(const Duration(seconds: 2));
+        if (!mounted) return;
 
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
-          final status = data['status'] as String?;
-          final message = data['message'] as String?;
-          if (status == 'done') {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('🖨️ Print selesai!'),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            }
-            return;
-          } else if (status == 'error') {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('❌ Print gagal: ${message ?? "-"}'),
-                  backgroundColor: Colors.red,
-                ),
-              );
-            }
-            return;
+        try {
+          final token = _getBearerToken();
+          final headers = <String, String>{'Accept': 'application/json'};
+          if (token != null && token.isNotEmpty) {
+            headers['Authorization'] = 'Bearer $token';
           }
-        }
-      } catch (_) {}
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('⚠️ Timeout: status print tidak diketahui'),
-          backgroundColor: Colors.orange,
-        ),
-      );
+
+          final response = await http
+              .get(
+                Uri.parse('$_printApiBase/api/v1/printbridge/jobs/$jobId'),
+                headers: headers,
+              )
+              .timeout(const Duration(seconds: 10));
+
+          if (response.statusCode == 200) {
+            final data = jsonDecode(response.body);
+            final status = data['status'] as String?;
+            final message = data['message'] as String?;
+
+            if (status == 'done') {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('🖨️ Print selesai!'),
+                    backgroundColor: Colors.green,
+                  ),
+                );
+              }
+              return;
+            } else if (status == 'failed' || status == 'error') {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('❌ Print gagal: ${message ?? "-"}'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+              return;
+            }
+            // status 'printing' / 'pending' → lanjut polling
+          }
+        } catch (_) {}
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('⚠️ Timeout: status print tidak diketahui'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+    } finally {
+      _pollRunning = false;
     }
   }
 
@@ -580,42 +481,6 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
                 'Pastikan PrintBridgeAgent sudah terinstall dan online',
                 style: TextStyle(color: Colors.grey[600], fontSize: 12),
                 textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (_agentError != null && _agentInfo == null) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            children: [
-              const Icon(Icons.error_outline, color: Colors.red, size: 48),
-              const SizedBox(height: 8),
-              Text(
-                '❌ $_agentError',
-                style: const TextStyle(color: Colors.red),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ElevatedButton(
-                    onPressed: _fetchAgentInfo,
-                    child: const Text('Coba Lagi'),
-                  ),
-                  const SizedBox(width: 8),
-                  if (_agentError!.contains('API key'))
-                    TextButton.icon(
-                      onPressed: _showApiKeyExpiredDialog,
-                      icon: const Icon(Icons.key, size: 16),
-                      label: const Text('Info API Key'),
-                    ),
-                ],
               ),
             ],
           ),
@@ -836,22 +701,6 @@ class _PrintNodeSectionState extends State<PrintNodeSection> {
                           fontWeight: FontWeight.bold,
                           fontSize: 11,
                           color: Colors.grey,
-                        ),
-                      ),
-                      const Spacer(),
-                      TextButton.icon(
-                        onPressed: _showApiKeyExpiredDialog,
-                        icon: const Icon(Icons.settings, size: 14),
-                        label: const Text(
-                          'API Key',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          minimumSize: Size.zero,
                         ),
                       ),
                     ],
